@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:gravity="center" android:orientation="vertical" android:padding="32dp">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:text="Masuk ke The Kujie POS" android:textSize="28sp" />
+    <EditText android:id="@+id/username" android:layout_width="320dp" android:layout_height="wrap_content"
+        android:hint="Nama pengguna" android:inputType="text" />
+    <EditText android:id="@+id/password" android:layout_width="320dp" android:layout_height="wrap_content"
+        android:hint="Kata sandi" android:inputType="textPassword" />
+    <TextView android:id="@+id/login_error" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:textColor="#B00020" />
+    <TextView android:id="@+id/login_progress" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:text="Mengirim…" android:visibility="gone" />
+    <Button android:id="@+id/login_button" android:layout_width="320dp" android:layout_height="wrap_content"
+        android:text="Masuk" />
+</LinearLayout>
