@@ -17,6 +17,7 @@ import (
 type API struct {
 	store  store.Store
 	logger *slog.Logger
+	cust   *customerAPI
 }
 
 func NewRouter(logger *slog.Logger, stores ...store.Store) http.Handler {
@@ -26,7 +27,7 @@ func NewRouter(logger *slog.Logger, stores ...store.Store) http.Handler {
 	} else {
 		s = store.NewMemory()
 	}
-	a := &API{s, logger}
+	a := &API{s, logger, nil}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -37,6 +38,8 @@ func NewRouter(logger *slog.Logger, stores ...store.Store) http.Handler {
 	mux.HandleFunc("GET /api/v1/staff/me", a.me)
 	mux.HandleFunc("GET /api/v1/staff/operational-sessions/current", a.current)
 	mux.HandleFunc("POST /api/v1/staff/actions", a.action)
+	a.mountCustomer(mux)
+	a.mountVerify(mux)
 	return recoverMiddleware(logger, loggingMiddleware(logger, mux))
 }
 func requestID() string { b := make([]byte, 16); _, _ = rand.Read(b); return hex.EncodeToString(b) }

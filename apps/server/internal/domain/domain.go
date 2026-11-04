@@ -49,14 +49,15 @@ type WorkGroup struct {
 	Version int64  `json:"version"`
 }
 type MenuItem struct {
-	ID          string `json:"menu_id"`
-	CategoryID  string `json:"category_id"`
-	WorkGroupID string `json:"work_group_id"`
-	Name        string `json:"name"`
-	PriceRp     int64  `json:"price_rp"`
-	Active      bool   `json:"active"`
-	Available   bool   `json:"available"`
-	Version     int64  `json:"version"`
+	ID             string   `json:"menu_id"`
+	CategoryID     string   `json:"category_id"`
+	WorkGroupID    string   `json:"work_group_id"`
+	Name           string   `json:"name"`
+	PriceRp        int64    `json:"price_rp"`
+	Active         bool     `json:"active"`
+	Available      bool     `json:"available"`
+	OptionGroupIDs []string `json:"option_group_ids"`
+	Version        int64    `json:"version"`
 }
 type OptionGroup struct {
 	ID       string   `json:"group_id"`

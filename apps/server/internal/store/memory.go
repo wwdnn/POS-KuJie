@@ -249,6 +249,12 @@ func (m *MemoryStore) ApplyAction(ctx context.Context, u domain.StaffUser, a Act
 				if err == nil {
 					p.Version, err = nextVersion(m.optionGroups[p.ID].Version, p.Version)
 					if err == nil {
+						for i := range p.Options {
+							if p.Options[i].ID == "" {
+								continue
+							}
+							p.Options[i].Active = true
+						}
 						m.optionGroups[p.ID] = p
 						result = p
 					}
@@ -313,3 +319,80 @@ func nextVersion(current, expected int64) (int64, error) {
 }
 
 var _ Store = (*MemoryStore)(nil)
+
+type memoryCatalog struct {
+	m *MemoryStore
+}
+
+func (mc memoryCatalog) Menu(id string) *domain.MenuItem {
+	item, ok := mc.m.menus[id]
+	if !ok {
+		return nil
+	}
+	return &item
+}
+
+func (mc memoryCatalog) Option(menu *domain.MenuItem, optionID string) *domain.OrderOption {
+	for _, gid := range menu.OptionGroupIDs {
+		g, ok := mc.m.optionGroups[gid]
+		if !ok {
+			continue
+		}
+		for _, o := range g.Options {
+			if o.ID == optionID && o.Active {
+				return &domain.OrderOption{GroupID: g.ID, OptionID: o.ID, Name: o.Name, PriceRp: o.PriceRp}
+			}
+		}
+	}
+	return nil
+}
+
+func (mc memoryCatalog) Table(id string) *domain.Table {
+	t, ok := mc.m.tables[id]
+	if !ok {
+		return nil
+	}
+	return &t
+}
+
+func (m *MemoryStore) CatalogSnapshot(ctx context.Context) CatalogSnapshot {
+	return memoryCatalog{m: m}
+}
+
+func (m *MemoryStore) TableByToken(ctx context.Context, token string) (*domain.Table, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, ok := m.tables[token]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	return &t, nil
+}
+
+func (m *MemoryStore) Catalog(ctx context.Context) ([]domain.MenuCategory, []domain.MenuItem, []domain.OptionGroup) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cats := make([]domain.MenuCategory, 0, len(m.categories))
+	for _, c := range m.categories {
+		if c.Active {
+			cats = append(cats, c)
+		}
+	}
+	menus := make([]domain.MenuItem, 0, len(m.menus))
+	for _, mi := range m.menus {
+		if mi.Active {
+			menus = append(menus, mi)
+		}
+	}
+	groups := make([]domain.OptionGroup, 0, len(m.optionGroups))
+	for _, g := range m.optionGroups {
+		groups = append(groups, g)
+	}
+	return cats, menus, groups
+}

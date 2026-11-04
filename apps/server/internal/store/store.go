@@ -31,4 +31,7 @@ type Store interface {
 	Logout(context.Context, string) error
 	CurrentSession(context.Context) (domain.OperationalSession, error)
 	ApplyAction(context.Context, domain.StaffUser, Action) (any, error)
+	TableByToken(context.Context, string) (*domain.Table, error)
+	Catalog(context.Context) ([]domain.MenuCategory, []domain.MenuItem, []domain.OptionGroup)
+	CatalogSnapshot(context.Context) CatalogSnapshot
 }
