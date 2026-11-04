@@ -29,10 +29,16 @@ func main() {
 		dataStore = store.NewMemory()
 	}
 	defer dataStore.Close()
+	if os.Getenv("DEV_SEED") == "1" {
+		if err := seed(context.Background(), dataStore); err != nil {
+			logger.Error("seed failed", "error", err)
+			os.Exit(1)
+		}
+	}
 
 	server := &http.Server{
 		Addr:              ":" + cfg.Port,
-		Handler:           httpapi.NewRouter(logger),
+		Handler:           httpapi.NewRouter(logger, dataStore),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

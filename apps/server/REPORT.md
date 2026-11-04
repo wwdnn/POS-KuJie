@@ -1,23 +1,20 @@
-# Server foundation verification
+# Server operational API verification
 
 Run from `apps/server` on 2026-11-04:
 
 ```text
 $ go build ./...
-(exit 0, no output)
-$ go test ./...
-?    github.com/thekujie/server/cmd/server             [no test files]
-?    github.com/thekujie/server/internal/config        [no test files]
-ok   github.com/thekujie/server/internal/httpapi        2.908s
-ok   github.com/thekujie/server/internal/store          1.969s
+(exit 0)
 $ go vet ./...
-(exit 0, no output)
-$ PORT=18080 go run ./cmd/server
-server starting address=:18080
-$ curl -is http://127.0.0.1:18080/healthz
-HTTP/1.1 200 OK
-Content-Type: application/json
-Content-Length: 16
-
-{"status":"ok"}
+(exit 0)
+$ go test ./...
+PASS: httpapi and store
+$ go test -tags postgres ./...
+PASS: tagged PostgresStore compiles and tests pass; no database connection tested
+$ go test -race ./internal/...
+PASS: concurrent session.open yields one success and one conflict
 ```
+
+`DEV_SEED=1` loads sample users (`admin`, `cashier`; development password `development-only`), a category, work group, menu, option group and table. The sample is defined in `cmd/server/seed.go`.
+
+PostgresStore is opt-in via build tag and has embedded DDL and SQL queries. Transactional PostgreSQL action deduplication and complete expected-version enforcement remain TODO in the tagged file; MemoryStore provides both for this phase.
