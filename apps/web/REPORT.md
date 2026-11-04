@@ -1,12 +1,15 @@
-# Laporan fondasi web pelanggan
+# Laporan T022 web pelanggan
 
-Dijalankan pada 4 November 2026 dari direktori `apps/web/` dengan pnpm 10.20.0.
+Dijalankan pada 4 November 2026 dari direktori `apps/web/`.
 
-| Perintah | Hasil | Bukti ringkas |
-| --- | --- | --- |
-| `pnpm install` | Lulus (exit 0) | 171 paket ditambahkan; selesai dalam 30,6 detik. |
-| `pnpm build` | Lulus (exit 0) | TypeScript tanpa emisi lulus; Vite 7.3.7 membangun 8 modul dan menghasilkan `dist/index.html` serta aset CSS/JS. |
-| `pnpm typecheck` | Lulus (exit 0) | `tsc --noEmit` tanpa diagnostik. |
-| `pnpm test` | Lulus (exit 0) | Vitest: 1 berkas tes lulus, 1 tes lulus (`MenuPage.test.tsx`). |
+| Perintah | Hasil |
+| --- | --- |
+| `pnpm typecheck` | Lulus, tanpa diagnostik TypeScript. |
+| `pnpm test` | Lulus, 4 berkas dan 7 tes. |
+| `pnpm build` | Lulus, 11 modul dibangun. |
 
-Catatan: pnpm mencetak peringatan bahwa skrip build `esbuild` diabaikan oleh kebijakan instalasi setempat. Build dan test tetap lulus.
+Alur `#/t/{qr_token}` memvalidasi konteks meja sebelum menampilkan menu; `#/` dan token tidak valid menampilkan arahan untuk menghubungi staf. Katalog memiliki kategori, pencarian, status habis, harga Rupiah, skeleton, retry, dan banner pemesanan tutup. Keranjang dasar menggabungkan item dengan pilihan dan catatan yang sama serta menghitung total dan kuantitas.
+
+Mode pengembangan: jalankan dengan `VITE_USE_MOCKS=1 pnpm dev`, lalu buka `#/t/demo`. Token `invalid` dan `inactive` menghasilkan galat mock. Mock menampilkan status pemesanan tutup. URL API baku adalah `http://localhost:8080/api/v1`, dapat diubah melalui `VITE_API_URL`.
+
+Kontrak endpoint pelanggan belum tersedia di `apps/server` saat pengerjaan. Klien mengasumsikan respons `{ table }`, `{ categories, items }`, dan `{ ordering_open, message? }` sesuai tipe di `src/lib/api.ts`; integrasi perlu dicocokkan ketika endpoint server selesai. Item dengan grup opsi belum dapat ditambahkan karena pemilih opsi adalah lingkup T030. Vite memberi peringatan bahwa Node 22.11.0 lebih lama dari versi yang didukung; build tetap lulus.
