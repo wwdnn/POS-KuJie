@@ -3,16 +3,11 @@ package com.thekujie.pos.data
 import com.thekujie.pos.domain.ActionEnvelope
 import com.thekujie.pos.domain.LoginCredentials
 import com.thekujie.pos.domain.OpeningSummary
-import com.thekujie.pos.domain.SessionStatus
-import com.thekujie.pos.domain.StaffRole
+import java.net.HttpURLConnection
+import java.net.URL
+import java.time.Instant
 import java.util.UUID
-
-interface StaffRemoteDataSource {
-    fun login(credentials: LoginCredentials): StaffUser
-    fun me(): StaffUser?
-    fun currentSession(): OperationalSession?
-    fun sendAction(action: ActionEnvelope): ActionResult
-}
+import org.json.JSONObject
 
 sealed interface ActionResult {
     data class Opened(val session: OperationalSession) : ActionResult
@@ -20,41 +15,115 @@ sealed interface ActionResult {
     data class Failed(val message: String) : ActionResult
 }
 
-class StubStaffRemoteDataSource : StaffRemoteDataSource {
-    private var staff: StaffUser? = null
-    private var session: OperationalSession? = null
+class StaffRemoteDataSource {
+    companion object {
+        private const val BASE_URL = "http://10.0.2.2:8080/api/v1/staff"
+    }
 
-    override fun login(credentials: LoginCredentials): StaffUser {
-        if (credentials.username != "kasir" || credentials.password != "kasir") {
-            throw IllegalArgumentException("Nama pengguna atau kata sandi salah.")
+    private var token: String? = null
+
+    fun login(credentials: LoginCredentials): StaffUser {
+        val body = JSONObject()
+            .put("username", credentials.username)
+            .put("password", credentials.password)
+        val data = request("POST", "/auth/login", body).getJSONObject("data")
+        token = data.getString("token")
+        return user(data.getJSONObject("user"))
+    }
+
+    fun me(): StaffUser? {
+        if (token == null) return null
+        return user(request("GET", "/me").getJSONObject("data"))
+    }
+
+    fun currentSession(): OperationalSession? {
+        if (token == null) return null
+        return session(request("GET", "/operational-sessions/current").getJSONObject("data"))
+    }
+
+    fun sendAction(action: ActionEnvelope): ActionResult {
+        val body = JSONObject()
+            .put("action_id", action.action_id)
+            .put("type", action.type)
+            .put("payload", JSONObject(action.payload.mapValues { (key, value) ->
+                if (key == "physical_amount_rp") value.toLong() else value
+            }))
+            .put("occurred_at", Instant.now().toString())
+        return try {
+            ActionResult.Opened(session(request("POST", "/actions", body).getJSONObject("data"))!!)
+        } catch (error: ApiException) {
+            if (error.status == 409) ActionResult.AlreadyOpen else ActionResult.Failed(error.message ?: "Aksi gagal.")
         }
-        return StaffUser("stub-kasir", credentials.username, "Kasir", StaffRole.KASIR.name).also { staff = it }
     }
 
-    override fun me(): StaffUser? = staff
+    private fun user(value: JSONObject): StaffUser = StaffUser(
+        value.getString("user_id"),
+        value.getString("username"),
+        value.getString("name"),
+        value.getString("role").uppercase()
+    )
 
-    override fun currentSession(): OperationalSession? = session
-
-    @Synchronized override fun sendAction(action: ActionEnvelope): ActionResult {
-        if (action.type != "OPEN_SESSION") return ActionResult.Failed("Aksi belum tersedia.")
-        if (session != null && session?.status != SessionStatus.DITUTUP.name) return ActionResult.AlreadyOpen
-        val actor = staff ?: return ActionResult.Failed("Silakan masuk kembali.")
-        val cash = action.payload["opening_cash"]?.toLongOrNull() ?: return ActionResult.Failed("Kas awal tidak valid.")
-        session = OperationalSession(UUID.randomUUID().toString(), SessionStatus.AKTIF.name, cash,
-            action.payload["previous_closing_cash"]?.toLongOrNull(), action.payload["reason"], actor.id, System.currentTimeMillis())
-        return ActionResult.Opened(session!!)
+    private fun session(value: JSONObject): OperationalSession? {
+        if (value.optString("status") == "not_open") return null
+        val status = when (value.getString("status")) {
+            "active_accepting" -> "AKTIF"
+            "stopped_accepting" -> "BERHENTI_MENERIMA"
+            "pending_close" -> "CLOSING_TERTUNDA"
+            "closed" -> "DITUTUP"
+            else -> "BELUM_DIBUKA"
+        }
+        return OperationalSession(
+            value.getString("session_id"), status, value.getLong("physical_amount_rp"),
+            null, value.optString("difference_reason"), "",
+            Instant.parse(value.getString("opened_at")).toEpochMilli()
+        )
     }
+
+    private fun request(method: String, path: String, body: JSONObject? = null): JSONObject {
+        val connection = (URL(BASE_URL + path).openConnection() as HttpURLConnection)
+        try {
+            connection.requestMethod = method
+            connection.connectTimeout = 10000
+            connection.readTimeout = 10000
+            connection.setRequestProperty("Accept", "application/json")
+            token?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
+            if (body != null) {
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/json")
+                connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            }
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            val json = JSONObject(response)
+            if (status !in 200..299) {
+                throw ApiException(status, json.optString("detail", "Permintaan gagal."))
+            }
+            return json
+        } catch (error: ApiException) {
+            throw error
+        } catch (error: Exception) {
+            throw IllegalStateException("Jaringan bermasalah. Periksa koneksi lalu coba lagi.", error)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private class ApiException(val status: Int, message: String) : Exception(message)
 }
 
 class StaffRepository(private val remote: StaffRemoteDataSource, private val database: PosDatabase) {
     fun login(credentials: LoginCredentials): StaffUser = remote.login(credentials).also { database.staffDao().upsert(it) }
     fun currentStaff(): StaffUser? = remote.me()
     fun currentSession(): OperationalSession? = remote.currentSession() ?: database.sessionDao().latest()
+
     fun openSession(summary: OpeningSummary): ActionResult {
-        val payload = mutableMapOf("opening_cash" to summary.openingCash.toString())
-        summary.previousClosingCash?.let { payload["previous_closing_cash"] = it.toString() }
-        summary.reason?.let { payload["reason"] = it }
-        val result = remote.sendAction(ActionEnvelope(UUID.randomUUID().toString(), "OPEN_SESSION", payload))
+        val payload = mutableMapOf(
+            "session_id" to UUID.randomUUID().toString(),
+            "physical_amount_rp" to summary.openingCash.toString()
+        )
+        summary.reason?.let { payload["difference_reason"] = it }
+        val result = remote.sendAction(ActionEnvelope(UUID.randomUUID().toString(), "session.open", payload))
         if (result is ActionResult.Opened) database.sessionDao().upsert(result.session)
         return result
     }

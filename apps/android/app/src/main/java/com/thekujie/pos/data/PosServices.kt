@@ -4,7 +4,7 @@ import android.content.Context
 import androidx.room.Room
 
 object PosServices {
-    private val remote: StaffRemoteDataSource = StubStaffRemoteDataSource()
+    private val remote: StaffRemoteDataSource = StaffRemoteDataSource()
     @Volatile private var repository: StaffRepository? = null
 
     fun repository(context: Context): StaffRepository = repository ?: synchronized(this) {

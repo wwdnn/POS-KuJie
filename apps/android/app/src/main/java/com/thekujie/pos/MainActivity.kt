@@ -41,10 +41,14 @@ class MainActivity : Activity() {
     private fun refresh() {
         executor.execute {
             val repository = PosServices.repository(this)
-            val staff = repository.currentStaff()
-            val session = repository.currentSession()
+            val result = runCatching { repository.currentStaff() to repository.currentSession() }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
+                val (staff, session) = result.getOrElse {
+                    findViewById<TextView>(R.id.session_error).text =
+                        it.message ?: "Jaringan bermasalah. Coba lagi."
+                    return@runOnUiThread
+                }
                 if (staff == null) {
                     startActivity(Intent(this, LoginActivity::class.java))
                     finish()

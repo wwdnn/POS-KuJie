@@ -7,6 +7,7 @@ describe('keranjang', () => {
     });
     it('memisahkan pilihan atau catatan berbeda', () => {
         expect(addItem([item], { ...item, notes: 'dingin' })).toHaveLength(2);
+        expect(addItem([item], { ...item, notes: 'hangat ' })).toHaveLength(2);
         expect(addItem([item], { ...item, options: [] })).toHaveLength(2);
     });
     it('mengurangi kuantitas sampai item hilang dan menghitung total', () => {
