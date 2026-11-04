@@ -30,6 +30,9 @@ class MainActivity : Activity() {
         setContentView(R.layout.activity_main)
         refresh()
         findViewById<Button>(R.id.open_button).setOnClickListener { showOpening() }
+        findViewById<Button>(R.id.verification_button).setOnClickListener {
+            startActivity(Intent(this, QrisVerificationActivity::class.java))
+        }
         findViewById<Button>(R.id.confirm_button).setOnClickListener { confirmOpening() }
         findViewById<EditText>(R.id.opening_cash).addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -60,6 +63,8 @@ class MainActivity : Activity() {
                 previousClosingCash = session?.takeIf { it.status == SessionStatus.DITUTUP.name }?.closingCash
                 findViewById<TextView>(R.id.session_status).text = SessionRules.label(status)
                 findViewById<Button>(R.id.open_button).visibility = if (SessionRules.canOpen(status, role)) View.VISIBLE else View.GONE
+                findViewById<Button>(R.id.verification_button).visibility =
+                    if (status == SessionStatus.AKTIF && role == StaffRole.KASIR) View.VISIBLE else View.GONE
             }
         }
     }

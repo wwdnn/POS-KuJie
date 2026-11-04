@@ -56,6 +56,15 @@ class StaffRemoteDataSource {
         }
     }
 
+    fun awaitingVerification(): List<QrisOrder> = QrisOrderParser.list(request("GET", "/orders?status=awaiting_verification"))
+
+    fun order(code: String): QrisOrder = QrisOrderParser.order(request("GET", "/orders/$code").getJSONObject("data"))
+
+    fun verifyQris(id: String, reference: String, amountRp: Long): QrisOrder = QrisOrderParser.verified(
+        request("POST", "/orders/$id/verify-qris", JSONObject()
+            .put("provider_reference", reference).put("amount_rp", amountRp))
+    )
+
     private fun user(value: JSONObject): StaffUser = StaffUser(
         value.getString("user_id"),
         value.getString("username"),
@@ -97,7 +106,12 @@ class StaffRemoteDataSource {
             val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
             val json = JSONObject(response)
             if (status !in 200..299) {
-                throw ApiException(status, json.optString("detail", "Permintaan gagal."))
+                val message = when (json.optString("code")) {
+                    "QRIS_VERIFICATION_FAILED" -> "Verifikasi QRIS gagal. Referensi sudah dipakai atau pesanan sudah diverifikasi. Periksa mutasi dan coba lagi."
+                    "NOT_FOUND" -> "Pesanan tidak ditemukan. Muat ulang daftar pesanan."
+                    else -> json.optString("detail", "Permintaan gagal.")
+                }
+                throw ApiException(status, message)
             }
             return json
         } catch (error: ApiException) {
@@ -116,6 +130,9 @@ class StaffRepository(private val remote: StaffRemoteDataSource, private val dat
     fun login(credentials: LoginCredentials): StaffUser = remote.login(credentials).also { database.staffDao().upsert(it) }
     fun currentStaff(): StaffUser? = remote.me()
     fun currentSession(): OperationalSession? = remote.currentSession() ?: database.sessionDao().latest()
+    fun awaitingVerification(): List<QrisOrder> = remote.awaitingVerification()
+    fun order(code: String): QrisOrder = remote.order(code)
+    fun verifyQris(id: String, reference: String, amountRp: Long): QrisOrder = remote.verifyQris(id, reference, amountRp)
 
     fun openSession(summary: OpeningSummary): ActionResult {
         val payload = mutableMapOf(

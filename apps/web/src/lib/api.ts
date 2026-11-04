@@ -1,47 +1,49 @@
 export type Category = { id: string; name: string };
 export type MenuOption = { id: string; name: string; price: number };
 export type OptionGroup = { id: string; name: string; min: number; max: number; required: boolean; options: MenuOption[] };
-export type MenuItem = { id: string; category_id: string; name: string; description?: string; price: number; image_url?: string | null; status: 'available' | 'sold_out' | 'inactive'; option_groups: OptionGroup[] };
-export type Table = { table_id: string; name: string; confirm_required: boolean };
-export type TableContext = { table: Table };
+export type MenuItem = { id: string; category_id: string; name: string; price: number; status: 'available' | 'sold_out' | 'inactive'; option_groups: OptionGroup[] };
+export type Table = { table_id: string; name: string; code: string; active: boolean };
+export type TableContext = { table: Table; confirm_required: boolean };
 export type Catalog = { categories: Category[]; items: MenuItem[] };
-export type ServiceStatus = { ordering_open: boolean; message?: string };
-export type CustomerSession = { id: string; table_id: string };
-export class ApiError extends Error { constructor(message: string, public status: number) { super(message); } }
-const base = (import.meta.env.VITE_API_URL || 'http://localhost:8080').replace(/\/$/, '') + '/api/v1';
-const mocks = import.meta.env.VITE_USE_MOCKS === '1';
-const fixture: Catalog = {
-    categories: [{ id: 'kopi', name: 'Kopi' }, { id: 'makanan', name: 'Makanan' }],
-    items: [
-        { id: 'latte', category_id: 'kopi', name: 'Kopi Susu Kujie', description: 'Kopi susu lembut dengan gula aren.', price: 25000, status: 'available', option_groups: [] },
-        { id: 'americano', category_id: 'kopi', name: 'Americano', description: 'Espresso dan air, disajikan segar.', price: 22000, status: 'sold_out', option_groups: [] },
-        { id: 'roti', category_id: 'makanan', name: 'Roti Bakar', description: 'Roti hangat untuk teman ngopi.', price: 28000, status: 'available', option_groups: [] },
-    ],
-};
+export type ServiceStatus = { ordering_open: boolean; status: string };
+export type CustomerSession = { session_id: string };
+export type ServiceType = 'dine_in' | 'takeaway';
+export type Order = { order_id: string; order_code: string; service_type: ServiceType; order_status: string; payment_status: 'unpaid' | 'partial' | 'verified'; total_due_rp: number; remaining_due_rp: number; queue_number: number; checkout: { started_at: string; deadline_at: string } };
+export type NewOrder = { order_id: string; service_type: ServiceType; accepted_total_rp: number; items: { item_id: string; menu_id: string; quantity: number; notes: string; option_ids: string[] }[] };
+type RawCatalog = { categories: { category_id: string; name: string; active: boolean }[]; items: { menu_id: string; category_id: string; name: string; price_rp: number; active: boolean; available: boolean; option_group_ids: string[] }[]; option_groups: { group_id: string; name: string; min: number; max: number; required: boolean; options: { option_id: string; name: string; price_rp: number; active: boolean }[] }[] };
+export class ApiError extends Error { constructor(message: string, public status: number, public code = '') { super(message); } }
+const base = (import.meta.env.VITE_API_BASE || '').replace(/\/$/, '') + '/api/v1/customer';
 async function request<T>(path: string, init: RequestInit = {}, signal?: AbortSignal): Promise<T> {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 10000);
     const onAbort = () => controller.abort();
     signal?.addEventListener('abort', onAbort, { once: true });
     try {
-        const response = await fetch(base + '/' + path, { ...init, signal: controller.signal, headers: { 'Content-Type': 'application/json', ...init.headers } });
-        if (!response.ok) throw new ApiError(response.status === 404 || response.status === 410 ? 'Kode QR tidak valid atau meja tidak aktif. Hubungi staf.' : 'Gagal memuat data. Coba lagi.', response.status);
-        return await response.json() as T;
+        const response = await fetch(base + path, { ...init, credentials: 'include', signal: controller.signal, headers: { 'Content-Type': 'application/json', ...init.headers } });
+        if (!response.ok) {
+            const problem = await response.json().catch(() => ({})) as { code?: string; detail?: string };
+            throw new ApiError(problem.detail || 'Gagal memuat data. Coba lagi.', response.status, problem.code);
+        }
+        const body = await response.json() as { data: T };
+        return body.data;
     } finally {
         clearTimeout(timeout);
         signal?.removeEventListener('abort', onAbort);
     }
 }
 export const api = {
-    tableContext: async (token: string, signal?: AbortSignal): Promise<TableContext> => {
-        if (mocks) {
-            if (token === 'invalid' || token === 'inactive') throw new ApiError('Kode QR tidak valid atau meja tidak aktif. Hubungi staf.', 404);
-            return { table: { table_id: 'table-5', name: 'Meja 5', confirm_required: false } };
-        }
-        return request<TableContext>('customer/table-contexts/' + encodeURIComponent(token), {}, signal);
+    tableContext: (code: string, signal?: AbortSignal) => request<TableContext>('/table-contexts/' + encodeURIComponent(code), {}, signal),
+    catalog: async (signal?: AbortSignal): Promise<Catalog> => {
+        const raw = await request<RawCatalog>('/catalog', {}, signal);
+        return {
+            categories: raw.categories.filter(category => category.active).map(category => ({ id: category.category_id, name: category.name })),
+            items: raw.items.map(item => ({ id: item.menu_id, category_id: item.category_id, name: item.name, price: item.price_rp, status: !item.active ? 'inactive' as const : item.available ? 'available' as const : 'sold_out' as const, option_groups: item.option_group_ids.map(id => raw.option_groups.find(group => group.group_id === id)).filter((group): group is RawCatalog['option_groups'][number] => Boolean(group)).map(group => ({ id: group.group_id, name: group.name, min: group.min, max: group.max, required: group.required, options: group.options.filter(option => option.active).map(option => ({ id: option.option_id, name: option.name, price: option.price_rp })) })) })),
+        };
     },
-    catalog: (signal?: AbortSignal): Promise<Catalog> => mocks ? Promise.resolve(fixture) : request<Catalog>('customer/catalog', {}, signal),
-    serviceStatus: (signal?: AbortSignal): Promise<ServiceStatus> => mocks ? Promise.resolve({ ordering_open: false, message: 'Pemesanan sedang tutup. Menu tetap dapat dilihat.' }) : request<ServiceStatus>('customer/service-status', {}, signal),
-    createSession: (qrToken: string, signal?: AbortSignal): Promise<CustomerSession> => mocks ? Promise.resolve({ id: 'mock-session', table_id: 'table-5' }) : request<CustomerSession>('customer/sessions', { method: 'POST', body: JSON.stringify({ qr_token: qrToken }) }, signal),
+    serviceStatus: (signal?: AbortSignal) => request<ServiceStatus>('/service-status', {}, signal),
+    createSession: (tableId: string, signal?: AbortSignal) => request<CustomerSession>('/sessions', { method: 'POST', body: JSON.stringify({ table_id: tableId }) }, signal),
+    createOrder: (order: NewOrder) => request<Order>('/orders', { method: 'POST', body: JSON.stringify(order) }),
+    claimPayment: (orderId: string) => request<Order>('/orders/' + encodeURIComponent(orderId) + '/payment-claims', { method: 'POST' }),
+    getOrder: (orderId: string) => request<Order>('/orders/' + encodeURIComponent(orderId)),
 };
 export function formatRupiah(value: number): string { return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(value); }

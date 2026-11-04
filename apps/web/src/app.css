@@ -44,3 +44,6 @@ h1 { font-size: clamp(2rem, 5vw, 3rem); letter-spacing: -.04em; margin: 8px 0; }
 .card-skeleton { height: 300px; }
 @keyframes pulse { to { background-position: -200% 0; } }
 @media (max-width: 540px) { .menu-content { padding: 24px 16px 50px; } .site-header { padding: 16px; } .menu-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } .card-body { padding: 12px; } .card-bottom { align-items: start; flex-direction: column; } .cart-bar { padding: 12px 16px; } }
+.checkout-sheet { max-width: 620px; margin: auto; padding: 24px; border: 1px solid #eee7df; border-radius: 20px; }
+.checkout-sheet button { border: 0; border-radius: 10px; background: #99532f; color: white; padding: 12px 18px; margin: 8px 8px 8px 0; }
+.service-choice { display: flex; gap: 16px; margin-top: 24px; }
