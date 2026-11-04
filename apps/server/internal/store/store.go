@@ -1,9 +1,34 @@
 package store
 
-import "context"
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"github.com/thekujie/server/internal/domain"
+	"time"
+)
 
-// Store is the persistence boundary for application services.
+var (
+	ErrConflict    = errors.New("conflict")
+	ErrNotFound    = errors.New("not found")
+	ErrIdempotency = errors.New("idempotency key reused")
+	ErrLocked      = errors.New("account locked")
+	ErrInvalid     = errors.New("invalid input")
+)
+
+type Action struct {
+	ID         string          `json:"action_id"`
+	Type       string          `json:"type"`
+	Payload    json.RawMessage `json:"payload"`
+	OccurredAt time.Time       `json:"occurred_at"`
+}
 type Store interface {
 	Ping(context.Context) error
 	Close() error
+	AddUser(context.Context, domain.StaffUser) error
+	Login(context.Context, string, string, time.Time) (domain.StaffUser, string, error)
+	UserByToken(context.Context, string) (domain.StaffUser, error)
+	Logout(context.Context, string) error
+	CurrentSession(context.Context) (domain.OperationalSession, error)
+	ApplyAction(context.Context, domain.StaffUser, Action) (any, error)
 }

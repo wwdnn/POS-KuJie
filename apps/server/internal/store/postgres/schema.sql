@@ -1,0 +1,11 @@
+CREATE TABLE IF NOT EXISTS staff_users (id text PRIMARY KEY, username text UNIQUE NOT NULL, name text NOT NULL, role text NOT NULL, password_hash text NOT NULL, active boolean NOT NULL);
+CREATE TABLE IF NOT EXISTS auth_tokens (token text PRIMARY KEY, username text NOT NULL REFERENCES staff_users(username));
+CREATE TABLE IF NOT EXISTS login_attempts (username text PRIMARY KEY, failures integer NOT NULL DEFAULT 0, locked_until timestamptz);
+CREATE TABLE IF NOT EXISTS operational_sessions (id text PRIMARY KEY, status text NOT NULL, cash_account_id text NOT NULL, physical_amount_rp bigint NOT NULL, difference_reason text NOT NULL DEFAULT '', opened_at timestamptz NOT NULL, version bigint NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS one_active_session ON operational_sessions ((true)) WHERE status IN ('active_accepting','stopped_accepting','pending_close');
+CREATE TABLE IF NOT EXISTS menu_categories (id text PRIMARY KEY, body jsonb NOT NULL, version bigint NOT NULL);
+CREATE TABLE IF NOT EXISTS work_groups (id text PRIMARY KEY, body jsonb NOT NULL, version bigint NOT NULL);
+CREATE TABLE IF NOT EXISTS menu_items (id text PRIMARY KEY, body jsonb NOT NULL, version bigint NOT NULL);
+CREATE TABLE IF NOT EXISTS option_groups (id text PRIMARY KEY, body jsonb NOT NULL, version bigint NOT NULL);
+CREATE TABLE IF NOT EXISTS cafe_tables (id text PRIMARY KEY, body jsonb NOT NULL, version bigint NOT NULL);
+CREATE TABLE IF NOT EXISTS processed_actions (action_id text PRIMARY KEY, actor_id text NOT NULL, canonical jsonb NOT NULL, result jsonb NOT NULL);
