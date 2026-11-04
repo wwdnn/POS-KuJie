@@ -311,3 +311,32 @@ func (c *CustomerStore) VerifyQRISPartialSecond(ctx context.Context, staffID str
 	}
 	return o, nil
 }
+
+func (c *CustomerStore) OrdersByStatus(ctx context.Context, status domain.OrderStatus) []*domain.Order {
+	if err := ctx.Err(); err != nil {
+		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var out []*domain.Order
+	for _, o := range c.Orders {
+		if o.Status == status {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+func (c *CustomerStore) OrderByCode(ctx context.Context, code string) (*domain.Order, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, o := range c.Orders {
+		if o.Code == code {
+			return o, nil
+		}
+	}
+	return nil, ErrNotFound
+}

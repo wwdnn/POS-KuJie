@@ -40,6 +40,7 @@ func NewRouter(logger *slog.Logger, stores ...store.Store) http.Handler {
 	mux.HandleFunc("POST /api/v1/staff/actions", a.action)
 	a.mountCustomer(mux)
 	a.mountVerify(mux)
+	a.mountStaffOrders(mux)
 	return recoverMiddleware(logger, loggingMiddleware(logger, mux))
 }
 func requestID() string { b := make([]byte, 16); _, _ = rand.Read(b); return hex.EncodeToString(b) }
