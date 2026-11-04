@@ -1,0 +1,26 @@
+{
+    "name": "@thekujie/web",
+    "version": "0.1.0",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "dev": "vite",
+        "build": "tsc --noEmit && vite build",
+        "preview": "vite preview",
+        "typecheck": "tsc --noEmit",
+        "test": "vitest run"
+    },
+    "dependencies": {
+        "preact": "^10.27.0"
+    },
+    "devDependencies": {
+        "@preact/preset-vite": "^2.10.2",
+        "@testing-library/preact": "^3.2.4",
+        "@types/node": "^22.15.0",
+        "typescript": "^5.9.3",
+        "vite": "^7.1.0",
+        "vitest": "^3.2.4",
+        "jsdom": "^26.1.0"
+    },
+    "packageManager": "pnpm@10.20.0"
+}

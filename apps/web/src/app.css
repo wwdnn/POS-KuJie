@@ -1,0 +1,24 @@
+:root {
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    color: #28231d;
+    background: #fff;
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; }
+.page-shell { min-height: 100vh; }
+.site-header { display: flex; align-items: center; justify-content: space-between; max-width: 1120px; margin: auto; padding: 28px 24px; border-bottom: 1px solid #f0eae3; }
+.brand { display: inline-flex; align-items: center; gap: 12px; font-size: 1.3rem; font-weight: 800; letter-spacing: -.04em; }
+.brand-mark { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 14px; color: #fff; background: #9b572f; font-size: 1.45rem; }
+.header-note { color: #756b62; font-size: .9rem; }
+.menu-content { max-width: 760px; margin: 0 auto; padding: clamp(72px, 12vw, 150px) 24px 80px; text-align: center; }
+.eyebrow { margin: 0 0 18px; color: #9b572f; font-size: .8rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+h1 { margin: 0; font-size: clamp(2.2rem, 5vw, 3.8rem); line-height: 1.12; letter-spacing: -.055em; }
+.intro { max-width: 540px; margin: 24px auto 0; color: #756b62; line-height: 1.7; }
+.menu-placeholder { display: grid; place-items: center; gap: 12px; min-height: 210px; margin-top: 56px; border: 1px dashed #e7d9cc; border-radius: 28px; background: #fffaf6; color: #80634e; font-weight: 600; }
+.menu-placeholder p { margin: 0; }
+.placeholder-icon { font-size: 2rem; }
+@media (max-width: 480px) { .header-note { display: none; } .site-header { padding: 20px; } .menu-placeholder { margin-top: 40px; } }
