@@ -20,7 +20,6 @@ import (
 var postgresSchema string
 var _ embed.FS
 
-// PostgresStore is an opt-in persistence implementation.
 type PostgresStore struct{ pool *pgxpool.Pool }
 
 func NewPostgres(ctx context.Context, url string) (*PostgresStore, error) {
@@ -118,7 +117,6 @@ func (p *PostgresStore) CurrentSession(ctx context.Context) (domain.OperationalS
 	return s, err
 }
 func (p *PostgresStore) ApplyAction(ctx context.Context, u domain.StaffUser, a Action) (any, error) {
-	// TODO: persist action_id dedup and expected_version checks in the same transaction for PostgreSQL.
 	if a.ID == "" || a.Type == "" || a.OccurredAt.IsZero() {
 		return nil, ErrInvalid
 	}

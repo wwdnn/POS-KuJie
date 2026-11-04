@@ -24,7 +24,6 @@ class StubStaffRemoteDataSource : StaffRemoteDataSource {
     private var staff: StaffUser? = null
     private var session: OperationalSession? = null
 
-    // TODO: POST /api/v1/staff/auth/login.
     override fun login(credentials: LoginCredentials): StaffUser {
         if (credentials.username != "kasir" || credentials.password != "kasir") {
             throw IllegalArgumentException("Nama pengguna atau kata sandi salah.")
@@ -32,13 +31,10 @@ class StubStaffRemoteDataSource : StaffRemoteDataSource {
         return StaffUser("stub-kasir", credentials.username, "Kasir", StaffRole.KASIR.name).also { staff = it }
     }
 
-    // TODO: GET /api/v1/staff/me.
     override fun me(): StaffUser? = staff
 
-    // TODO: GET /api/v1/staff/operational-sessions/current.
     override fun currentSession(): OperationalSession? = session
 
-    // TODO: POST /api/v1/staff/actions with ActionEnvelope serialization and idempotency.
     @Synchronized override fun sendAction(action: ActionEnvelope): ActionResult {
         if (action.type != "OPEN_SESSION") return ActionResult.Failed("Aksi belum tersedia.")
         if (session != null && session?.status != SessionStatus.DITUTUP.name) return ActionResult.AlreadyOpen
