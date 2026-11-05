@@ -40,3 +40,13 @@ File implementasi:
 - `app/src/test/.../SyncRulesTest.kt`, `TicketBuilderTest.kt`: unit test JVM.
 
 Status verifikasi: belum dikompilasi/diuji karena Android SDK belum ada di mesin; rencana verifikasi lewat HP Android fisik yang dihubungkan ke laptop (build debug dijalankan dari laptop, aplikasi terpasang di HP). `testImplementation org.json:json` ditambahkan supaya unit test JVM tidak memakai stub android.jar. Setelah SDK/HP siap: `./gradlew :app:testDebugUnitTest :app:assembleDebug`, uji login→buka sesi→verifikasi→antrean pengerjaan→produksi→serahkan→tiket→catatan darurat di HP landscape, termasuk mode offline lalu sinkron.
+
+## P6 — POS tunai kasir + closing (2026-11-05, belum dikompilasi)
+
+- `domain/PosRules.kt`: pembulatan sekali (up/down/none), validasi tender + kembalian, total keranjang + biaya takeaway sekali, teks penghalang closing. Murni, tanpa import Android.
+- `data/StaffRepository.kt`: `cashSale` (online via sync/push; gagal jaringan → antre outbox offline-first), `settings`, `closingCheck`, `recordCashCount`, `closeSession`.
+- `PosCashActivity.kt` + `activity_pos_cash.xml`: pilih menu → keranjang → toggle takeaway → uang diterima → total+ pembulatan + kembalian live → simpan (fallback offline); tombol Closing: closing-check → dialog penghalang → hitung fisik laci → close.
+- `MainActivity.kt`/`activity_main.xml`/manifest: tombol "Kasir tunai" (KASIR/ADMIN, landscape).
+- `app/src/test/.../PosRulesTest.kt`: rounding, tender/change, takeaway sekali, barrier text.
+
+Status verifikasi: unit test JVM ditulis tapi belum dijalankan (toolchain Android absen by design). Setelah SDK/HP siap: `./gradlew :app:testDebugUnitTest :app:assembleDebug` lalu alur di HP: login → buka sesi (kas awal) → kasir tunai (rounding aktif) → cek antrean pengerjaan muncul → closing check → hitung fisik → close.

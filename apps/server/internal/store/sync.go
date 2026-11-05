@@ -164,6 +164,9 @@ func SyncPushTypes() map[string]bool {
 		"work.record_delivery":   true,
 		"emergency.match_note":   true,
 		"order.record_issue":     true,
+		"order.record_cash_sale": true,
+		"payment.record_cash":    true,
+		"cash.record_movement":   true,
 	}
 }
 
@@ -177,6 +180,8 @@ func OutcomesFor(err error) SyncOutcome {
 		return SyncOutcome{Outcome: "rejected", BusinessApplied: false, DurablyArchived: true, Code: "CURSOR_EXPIRED"}
 	case errors.Is(err, ErrInvalid):
 		return SyncOutcome{Outcome: "rejected", BusinessApplied: false, DurablyArchived: true, Code: "INVALID_INPUT"}
+	case errors.Is(err, ErrDrawerShort):
+		return SyncOutcome{Outcome: "rejected", BusinessApplied: false, DurablyArchived: true, Code: "INSUFFICIENT_TENDER"}
 	default:
 		return SyncOutcome{Outcome: "conflict", BusinessApplied: false, DurablyArchived: true, Code: "VERSION_CONFLICT"}
 	}

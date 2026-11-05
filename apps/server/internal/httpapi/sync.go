@@ -134,6 +134,52 @@ func (a *API) applySyncEnvelope(ctx context.Context, u domain.StaffUser, env syn
 			a.feed().Append("order.issue", p.OrderID, 1, json.RawMessage(env.Payload))
 		}
 		// ponytail: issue lands in changelog only; review UI lands in P6.
+	case "order.record_cash_sale":
+		var p struct {
+			OrderID         string               `json:"order_id"`
+			TableID         string               `json:"table_id"`
+			ServiceType     domain.ServiceType   `json:"service_type"`
+			Items           []store.NewOrderItem `json:"items"`
+			AcceptedTotalRp int64                `json:"accepted_total_rp"`
+			CashTenderedRp  int64                `json:"cash_tendered_rp"`
+			PolicyRevision  int64                `json:"policy_revision"`
+		}
+		if err = json.Unmarshal(env.Payload, &p); err == nil {
+			var sess domain.OperationalSession
+			sess, err = a.store.CurrentSession(ctx)
+			if err == nil {
+				_, err = a.customer().customers.RecordCashSale(ctx, store.CounterCashSale{
+					ActionID: env.ActionID, Actor: u, Session: sess,
+					Catalog: a.store.CatalogSnapshot(ctx), Ledger: a.ledger(),
+					OrderID: p.OrderID, TableID: p.TableID, ServiceType: p.ServiceType,
+					Items: p.Items, AcceptedTotalRp: p.AcceptedTotalRp,
+					CashTenderedRp: p.CashTenderedRp, PolicyRevision: p.PolicyRevision,
+				})
+			}
+		}
+	case "payment.record_cash":
+		var p struct {
+			OrderID        string `json:"order_id"`
+			CashTenderedRp int64  `json:"cash_tendered_rp"`
+		}
+		if err = json.Unmarshal(env.Payload, &p); err == nil {
+			_, err = a.customer().customers.RecordCashPayment(ctx, u, p.OrderID, p.CashTenderedRp, a.ledger(), time.Now().UTC())
+		}
+	case "cash.record_movement":
+		var p struct {
+			AccountID  string    `json:"account_id"`
+			Direction  string    `json:"direction"`
+			AmountRp   int64     `json:"amount_rp"`
+			Reason     string    `json:"reason"`
+			OccurredAt time.Time `json:"occurred_at"`
+		}
+		if err = json.Unmarshal(env.Payload, &p); err == nil {
+			_, err = a.ledger().RecordManualMovement(ctx, domain.CashMovement{
+				AccountID: p.AccountID, Direction: p.Direction,
+				AmountRp: p.AmountRp, Kind: map[bool]string{true: "manual_out", false: "manual_in"}[p.Direction == "out"],
+				Reason: p.Reason, RecordedBy: u.ID, Role: string(u.Role), OccurredAt: p.OccurredAt,
+			})
+		}
 	default:
 		err = store.ErrInvalid
 	}

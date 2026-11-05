@@ -7,6 +7,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.time.Instant
 import java.util.UUID
+import org.json.JSONArray
 import org.json.JSONObject
 
 sealed interface ActionResult {
@@ -178,4 +179,41 @@ class StaffRepository(private val remote: StaffRemoteDataSource, private val dat
         if (result is ActionResult.Opened) database.sessionDao().upsert(result.session)
         return result
     }
+
+    // P6: cashier POS cash sale, offline-first via outbox.
+    fun cashSale(orderId: String, tableId: String?, serviceType: String, items: List<Pair<String, Int>>, acceptedTotalRp: Long, cashTenderedRp: Long, offline: Boolean): JSONObject {
+        val payload = JSONObject()
+            .put("order_id", orderId)
+            .put("service_type", serviceType)
+            .put("items", JSONArray(items.map { JSONObject().put("menu_id", it.first).put("quantity", it.second) }))
+            .put("accepted_total_rp", acceptedTotalRp)
+            .put("cash_tendered_rp", cashTenderedRp)
+        tableId?.let { payload.put("table_id", it) }
+        return if (offline) {
+            syncEngine.enqueue("order.record_cash_sale", payload)
+            JSONObject().put("queued", true)
+        } else {
+            val batch = JSONObject().put("actions", JSONArray().put(JSONObject()
+                .put("action_id", UUID.randomUUID().toString())
+                .put("type", "order.record_cash_sale")
+                .put("occurred_at", Instant.now().toString())
+                .put("payload", payload)))
+            remote.syncPush(batch).getJSONObject("data").getJSONArray("results").getJSONObject(0)
+        }
+    }
+
+    fun settings(): JSONObject = remote.request("GET", "/../settings").getJSONObject("data")
+
+    fun closingCheck(sessionId: String): JSONObject = remote.request("GET", "/operational-sessions/$sessionId/closing-check").getJSONObject("data")
+
+    fun recordCashCount(accountId: String, physicalRp: Long, reason: String?): JSONObject {
+        val body = JSONObject().put("account_id", accountId).put("physical_amount_rp", physicalRp)
+        reason?.let { body.put("difference_reason", it) }
+        return remote.request("POST", "/cash-counts", body).getJSONObject("data")
+    }
+
+    fun closeSession(sessionId: String, finalCountId: String): JSONObject =
+        remote.request("POST", "/operational-sessions/$sessionId/close",
+            JSONObject().put("final_count_id", finalCountId).put("declared_paper_entries_complete", true))
+            .getJSONObject("data")
 }

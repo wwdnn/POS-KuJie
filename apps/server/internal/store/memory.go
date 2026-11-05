@@ -186,6 +186,31 @@ func (m *MemoryStore) ApplyAction(ctx context.Context, u domain.StaffUser, a Act
 				}
 			}
 		}
+	case "session.close":
+		var p struct {
+			SessionID                    string `json:"session_id"`
+			FinalCountID                 string `json:"final_count_id"`
+			DeclaredPaperEntriesComplete bool   `json:"declared_paper_entries_complete"`
+		}
+		err = json.Unmarshal(a.Payload, &p)
+		if err == nil {
+			if m.current == "" || m.current != p.SessionID {
+				err = ErrNotFound
+			} else if p.FinalCountID == "" {
+				err = ErrInvalid
+			} else {
+				s := m.sessions[p.SessionID]
+				if s.Status == domain.Closed {
+					result = s // idempotent retry
+				} else {
+					s.Status = domain.Closed
+					s.Version++
+					m.sessions[p.SessionID] = s
+					m.current = ""
+					result = s
+				}
+			}
+		}
 	case "catalog.upsert_category":
 		var p domain.MenuCategory
 		err = json.Unmarshal(a.Payload, &p)

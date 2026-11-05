@@ -11,6 +11,8 @@
             android:text="Verifikasi QRIS" android:visibility="gone" />
         <Button android:id="@+id/work_button" android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:text="Antrean pengerjaan" android:visibility="gone" />
+        <Button android:id="@+id/pos_button" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="Kasir tunai" android:visibility="gone" />
         <Button android:id="@+id/open_button" android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:text="Buka sesi" android:visibility="gone" />
         <LinearLayout android:id="@+id/opening_panel" android:layout_width="match_parent"

@@ -74,11 +74,11 @@ Acuan phase: [implementation-phases](implementation-phases.md). Acuan desain: [p
 
 | ID | Area / task | Dependensi | Dasar | Kriteria selesai |
 |---|---|---|---|---|
-| T060 | Android + server: POS tunai/QRIS dan draf | T020–T021,T030–T033,T050 | FR15–17, FR93, FR102–103 | Draf lanjut/buang; tunai lunas setelah uang diterima; pembulatan sekali total tunai dan refund sesuai transaksi asal; QRIS tidak dibulatkan |
-| T061 | Android + server: menu/master dan Setting sesuai role | T021,T050 | FR01–04, FR78, FR88, FR106, FR108–109 | Admin master online, kasir tersedia/habis dapat offline; pilihan bersama hanya bila aturan identik; riwayat nonaktif tetap utuh |
-| T062 | Android + server: tempat uang, mutasi dan transfer | T011–T012,T020,T060 | FR57–59, FR75–77, FR110–111; keputusan 27 Okt | Laci/kafe/tempat lain terpisah; transfer dua sisi atomik kasir/admin, nama/peran/waktu terlihat; QRIS bukan saldo aktual tanpa pencocokan |
-| T063 | Android + server: riwayat dan jejak koreksi/refund | T045,T060,T062 | FR44–55, FR90–91, FR107 | Pencarian/rentang/pagination jelas; snapshot asal dan tindak lanjut terlacak; akses per role diuji |
-| T064 | Android + server: stop orders, closing dan lanjutan tertunda | T043,T050–T053,T060–T063 | FR73, FR76–83, FR98, FR118–119 | Penghalang jelas; pesanan aktif tidak dibatalkan otomatis; hitung fisik+alasan selisih; closing final menunggu sync/kertas/konflik relevan; tidak ada sesi kedua |
+| T060 | Android + server: POS tunai/QRIS dan draf ✅ server (tunai+rounding, draf menyusul) | T020–T021,T030–T033,T050 | FR15–17, FR93, FR102–103 | Draf lanjut/buang; tunai lunas setelah uang diterima; pembulatan sekali total tunai dan refund sesuai transaksi asal; QRIS tidak dibulatkan |
+| T061 | Android + server: menu/master dan Setting sesuai role ✅ server (settings admin, kasir set_availability sudah dari P5) | T021,T050 | FR01–04, FR78, FR88, FR106, FR108–109 | Admin master online, kasir tersedia/habis dapat offline; pilihan bersama hanya bila aturan identik; riwayat nonaktif tetap utuh |
+| T062 | Android + server: tempat uang, mutasi dan transfer ✅ server | T011–T012,T020,T060 | FR57–59, FR75–77, FR110–111; keputusan 27 Okt | Laci/kafe/tempat lain terpisah; transfer dua sisi atomik kasir/admin, nama/peran/waktu terlihat; QRIS bukan saldo aktual tanpa pencocokan |
+| T063 | Android + server: riwayat dan jejak koreksi/refund ◻ (endpoint riwayat kas sudah; riwayat pesanan mengikuti) | T045,T060,T062 | FR44–55, FR90–91, FR107 | Pencarian/rentang/pagination jelas; snapshot asal dan tindak lanjut terlacak; akses per role diuji |
+| T064 | Android + server: stop orders, closing dan lanjutan tertunda ✅ server (closing-check+close, stop_orders dari P2) | T043,T050–T053,T060–T063 | FR73, FR76–83, FR98, FR118–119 | Penghalang jelas; pesanan aktif tidak dibatalkan otomatis; hitung fisik+alasan selisih; closing final menunggu sync/kertas/konflik relevan; tidak ada sesi kedua |
 
 ## P7 — Kesiapan layanan
 

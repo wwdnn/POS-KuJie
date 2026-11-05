@@ -52,6 +52,25 @@ func newUUID() string {
 	return hex.EncodeToString(b)
 }
 
+// ActiveOrders lists orders in this session that still block closing (FR73).
+func (c *CustomerStore) ActiveOrders(ctx context.Context, sessionID string) []domain.Order {
+	if err := ctx.Err(); err != nil {
+		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := []domain.Order{}
+	for _, o := range c.Orders {
+		if o.OperationalSessionID != sessionID {
+			continue
+		}
+		if o.Status == domain.OrderAwaitingPayment || o.Status == domain.OrderAwaitingVerification {
+			out = append(out, *o)
+		}
+	}
+	return out
+}
+
 func (c *CustomerStore) CreateSession(ctx context.Context, tableID string) (CustomerSession, error) {
 	if err := ctx.Err(); err != nil {
 		return CustomerSession{}, err

@@ -43,3 +43,31 @@ ok  httpapi, store
 ```
 
 Batas: SyncFeed satu node memori; PostgresStore tagged belum punya changelog publikasi (skema `change_log` menyusul saat driver postgres diaktifkan). `order.record_issue` baru diarsipkan ke changelog, UI tinjauan di P6.
+
+## P6 — POS tunai kasir, kas, settings pembulatan, closing (2026-11-05)
+
+File implementasi:
+
+- `internal/domain/cash.go`: `RoundingSettings`, `CashMovement`, `CashTransfer`, `CashCount`.
+- `internal/domain/order.go`: `RoundCash` (pembulatan sekali ke total akhir tunai, FR102), `RoundInfo`, `Payment.Method/CashTenderedRp/CashChangeRp`, `Order.Source/CashRounding`.
+- `internal/store/cash.go`: `CashLedger` — akun laci/kafe, mutasi manual (kasir/admin langsung berlaku), transfer dua sisi seimbang + idempoten by transfer_id, hitung fisik dengan selisih, `OpenSessionDrawer` (saldo awal dari opening fisik, selisih bukan gerak fiktif).
+- `internal/store/cashsale.go`: `RecordCashSale` — order counter + pembayaran tunai + gerak laci + nomor antrean satu lock; tender kurang ditolak `INSUFFICIENT_TENDER`; retry idem → `duplicate`. `RecordCashPayment` — pelunasan tunai pesanan existing (FR66), meja QRIS-only ditolak.
+- `internal/store/memory.go`: aksi `session.close` (wajib final count, idempoten, sesi jadi riwayat; sesi baru boleh dibuka setelahnya).
+- `internal/httpapi/p6.go`: `GET/POST cash-accounts/cash-movements/cash-transfers/cash-counts`, `GET/PUT staff/settings` (admin), `GET operational-sessions/{id}/closing-check` (penghalang pesanan aktif, FR73), `POST .../close`.
+- `internal/httpapi/router.go`: hook `session.open` → set saldo laci + catat opening count (FR75).
+- `internal/store/sync.go` + `httpapi/sync.go`: allowlist + apply `order.record_cash_sale`, `payment.record_cash`, `cash.record_movement` untuk kasir offline.
+
+Verifikasi `apps/server` 2026-11-05:
+
+```text
+$ go build ./... ; go vet ./...
+(exit 0)
+$ go test -count=1 ./...
+ok  httpapi 0.413s ; ok  store 0.449s
+$ go test -race -count=1 ./internal/...
+ok  httpapi 2.029s ; ok  store 1.231s
+```
+
+Test P6 (`p6_test.go`): pembulatan sekali (46.000 → 50.000, delta 4.000) + antrean + gerak laci tepat satu; retry idem tidak menggandakan gerak; tender kurang rejected; transfer 30.000 dua sisi + retry idem tidak ganda; closing diblokir pesanan aktif → lunas → hitung fisik → close sukses → sesi baru bisa dibuka.
+
+Batas: ledger kas in-memory (mengikuti MemoryStore; Postgres menyusul T070+); stop-orders FR118 untuk jalur kasir mengandalkan `OrderingClosedError` pada `RecordCashSale`; reserve batal otomatis saat closing (FR63–64) belum, menunggu jalur reserve (P8).

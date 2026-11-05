@@ -39,6 +39,28 @@ const (
 
 const TakeawayFeeRp int64 = 2000
 
+// RoundCash applies the admin rounding policy once to a cash total (FR102).
+func RoundCash(total int64, mode string, multipleRp int64) (delta, after int64) {
+	switch mode {
+	case "up":
+		after = ((total + multipleRp - 1) / multipleRp) * multipleRp
+	case "down":
+		after = (total / multipleRp) * multipleRp
+	default:
+		return 0, total
+	}
+	return after - total, after
+}
+
+type RoundInfo struct {
+	Mode       string `json:"cash_rounding_mode"`
+	MultipleRp int64  `json:"rounding_multiple_rp"`
+	BeforeRp   int64  `json:"total_before_rp"`
+	DeltaRp    int64  `json:"rounding_delta_rp"`
+	AfterRp    int64  `json:"total_after_rp"`
+	Revision   int64  `json:"configuration_revision"`
+}
+
 type OrderOption struct {
 	GroupID  string `json:"group_id"`
 	OptionID string `json:"option_id"`
@@ -83,13 +105,18 @@ type Order struct {
 	CancelReason         string        `json:"cancel_reason"`
 	AccessUntil          time.Time     `json:"access_until"`
 	Corrections          []Correction  `json:"corrections,omitempty"`
+	Source               string        `json:"source"` // counter | table | manual
+	CashRounding         *RoundInfo    `json:"cash_rounding,omitempty"`
 	Version              int64         `json:"version"`
 }
 
 type Payment struct {
 	ID                string    `json:"payment_id"`
 	OrderID           string    `json:"order_id"`
+	Method            string    `json:"method"` // cash | qris
 	AmountRp          int64     `json:"amount_rp"`
+	CashTenderedRp    int64     `json:"cash_tendered_rp,omitempty"`
+	CashChangeRp      int64     `json:"cash_change_rp,omitempty"`
 	ProviderReference string    `json:"provider_reference"`
 	ReceivedAt        time.Time `json:"received_at"`
 	VerifiedByID      string    `json:"verified_by_id"`

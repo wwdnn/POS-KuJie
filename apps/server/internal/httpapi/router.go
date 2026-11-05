@@ -18,6 +18,7 @@ type API struct {
 	store  store.Store
 	logger *slog.Logger
 	cust   *customerAPI
+	cash   *store.CashLedger
 }
 
 func NewRouter(logger *slog.Logger, stores ...store.Store) http.Handler {
@@ -27,7 +28,7 @@ func NewRouter(logger *slog.Logger, stores ...store.Store) http.Handler {
 	} else {
 		s = store.NewMemory()
 	}
-	a := &API{s, logger, nil}
+	a := &API{s, logger, nil, nil}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -43,6 +44,7 @@ func NewRouter(logger *slog.Logger, stores ...store.Store) http.Handler {
 	a.mountStaffOrders(mux)
 	a.mountP4Staff(mux)
 	a.mountSync(mux)
+	a.mountP6(mux)
 	return recoverMiddleware(logger, loggingMiddleware(logger, mux))
 }
 func requestID() string { b := make([]byte, 16); _, _ = rand.Read(b); return hex.EncodeToString(b) }
@@ -161,8 +163,31 @@ func (a *API) action(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	if cmd.Type == "session.open" {
+		var p struct {
+			CashAccountID    string `json:"cash_account_id"`
+			PhysicalAmountRp int64  `json:"physical_amount_rp"`
+			DifferenceReason string `json:"difference_reason"`
+		}
+		if json.Unmarshal(cmd.Payload, &p) == nil && p.CashAccountID != "" {
+			if _, err := a.ledger().OpenSessionDrawer(r.Context(), p.CashAccountID, p.PhysicalAmountRp, sessionIDOf(result), u.ID, time.Now().UTC()); err == nil && p.DifferenceReason != "" {
+				// opening difference reason is kept on the count record for admin review
+				n := len(a.ledger().Counts)
+				if n > 0 {
+					a.ledger().Counts[n-1].Reason = p.DifferenceReason
+				}
+			}
+		}
+	}
 	a.feed().Append(cmd.Type, cmd.ID, 0, result)
 	respond(w, r, 200, result)
+}
+
+func sessionIDOf(result any) string {
+	if s, ok := result.(domain.OperationalSession); ok {
+		return s.ID
+	}
+	return ""
 }
 func loggingMiddleware(logger *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
