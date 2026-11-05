@@ -13,3 +13,41 @@ Alur `#/t/{qr_token}` memvalidasi konteks meja sebelum menampilkan menu; `#/` da
 Mode pengembangan: jalankan dengan `VITE_USE_MOCKS=1 pnpm dev`, lalu buka `#/t/demo`. Token `invalid` dan `inactive` menghasilkan galat mock. Mock menampilkan status pemesanan tutup. URL API baku adalah `http://localhost:8080/api/v1`, dapat diubah melalui `VITE_API_URL`.
 
 Kontrak endpoint pelanggan belum tersedia di `apps/server` saat pengerjaan. Klien mengasumsikan respons `{ table }`, `{ categories, items }`, dan `{ ordering_open, message? }` sesuai tipe di `src/lib/api.ts`; integrasi perlu dicocokkan ketika endpoint server selesai. Item dengan grup opsi belum dapat ditambahkan karena pemilih opsi adalah lingkup T030. Vite memberi peringatan bahwa Node 22.11.0 lebih lama dari versi yang didukung; build tetap lulus.
+
+## QA integrasi web↔server nyata (5 Nov 2026)
+
+Lingkungan: server `go run` (DEV_SEED=1, STATE_FILE) di :8080; web `pnpm dev` :5173
+(proxy /api → 8080). QA browser otomatis: desktop 1280px + mobile 390x844.
+
+Ditemukan & diperbaiki:
+1. vite proxy default menunjuk 8069 (salah) → kini `VITE_PROXY_TARGET` default 8080.
+2. `GET /customer/orders` 401 (belum ada sesi pelanggan) ditampilkan sebagai
+   "Koneksi terganggu" → kini 401 = list kosong tanpa banner koneksi.
+3. Menu tanpa grup opsi: server kirim `option_group_ids: null` → crash
+   `Cannot read properties of null (reading 'map')`. Fix dua sisi: server selalu
+   kirim array kosong; klien null-safe.
+4. Item dengan grup opsi tidak bisa dipesan (tombol disabled, sisa T030) →
+   pemilih opsi (bottom sheet mobile / dialog desktop): radio per grup, default
+   opsi pertama untuk grup wajib, harga opsi masuk unit price, opsi terkirim
+   sebagai option_ids di pesanan.
+5. `POST /staff/orders/{id}/verify-qris` hanya terima UUID → kasir ketik kode
+   P-0000x kini diterima (fallback by code); test regression ditambah.
+
+Alur terverifikasi live (bukti: log server + state.json):
+QR meja → konfirmasi meja → menu → tambah item polos + item ber-opsi (Gula) →
+keranjang (qty, makan di tempat/bawa pulang + biaya) → kirim → P-00002 dengan
+countdown 15 menit → "Saya sudah bayar" → verifikasi kasir by code → status
+pelanggan otomatis jadi "Pembayaran berhasil, Nomor antrean: 2" via poll 3 dtk.
+Layout mobile: tanpa overflow-x; sheet opsi usable; halaman error QR salah dan
+root tanpa token menampilkan pesan hubungi staf. Persistensi STATE_FILE terbukti
+lintas restart server (pesanan P-00001 selamat).
+
+```
+$ pnpm typecheck && pnpm test && pnpm build
+Tests 15 passed (15); build ok
+$ go test -count=1 ./... ; go test -race ./internal/httpapi ./internal/store
+ok (semua)
+```
+
+Sisa: UI kasir Android (verifikasi menunggu HP fisik); halaman riwayat pelanggan
+5 jam sudah via Pesanan Saya.

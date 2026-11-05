@@ -40,7 +40,7 @@ export const api = {
         const raw = await request<RawCatalog>('/catalog', {}, signal);
         return {
             categories: raw.categories.filter(category => category.active).map(category => ({ id: category.category_id, name: category.name })),
-            items: raw.items.map(item => ({ id: item.menu_id, category_id: item.category_id, name: item.name, price: item.price_rp, status: !item.active ? 'inactive' as const : item.available ? 'available' as const : 'sold_out' as const, option_groups: item.option_group_ids.map(id => raw.option_groups.find(group => group.group_id === id)).filter((group): group is RawCatalog['option_groups'][number] => Boolean(group)).map(group => ({ id: group.group_id, name: group.name, min: group.min, max: group.max, required: group.required, options: group.options.filter(option => option.active).map(option => ({ id: option.option_id, name: option.name, price: option.price_rp })) })) })),
+            items: raw.items.map(item => ({ id: item.menu_id, category_id: item.category_id, name: item.name, price: item.price_rp, status: !item.active ? 'inactive' as const : item.available ? 'available' as const : 'sold_out' as const, option_groups: (item.option_group_ids ?? []).map(id => raw.option_groups.find(group => group.group_id === id)).filter((group): group is RawCatalog['option_groups'][number] => Boolean(group)).map(group => ({ id: group.group_id, name: group.name, min: group.min, max: group.max, required: group.required, options: (group.options ?? []).filter(option => option.active).map(option => ({ id: option.option_id, name: option.name, price: option.price_rp })) })) })),
         };
     },
     serviceStatus: (signal?: AbortSignal) => request<ServiceStatus>('/service-status', {}, signal),

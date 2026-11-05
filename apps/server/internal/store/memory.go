@@ -425,6 +425,9 @@ func (m *MemoryStore) Catalog(ctx context.Context) ([]domain.MenuCategory, []dom
 	menus := make([]domain.MenuItem, 0, len(m.menus))
 	for _, mi := range m.menus {
 		if mi.Active {
+			if mi.OptionGroupIDs == nil {
+				mi.OptionGroupIDs = []string{}
+			}
 			menus = append(menus, mi)
 		}
 	}

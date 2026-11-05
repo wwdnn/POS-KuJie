@@ -199,7 +199,13 @@ func (a *API) verifyQRIS(w http.ResponseWriter, r *http.Request) {
 	if p.ReceivedAt.IsZero() {
 		p.ReceivedAt = time.Now().UTC()
 	}
-	o, refunds, err := a.cust.customers.VerifyQRIS(r.Context(), u.ID, r.PathValue("id"), p.ProviderReference, p.AmountRp, p.ReceivedAt, time.Now().UTC())
+	orderID := r.PathValue("id")
+	if _, err := a.cust.customers.Order(r.Context(), orderID); err != nil {
+		if byCode, codeErr := a.cust.customers.OrderByCode(r.Context(), orderID); codeErr == nil {
+			orderID = byCode.ID
+		}
+	}
+	o, refunds, err := a.cust.customers.VerifyQRIS(r.Context(), u.ID, orderID, p.ProviderReference, p.AmountRp, p.ReceivedAt, time.Now().UTC())
 	switch err.(type) {
 	case nil:
 		respond(w, r, 200, map[string]any{"order": o, "refunds": refunds})

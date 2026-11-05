@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { api, ApiError, ConnectionError, formatRupiah, type Catalog, type NewOrder, type Order, type ServiceStatus, type ServiceType, type Table } from '@/lib/api';
+import { api, ApiError, ConnectionError, formatRupiah, type Catalog, type MenuItem, type NewOrder, type Order, type ServiceStatus, type ServiceType, type Table } from '@/lib/api';
 import { addItem, cartTotal, changeQuantity, type Cart } from '@/lib/cart';
 
 type Props = { token: string; showCart?: boolean; showOrders?: boolean; cart: Cart; setCart: (update: (current: Cart) => Cart) => void };
@@ -21,13 +21,15 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
     const [notice, setNotice] = useState('');
     const [busy, setBusy] = useState(false);
     const [now, setNow] = useState(Date.now());
+    const [optionItem, setOptionItem] = useState<MenuItem | null>(null);
+    const [optionChoices, setOptionChoices] = useState<Record<string, string>>({});
     const pendingOrder = useRef<NewOrder | null>(null);
     const sessionType = useRef<ServiceType | null>(null);
     useEffect(() => { const update = () => setOnline(navigator.onLine); window.addEventListener('online', update); window.addEventListener('offline', update); return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update); }; }, []);
     useEffect(() => { if (order) sessionStorage.setItem('thekujie:order', JSON.stringify(order)); else sessionStorage.removeItem('thekujie:order'); }, [order]);
     useEffect(() => { if (showOrders) setOrder(null); }, [showOrders]);
     useEffect(() => { if (!showOrders) return; const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, [showOrders]);
-    useEffect(() => { let active = true; const refresh = () => api.orders().then(result => { if (active) { setOrders(result.items); setConnectionIssue(false); } }).catch(() => { if (active) setConnectionIssue(true); }); refresh(); if (!showOrders) return () => { active = false; }; const timer = setInterval(refresh, 5000); return () => { active = false; clearInterval(timer); }; }, [showOrders, token]);
+    useEffect(() => { let active = true; const refresh = () => api.orders().then(result => { if (active) { setOrders(result.items); setConnectionIssue(false); } }).catch(reason => { if (active) { if (reason instanceof ApiError && reason.status === 401) { setOrders([]); setConnectionIssue(false); } else setConnectionIssue(true); } }); refresh(); if (!showOrders) return () => { active = false; }; const timer = setInterval(refresh, 5000); return () => { active = false; clearInterval(timer); }; }, [showOrders, token]);
     useEffect(() => {
         const controller = new AbortController();
         setError('');
@@ -102,6 +104,22 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
             else setNotice(reason instanceof Error ? reason.message : 'Klaim pembayaran gagal.');
         } finally { setBusy(false); }
     }
+    function openItem(item: MenuItem) {
+        if (item.option_groups.length === 0) { setCart(current => addItem(current, { menu_item_id: item.id, name: item.name, unit_price: item.price, options: [], notes: '', quantity: 1 })); return; }
+        const defaults: Record<string, string> = {};
+        for (const group of item.option_groups) if (group.required && group.max >= 1) defaults[group.id] = group.options[0]?.id ?? '';
+        setOptionChoices(defaults);
+        setOptionItem(item);
+    }
+    function confirmOptions() {
+        if (!optionItem) return;
+        const chosen = optionItem.option_groups.map(group => ({ group, option: group.options.find(option => option.id === optionChoices[group.id]) })).filter(entry => entry.option);
+        if (optionItem.option_groups.some(group => group.required && !optionChoices[group.id])) { setNotice('Lengkapi pilihan wajib dulu.'); return; }
+        const extra = chosen.reduce((sum, entry) => sum + entry.option!.price, 0);
+        setCart(current => addItem(current, { menu_item_id: optionItem.id, name: optionItem.name, unit_price: optionItem.price + extra, options: chosen.map(entry => ({ group_id: entry.group.id, option_id: entry.option!.id })), notes: '', quantity: 1 }));
+        setOptionItem(null);
+        setNotice('');
+    }
     const cartHref = '#/t/' + encodeURIComponent(token) + (showCart ? '' : '/cart');
     return <div class="page-shell">
         <header class="site-header"><div class="brand"><span class="brand-mark">✦</span><span>The Kujie</span></div><span class="table-name">{serviceType === 'takeaway' ? 'Bawa pulang' : table?.name ?? 'Memuat meja...'}</span></header>
@@ -116,10 +134,11 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
                 {!open && <div class="closed-banner" role="status">Pemesanan sedang tutup. Menu tetap dapat dilihat.</div>}
                 <label class="search-label">Cari menu<input type="search" value={query} onInput={event => setQuery(event.currentTarget.value)} placeholder="Cari makanan atau minuman" /></label>
                 <nav class="categories" aria-label="Kategori menu"><button class={category === 'all' ? 'active' : ''} onClick={() => setCategory('all')}>Semua</button>{catalog.categories.map(entry => <button key={entry.id} class={category === entry.id ? 'active' : ''} onClick={() => setCategory(entry.id)}>{entry.name}</button>)}</nav>
-                <div class="menu-grid">{items.map(item => <article class="menu-card" key={item.id}><div class="menu-image"><span aria-hidden="true">✦</span>{item.status === 'sold_out' && <span class="sold-out">Habis</span>}</div><div class="card-body"><h2>{item.name}</h2><div class="card-bottom"><strong>{formatRupiah(item.price)}</strong><button disabled={!open || item.status !== 'available' || item.option_groups.length > 0} aria-label={'Tambah ' + item.name} title={item.option_groups.length > 0 ? 'Pilihan menu belum tersedia' : undefined} onClick={() => setCart(current => addItem(current, { menu_item_id: item.id, name: item.name, unit_price: item.price, options: [], notes: '', quantity: 1 }))}>Tambah</button></div></div></article>)}</div>
+                <div class="menu-grid">{items.map(item => <article class="menu-card" key={item.id}><div class="menu-image"><span aria-hidden="true">✦</span>{item.status === 'sold_out' && <span class="sold-out">Habis</span>}</div><div class="card-body"><h2>{item.name}</h2><div class="card-bottom"><strong>{formatRupiah(item.price)}</strong><button disabled={!open || item.status !== 'available'} aria-label={'Tambah ' + item.name} onClick={() => openItem(item)}>{item.option_groups.length > 0 ? 'Pilih' : 'Tambah'}</button></div></div></article>)}</div>
                 {items.length === 0 && <p class="empty-state">Menu tidak ditemukan.</p>}
             </section>}
         </main>
+        {optionItem && <div class="option-backdrop" role="dialog" aria-modal="true" aria-label={'Pilih ' + optionItem.name}><section class="checkout-sheet option-sheet"><button onClick={() => setOptionItem(null)}>← Batal</button><h1>{optionItem.name}</h1><p class="intro">{formatRupiah(optionItem.price)}</p>{optionItem.option_groups.map(group => <fieldset class="service-choice" key={group.id}><legend>{group.name}{group.required ? ' (wajib)' : ''}</legend>{group.options.map(option => <label key={option.id}><input type="radio" name={group.id} checked={optionChoices[group.id] === option.id} onChange={() => setOptionChoices(current => ({ ...current, [group.id]: option.id }))} />{option.name}{option.price > 0 ? ` (+${formatRupiah(option.price)})` : ''}</label>)}</fieldset>)}<button disabled={busy} onClick={confirmOptions}>Tambah ke keranjang</button></section></div>}
         {table && catalog && status && !error && !showCart && !order && (confirmed || serviceType === 'takeaway') && <div class="cart-bar"><span>Total <strong>{formatRupiah(total)}</strong></span><a href={cartHref}>Lihat keranjang ({cart.reduce((sum, item) => sum + item.quantity, 0)})</a></div>}
     </div>;
 }

@@ -4,7 +4,7 @@ import { defineConfig } from 'vitest/config';
 import { loadEnv } from 'vite';
 
 export default defineConfig(({ mode }) => ({
-    server: { proxy: { '/api': { target: loadEnv(mode, process.cwd(), '').VITE_API_BASE || 'http://localhost:8069', changeOrigin: true } } },
+    server: { proxy: { '/api': { target: loadEnv(mode, process.cwd(), '').VITE_PROXY_TARGET || 'http://localhost:8080', changeOrigin: true } } },
     plugins: [preact()],
     resolve: {
         alias: {

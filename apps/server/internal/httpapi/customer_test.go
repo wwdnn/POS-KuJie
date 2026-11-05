@@ -123,6 +123,19 @@ func TestCustomerOrderAndVerifyE2E(t *testing.T) {
 	if w.Code != 404 {
 		t.Fatalf("unknown order: %d", w.Code)
 	}
+	// verification by order code (kasir types P-xxxx), not only UUID
+	w = post("/api/v1/customer/orders", `{"order_id":"ord-code","service_type":"dine_in","accepted_total_rp":27000,"items":[{"item_id":"i9","menu_id":"M1","quantity":1,"notes":"","option_ids":["O1"]}]}`, false)
+	if w.Code != 201 {
+		t.Fatalf("order2: %d %s", w.Code, w.Body.String())
+	}
+	w = post("/api/v1/customer/orders/ord-code/payment-claims", "", false)
+	if w.Code != 200 {
+		t.Fatalf("claim2: %d %s", w.Code, w.Body.String())
+	}
+	w = post("/api/v1/staff/orders/P-00002/verify-qris", `{"provider_reference":"QRIS-CODE","amount_rp":27000}`, true)
+	if w.Code != 200 {
+		t.Fatalf("verify by code: %d %s", w.Code, w.Body.String())
+	}
 }
 
 func TestTakeawayFeeAndPartialThenFull(t *testing.T) {
