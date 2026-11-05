@@ -1,0 +1,88 @@
+{
+ "bundle_version": "1",
+ "created_at": "2026-11-05T14:48:24.622648Z",
+ "staff": {
+  "users": {
+   "admin": {
+    "user_id": "admin",
+    "username": "admin",
+    "name": "",
+    "role": "admin",
+    "active": true,
+    "password_hash": "$2a$04$wqmS7jn4rfwYlU1JlYPvh.c2SJecwVF6Z2LokQdRaqvQsX9QGRC6O"
+   },
+   "kasir": {
+    "user_id": "kasir",
+    "username": "kasir",
+    "name": "",
+    "role": "cashier",
+    "active": true,
+    "password_hash": "$2a$04$wqmS7jn4rfwYlU1JlYPvh.c2SJecwVF6Z2LokQdRaqvQsX9QGRC6O"
+   }
+  },
+  "sessions": {
+   "p7s1": {
+    "session_id": "p7s1",
+    "status": "active_accepting",
+    "cash_account_id": "drawer",
+    "physical_amount_rp": 100000,
+    "opened_at": "2026-11-05T14:48:24.62239Z",
+    "version": 1
+   }
+  },
+  "current_session": "p7s1",
+  "categories": {},
+  "work_groups": {},
+  "menus": {},
+  "option_groups": {},
+  "tables": {}
+ },
+ "orders": {
+  "customer_sessions": {},
+  "orders": {},
+  "orders_by_session": {},
+  "payments": {},
+  "refunds": {},
+  "qris_references": {},
+  "queue_number": 0,
+  "order_seq": 0,
+  "work_progress": {},
+  "emergency_notes": {}
+ },
+ "cash": {
+  "accounts": {
+   "cafe": {
+    "cash_account_id": "cafe",
+    "name": "Kas Kafe",
+    "balance_rp": 0,
+    "version": 1
+   },
+   "drawer": {
+    "cash_account_id": "drawer",
+    "name": "Laci Kasir",
+    "balance_rp": 100000,
+    "version": 2
+   }
+  },
+  "movements": null,
+  "transfers": {},
+  "counts": [
+   {
+    "count_id": "68097432611b4102b6b89f076562d5c1",
+    "account_id": "drawer",
+    "operational_session_id": "p7s1",
+    "physical_amount_rp": 100000,
+    "expected_amount_rp": 0,
+    "difference_rp": 100000,
+    "counted_by": "admin",
+    "created_at": "2026-11-05T14:48:24.622391Z"
+   }
+  ],
+  "settings": {
+   "cash_rounding_mode": "none",
+   "rounding_multiple_rp": 0,
+   "takeaway_fee_rp": 2000,
+   "configuration_revision": 1
+  }
+ }
+}

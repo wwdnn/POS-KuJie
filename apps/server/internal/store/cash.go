@@ -187,6 +187,18 @@ func (l *CashLedger) MovementsList(accountID string) []domain.CashMovement {
 	return out
 }
 
+func (l *CashLedger) MovementsForSession(sessionID string) []domain.CashMovement {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := []domain.CashMovement{}
+	for i := range l.Movements {
+		if l.Movements[i].SessionID == sessionID {
+			out = append(out, l.Movements[i])
+		}
+	}
+	return out
+}
+
 // OpenSessionDrawer sets the drawer starting balance from the physical amount
 // counted at opening (FR75): the amount is a count, not a fictional movement.
 // Difference vs the previous closing balance is kept on the count record.

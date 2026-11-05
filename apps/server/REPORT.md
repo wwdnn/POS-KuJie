@@ -71,3 +71,50 @@ ok  httpapi 2.029s ; ok  store 1.231s
 Test P6 (`p6_test.go`): pembulatan sekali (46.000 → 50.000, delta 4.000) + antrean + gerak laci tepat satu; retry idem tidak menggandakan gerak; tender kurang rejected; transfer 30.000 dua sisi + retry idem tidak ganda; closing diblokir pesanan aktif → lunas → hitung fisik → close sukses → sesi baru bisa dibuka.
 
 Batas: ledger kas in-memory (mengikuti MemoryStore; Postgres menyusul T070+); stop-orders FR118 untuk jalur kasir mengandalkan `OrderingClosedError` pada `RecordCashSale`; reserve batal otomatis saat closing (FR63–64) belum, menunggu jalur reserve (P8).
+
+## P7 — Kesiapan layanan (server) — commit TBD
+
+Tanggal: 2026-11-05. HEAD sebelum commit: f6a2e77.
+
+### Yang dibangun
+- `internal/store/backup.go`: BackupBundle v1 (snapshot MemoryStore+CustomerStore+CashLedger),
+  Snapshot/Restore, SaveBundle/LoadBundle (atomic temp+rename), BackupManager
+  (retensi 30 hari + prune), epoch sync baru setelah restore.
+- `internal/ops/integrations.go`: Sheets export (idempoten by session_id +
+  Idempotency-Key header) dan Telegram alert (hanya transisi gangguan/pulih).
+  Best-effort: gagal tidak menahan transaksi (NFR31).
+- `internal/httpapi/p7.go`: GET /readyz, GET /api/v1/staff/history (admin, per
+  sesi: orders+payments+refunds+cash_movements), POST
+  /api/v1/admin/sessions/{id}/export (hanya closed), POST /api/v1/admin/backups,
+  GET /api/v1/admin/operations/status.
+- `internal/httpapi/router.go`: STATE_FILE env → load bundle saat boot +
+  persistenceMiddleware: mutasi di-ack hanya setelah state tersimpan di disk
+  (fsync via rename); gagal simpan = 507 PERSIST_FAILED.
+- `ops/backup.sh` (00:00 WIB via launchd + rclone Drive opsional),
+  `ops/monitor.sh` (/readyz tiap 5 menit, alert Telegram transisi saja),
+  `ops/DEPLOY.md` (build, launchd, Caddy HTTPS, rollback).
+
+### Verifikasi (perintah nyata)
+```
+$ go build ./... && go vet ./...
+(ok)
+$ go test -count=1 ./...
+ok  internal/httpapi  ok  internal/ops  ok  internal/store
+$ go test -race -count=1 ./internal/...
+ok  internal/httpapi 2.289s / internal/ops 2.018s / internal/store 2.556s
+$ sh -n ops/backup.sh && sh -n ops/monitor.sh
+SHELL_OK
+```
+Test P7: restart survive (STATE_FILE round-trip, login tetap valid via
+password_hash tersimpan), riwayat admin-only (kasir 403), export 409 saat
+belum closing + idempoten (1 panggilan Sheets setelah retry), backup API +
+status + readyz.
+
+### Batas
+- Ekspor Sheets = webhook generik (SHEETS_WEBHOOK_URL); Apps Script pemilik
+  belum dibuat (butuh akun/keputusan pemilik).
+- Riwayat pesanan Android UI (T063 sisa) belum; endpoint sudah.
+- T071–T073 = artefak operasi siap; eksekusi di mesin toko menunggu hardware
+  (Mac mini/laptop toko) — DEPLOY.md langkahnya lengkap.
+- PasswordHash disimpan di state.json (0600, direktori 0700) — file sama
+  sensitif dengan DB; dicatat di DEPLOY.md.

@@ -119,6 +119,19 @@ func (m *MemoryStore) CurrentSession(ctx context.Context) (domain.OperationalSes
 	}
 	return m.sessions[m.current], nil
 }
+
+func (m *MemoryStore) SessionByID(ctx context.Context, id string) (domain.OperationalSession, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.OperationalSession{}, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s, ok := m.sessions[id]
+	if !ok {
+		return domain.OperationalSession{}, ErrNotFound
+	}
+	return s, nil
+}
 func (m *MemoryStore) ApplyAction(ctx context.Context, u domain.StaffUser, a Action) (any, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err

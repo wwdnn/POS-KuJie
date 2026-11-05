@@ -305,7 +305,39 @@ func (c *CustomerStore) OrdersBySession(ctx context.Context, sessionID string) [
 	defer c.mu.Unlock()
 	var out []*domain.Order
 	for _, id := range c.BySession[sessionID] {
-		out = append(out, c.Orders[id])
+		if o := c.Orders[id]; o != nil {
+			out = append(out, o)
+		}
+	}
+	// Counter orders do not have a customer session; include by operational session.
+	for _, o := range c.Orders {
+		if o.OperationalSessionID == sessionID && o.CustomerSessionID == "" {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+func (c *CustomerStore) PaymentsForSession(ctx context.Context, sessionID string) []domain.Payment {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := []domain.Payment{}
+	for orderID, rows := range c.Payments {
+		if o := c.Orders[orderID]; o != nil && o.OperationalSessionID == sessionID {
+			out = append(out, rows...)
+		}
+	}
+	return out
+}
+
+func (c *CustomerStore) RefundsForSession(ctx context.Context, sessionID string) []domain.Refund {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := []domain.Refund{}
+	for orderID, rows := range c.Refunds {
+		if o := c.Orders[orderID]; o != nil && o.OperationalSessionID == sessionID {
+			out = append(out, rows...)
+		}
 	}
 	return out
 }

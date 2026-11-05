@@ -77,14 +77,14 @@ Acuan phase: [implementation-phases](implementation-phases.md). Acuan desain: [p
 | T060 | Android + server: POS tunai/QRIS dan draf ✅ server (tunai+rounding, draf menyusul) | T020–T021,T030–T033,T050 | FR15–17, FR93, FR102–103 | Draf lanjut/buang; tunai lunas setelah uang diterima; pembulatan sekali total tunai dan refund sesuai transaksi asal; QRIS tidak dibulatkan |
 | T061 | Android + server: menu/master dan Setting sesuai role ✅ server (settings admin, kasir set_availability sudah dari P5) | T021,T050 | FR01–04, FR78, FR88, FR106, FR108–109 | Admin master online, kasir tersedia/habis dapat offline; pilihan bersama hanya bila aturan identik; riwayat nonaktif tetap utuh |
 | T062 | Android + server: tempat uang, mutasi dan transfer ✅ server | T011–T012,T020,T060 | FR57–59, FR75–77, FR110–111; keputusan 27 Okt | Laci/kafe/tempat lain terpisah; transfer dua sisi atomik kasir/admin, nama/peran/waktu terlihat; QRIS bukan saldo aktual tanpa pencocokan |
-| T063 | Android + server: riwayat dan jejak koreksi/refund ◻ (endpoint riwayat kas sudah; riwayat pesanan mengikuti) | T045,T060,T062 | FR44–55, FR90–91, FR107 | Pencarian/rentang/pagination jelas; snapshot asal dan tindak lanjut terlacak; akses per role diuji |
+| T063 | Android + server: riwayat dan jejak koreksi/refund ◻ Android UI (endpoint riwayat sesi admin sudah via P7 `GET /api/v1/staff/history`) | T045,T060,T062 | FR44–55, FR90–91, FR107 | Pencarian/rentang/pagination jelas; snapshot asal dan tindak lanjut terlacak; akses per role diuji |
 | T064 | Android + server: stop orders, closing dan lanjutan tertunda ✅ server (closing-check+close, stop_orders dari P2) | T043,T050–T053,T060–T063 | FR73, FR76–83, FR98, FR118–119 | Penghalang jelas; pesanan aktif tidak dibatalkan otomatis; hitung fisik+alasan selisih; closing final menunggu sync/kertas/konflik relevan; tidak ada sesi kedua |
 
 ## P7 — Kesiapan layanan
 
 | ID | Area / task | Dependensi | Dasar | Kriteria selesai |
 |---|---|---|---|---|
-| T070 | Server: pekerjaan persisten, Sheets dan Telegram | T011,T062–T064 | FR104–105; NFR08, NFR30–31 | Ekspor manual admin setelah closing/sync; retry parsial tidak ganda; gangguan pendukung tidak menahan transaksi/closing sah |
+| T070 | Server: pekerjaan persisten, Sheets dan Telegram ✅ server (STATE_FILE persist per mutasi; export Sheets idempoten by session; alert Telegram transisi; riwayat admin) | T011,T062–T064 | FR104–105; NFR08, NFR30–31 | Ekspor manual admin setelah closing/sync; retry parsial tidak ganda; gangguan pendukung tidak menahan transaksi/closing sah |
 | T071 | Operasi: deployment langsung OS, HTTPS, layanan dan versi | T003,T010 | System Design; NFR02, NFR29 | Build di lingkungan pengembangan; instalasi dapat diulang; batas sumber daya, migrasi/rollback dan Android versi stabil sebelumnya diuji |
 | T072 | Operasi: backup Drive, restore dan rekonsiliasi | T015,T050,T070–T071 | NFR27–28 | Backup 00.00 WIB saat sesi aktif, retensi 30 hari; restore diuji; data tablet belum sync tidak dianggap sudah dibackup; replay efek fisik tidak otomatis |
 | T073 | Operasi: pemantau eksternal dan peringatan | T070–T072 | FR105; NFR30 | Server mati terdeteksi dari luar ≤5 menit; gangguan/pulih dicatat tanpa spam, Telegram gagal tidak menghambat transaksi |

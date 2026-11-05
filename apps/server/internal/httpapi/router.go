@@ -1,24 +1,33 @@
 package httpapi
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"github.com/thekujie/server/internal/domain"
+	"github.com/thekujie/server/internal/ops"
 	"github.com/thekujie/server/internal/store"
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
 	"strings"
+	"sync"
 	"time"
 )
 
 type API struct {
-	store  store.Store
-	logger *slog.Logger
-	cust   *customerAPI
-	cash   *store.CashLedger
+	store        store.Store
+	memory       *store.MemoryStore
+	logger       *slog.Logger
+	cust         *customerAPI
+	cash         *store.CashLedger
+	integrations *ops.Integrations
+	backup       *store.BackupManager
+	stateFile    string
+	persistMu    sync.Mutex
 }
 
 func NewRouter(logger *slog.Logger, stores ...store.Store) http.Handler {
@@ -28,7 +37,24 @@ func NewRouter(logger *slog.Logger, stores ...store.Store) http.Handler {
 	} else {
 		s = store.NewMemory()
 	}
-	a := &API{s, logger, nil, nil}
+	memory, _ := s.(*store.MemoryStore)
+	integrations := ops.NewIntegrations(os.Getenv("SHEETS_WEBHOOK_URL"), os.Getenv("TELEGRAM_BOT_URL"), os.Getenv("TELEGRAM_CHAT_ID"))
+	backupDir := os.Getenv("BACKUP_DIR")
+	if backupDir == "" {
+		backupDir = "data/backups"
+	}
+	cash := store.NewCashLedger()
+	a := &API{store: s, memory: memory, logger: logger, cash: cash, integrations: integrations, backup: store.NewBackupManager(backupDir, nil), stateFile: os.Getenv("STATE_FILE")}
+	a.cust = &customerAPI{API: a, customers: store.NewCustomerStore()}
+	if a.stateFile != "" && memory != nil {
+		if bundle, err := store.LoadBundle(a.stateFile); err == nil {
+			if err := store.Restore(memory, a.cust.customers, cash, bundle); err != nil {
+				logger.Error("state restore failed", "error", err)
+			}
+		} else if !os.IsNotExist(err) {
+			logger.Error("state load failed", "error", err)
+		}
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -45,8 +71,78 @@ func NewRouter(logger *slog.Logger, stores ...store.Store) http.Handler {
 	a.mountP4Staff(mux)
 	a.mountSync(mux)
 	a.mountP6(mux)
-	return recoverMiddleware(logger, loggingMiddleware(logger, mux))
+	a.mountP7(mux)
+	var h http.Handler = mux
+	if a.stateFile != "" && a.memory != nil {
+		h = a.persistenceMiddleware(mux)
+	}
+	return recoverMiddleware(logger, loggingMiddleware(logger, h))
 }
+
+// persistenceMiddleware acknowledges a mutation only after its state is on
+// disk (fsync via temp+rename): a client that saw success never loses data
+// to a crash. Failures surface as 507 so staff retry instead of assuming.
+func (a *API) persistenceMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+		default:
+			next.ServeHTTP(w, r)
+			return
+		}
+		buf := &bufferedResponse{header: http.Header{}, body: &bytes.Buffer{}}
+		next.ServeHTTP(buf, r)
+		if buf.status == 0 || buf.status < 200 || buf.status >= 300 {
+			copyHeader(w, buf.header)
+			w.WriteHeader(buf.status)
+			_, _ = w.Write(buf.body.Bytes())
+			return
+		}
+		a.persistMu.Lock()
+		err := store.SaveBundle(a.stateFile, store.Snapshot(a.memory, a.customer().customers, a.ledger()))
+		a.persistMu.Unlock()
+		if err != nil {
+			a.logger.Error("state persist failed", "error", err, "path", r.URL.Path)
+			problem(w, 507, "PERSIST_FAILED", "Penyimpanan gagal", "Perubahan belum tersimpan. Coba ulang.")
+			return
+		}
+		for k, vv := range buf.header {
+			for _, v := range vv {
+				w.Header().Add(k, v)
+			}
+		}
+		w.WriteHeader(buf.status)
+		_, _ = w.Write(buf.body.Bytes())
+	})
+}
+
+func copyHeader(dst http.ResponseWriter, src http.Header) {
+	for k, vv := range src {
+		for _, v := range vv {
+			dst.Header().Add(k, v)
+		}
+	}
+}
+
+type bufferedResponse struct {
+	header http.Header
+	body   *bytes.Buffer
+	status int
+}
+
+func (b *bufferedResponse) Header() http.Header { return b.header }
+func (b *bufferedResponse) WriteHeader(code int) {
+	if b.status == 0 {
+		b.status = code
+	}
+}
+func (b *bufferedResponse) Write(p []byte) (int, error) {
+	if b.status == 0 {
+		b.status = http.StatusOK
+	}
+	return b.body.Write(p)
+}
+func (b *bufferedResponse) Flush() {}
 func requestID() string { b := make([]byte, 16); _, _ = rand.Read(b); return hex.EncodeToString(b) }
 func respond(w http.ResponseWriter, r *http.Request, status int, data any) {
 	w.Header().Set("Content-Type", "application/json")
