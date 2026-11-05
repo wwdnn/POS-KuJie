@@ -88,13 +88,24 @@ type RepriceError struct {
 
 func (e *RepriceError) Error() string { return "reprice required" }
 
+const AccessDuration = 5 * time.Hour
+
+func orderBlocksNew(o *domain.Order) bool {
+	if o == nil || o.Status == domain.OrderExpired || o.Status == domain.OrderCancelled {
+		return false
+	}
+	if o.Payment == domain.PaymentNotFound && o.Status == domain.OrderAwaitingVerification {
+		return false
+	}
+	return o.Payment == domain.PaymentUnpaid || o.Payment == domain.PaymentPartial
+}
+
 func (c *CustomerStore) HasUnpaid(ctx context.Context, sessionID string) (string, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, id := range c.BySession[sessionID] {
-		o := c.Orders[id]
-		if o != nil && (o.Payment == domain.PaymentUnpaid || o.Payment == domain.PaymentPartial) && o.Status != domain.OrderExpired {
-			return o.ID, true
+		if orderBlocksNew(c.Orders[id]) {
+			return id, true
 		}
 	}
 	return "", false
@@ -171,10 +182,18 @@ func (c *CustomerStore) CreateOrder(ctx context.Context, s CustomerSession, sess
 	if old, ok := c.HasUnpaidLocked(s.ID); ok {
 		return c.Orders[old], &ActiveUnpaidError{OrderID: old}
 	}
+	now := time.Now().UTC()
+	for _, id := range c.BySession[s.ID] {
+		old := c.Orders[id]
+		if old != nil && old.Status == domain.OrderAwaitingPayment && now.After(old.Checkout.DeadlineAt) {
+			old.Status = domain.OrderExpired
+			old.AccessUntil = now.Add(AccessDuration)
+		}
+	}
 	c.OrderSeq++
 	o.Code = fmt.Sprintf("P-%05d", c.OrderSeq)
-	now := time.Now().UTC()
 	o.Checkout = domain.Checkout{Activated: true, StartedAt: now, DeadlineAt: now.Add(15 * time.Minute)}
+	o.AccessUntil = now.Add(AccessDuration)
 	c.Orders[o.ID] = o
 	c.BySession[s.ID] = append(c.BySession[s.ID], o.ID)
 	return o, nil
@@ -186,9 +205,8 @@ func (e *ActiveUnpaidError) Error() string { return "active unpaid order exists"
 
 func (c *CustomerStore) HasUnpaidLocked(sessionID string) (string, bool) {
 	for _, id := range c.BySession[sessionID] {
-		o := c.Orders[id]
-		if o != nil && (o.Payment == domain.PaymentUnpaid || o.Payment == domain.PaymentPartial) && o.Status != domain.OrderExpired {
-			return o.ID, true
+		if orderBlocksNew(c.Orders[id]) {
+			return id, true
 		}
 	}
 	return "", false
@@ -220,6 +238,7 @@ func (c *CustomerStore) ClaimPaid(ctx context.Context, orderID string, now time.
 	}
 	if now.After(o.Checkout.DeadlineAt) {
 		o.Status = domain.OrderExpired
+		o.AccessUntil = now.Add(AccessDuration)
 		return nil, &ExpiredError{OrderID: o.ID}
 	}
 	o.Status = domain.OrderAwaitingVerification
@@ -234,6 +253,17 @@ func (c *CustomerStore) Order(ctx context.Context, orderID string) (*domain.Orde
 	defer c.mu.Unlock()
 	o, ok := c.Orders[orderID]
 	if !ok {
+		return nil, ErrNotFound
+	}
+	return o, nil
+}
+
+func (c *CustomerStore) OrderAccessible(ctx context.Context, orderID string, now time.Time) (*domain.Order, error) {
+	o, err := c.Order(ctx, orderID)
+	if err != nil {
+		return nil, err
+	}
+	if !o.AccessUntil.IsZero() && now.After(o.AccessUntil) {
 		return nil, ErrNotFound
 	}
 	return o, nil
@@ -289,6 +319,7 @@ func (c *CustomerStore) VerifyQRIS(ctx context.Context, staffID string, orderID,
 	case o.PaidRp >= o.TotalRp:
 		o.Payment = domain.PaymentVerified
 		o.RemainingDueRp = 0
+		o.AccessUntil = now.Add(AccessDuration)
 		if o.PaidRp > o.TotalRp {
 			r := domain.Refund{ID: newUUID(), OrderID: o.ID, AmountRp: o.PaidRp - o.TotalRp, Reason: "kelebihan pembayaran QRIS", Status: "pending_return"}
 			c.Refunds[o.ID] = append(c.Refunds[o.ID], r)
@@ -339,4 +370,180 @@ func (c *CustomerStore) OrderByCode(ctx context.Context, code string) (*domain.O
 		}
 	}
 	return nil, ErrNotFound
+}
+
+func (c *CustomerStore) MarkNotFound(ctx context.Context, orderID string, now time.Time) (*domain.Order, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	o, ok := c.Orders[orderID]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	if o.Status != domain.OrderAwaitingVerification {
+		return nil, &ClaimError{Reason: "order not awaiting verification"}
+	}
+	o.Payment = domain.PaymentNotFound
+	o.AccessUntil = now.Add(AccessDuration)
+	return o, nil
+}
+
+func (c *CustomerStore) CancelNotFound(ctx context.Context, orderID, reason string, now time.Time) (*domain.Order, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if reason == "" {
+		return nil, ErrInvalid
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	o, ok := c.Orders[orderID]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	if o.Payment != domain.PaymentNotFound {
+		return nil, &ClaimError{Reason: "payment not marked not found"}
+	}
+	o.Status = domain.OrderCancelled
+	o.CancelReason = reason
+	o.AccessUntil = now.Add(AccessDuration)
+	return o, nil
+}
+
+func (c *CustomerStore) HandleLatePayment(ctx context.Context, staffID, orderID, reference string, amountRp int64, receivedAt, now time.Time) (*domain.Order, []domain.Refund, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	o, ok := c.Orders[orderID]
+	if !ok {
+		return nil, nil, ErrNotFound
+	}
+	if o.Status != domain.OrderExpired && o.Payment != domain.PaymentNotFound {
+		return nil, nil, &VerificationError{Reason: "order not in late-payment state"}
+	}
+	if amountRp <= 0 || reference == "" {
+		return nil, nil, ErrInvalid
+	}
+	if other, used := c.References[reference]; used && other != orderID {
+		return nil, nil, &VerificationError{Reason: "reference already used"}
+	}
+	payment := domain.Payment{
+		ID:                newUUID(),
+		OrderID:           o.ID,
+		AmountRp:          amountRp,
+		ProviderReference: reference,
+		ReceivedAt:        receivedAt,
+		VerifiedByID:      staffID,
+		VerifiedAt:        now,
+	}
+	c.Payments[o.ID] = append(c.Payments[o.ID], payment)
+	c.References[reference] = o.ID
+	o.PaidRp += amountRp
+	o.Payment = domain.PaymentLateArrival
+	var refunds []domain.Refund
+	if o.PaidRp >= o.TotalRp {
+		c.QueueNumber++
+		o.QueueNumber = c.QueueNumber
+		o.Status = domain.OrderQueued
+		if o.PaidRp > o.TotalRp {
+			r := domain.Refund{ID: newUUID(), OrderID: o.ID, AmountRp: o.PaidRp - o.TotalRp, Reason: "kelebihan pembayaran QRIS (terlambat)", Status: "pending_return"}
+			c.Refunds[o.ID] = append(c.Refunds[o.ID], r)
+			refunds = append(refunds, r)
+		}
+	}
+	return o, refunds, nil
+}
+
+func (c *CustomerStore) LinkDoublePayment(ctx context.Context, staffID, orderID, reference string, now time.Time) (*domain.Order, []domain.Refund, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	o, ok := c.Orders[orderID]
+	if !ok {
+		return nil, nil, ErrNotFound
+	}
+	if other, used := c.References[reference]; used && other != orderID {
+		return nil, nil, &VerificationError{Reason: "reference already used"}
+	}
+	p := domain.Payment{
+		ID:                newUUID(),
+		OrderID:           o.ID,
+		AmountRp:          0,
+		ProviderReference: reference,
+		ReceivedAt:        now,
+		VerifiedByID:      staffID,
+		VerifiedAt:        now,
+	}
+	c.Payments[o.ID] = append(c.Payments[o.ID], p)
+	c.References[reference] = o.ID
+	r := domain.Refund{ID: newUUID(), OrderID: o.ID, AmountRp: p.AmountRp, Reason: "pembayaran ganda", Status: "pending_return"}
+	c.Refunds[o.ID] = append(c.Refunds[o.ID], r)
+	return o, []domain.Refund{r}, nil
+}
+
+func (c *CustomerStore) CompleteRefund(ctx context.Context, staffID, refundID, method, ref string, now time.Time) (*domain.Refund, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if method == "" {
+		return nil, ErrInvalid
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for oid := range c.Refunds {
+		for i := range c.Refunds[oid] {
+			r := &c.Refunds[oid][i]
+			if r.ID == refundID && !r.MarkedDone {
+				r.MarkedDone = true
+				r.Status = "done"
+				r.DoneBy = staffID
+				r.DoneAt = now
+				r.DoneMethod = method
+				r.DoneRef = ref
+				return r, nil
+			}
+		}
+	}
+	return nil, ErrNotFound
+}
+
+func (c *CustomerStore) AddCorrection(ctx context.Context, staffID, orderID, reason, kind string, amountRp int64, itemLines string, now time.Time) (*domain.Order, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if reason == "" || kind == "" {
+		return nil, ErrInvalid
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	o, ok := c.Orders[orderID]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	if o.Payment != domain.PaymentVerified || o.Status == domain.OrderCancelled {
+		return nil, &ClaimError{Reason: "order not paid"}
+	}
+	cor := domain.Correction{
+		ID:        newUUID(),
+		OrderID:   o.ID,
+		CreatedBy: staffID,
+		Reason:    reason,
+		Kind:      kind,
+		AmountRp:  amountRp,
+		ItemLines: itemLines,
+		CreatedAt: now,
+	}
+	o.Corrections = append(o.Corrections, cor)
+	if kind == "item_replacement_cheaper" {
+		r := domain.Refund{ID: newUUID(), OrderID: o.ID, AmountRp: -amountRp, Reason: "selisih penggantian lebih murah: " + reason, Status: "pending_return"}
+		c.Refunds[o.ID] = append(c.Refunds[o.ID], r)
+	}
+	return o, nil
+}
+
+func (c *CustomerStore) RefundsFor(ctx context.Context, orderID string) []domain.Refund {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := append([]domain.Refund{}, c.Refunds[orderID]...)
+	return out
 }

@@ -9,7 +9,17 @@ const (
 	OrderAwaitingVerification OrderStatus = "awaiting_verification"
 	OrderExpired              OrderStatus = "expired"
 	OrderQueued               OrderStatus = "queued"
+	OrderCancelled            OrderStatus = "cancelled"
 )
+
+const (
+	PaymentNotFound    PaymentStatus = "not_found"
+	PaymentLateArrival PaymentStatus = "late_arrival"
+)
+
+type AccessWindow struct {
+	ExpiresAt time.Time `json:"expires_at"`
+}
 
 type PaymentStatus string
 
@@ -68,6 +78,9 @@ type Order struct {
 	RemainingDueRp       int64         `json:"remaining_due_rp"`
 	Checkout             Checkout      `json:"checkout"`
 	QueueNumber          int64         `json:"queue_number"`
+	CancelReason         string        `json:"cancel_reason"`
+	AccessUntil          time.Time     `json:"access_until"`
+	Corrections          []Correction  `json:"corrections,omitempty"`
 	Version              int64         `json:"version"`
 }
 
@@ -82,9 +95,25 @@ type Payment struct {
 }
 
 type Refund struct {
-	ID       string `json:"refund_id"`
-	OrderID  string `json:"order_id"`
-	AmountRp int64  `json:"amount_rp"`
-	Reason   string `json:"reason"`
-	Status   string `json:"status"`
+	ID         string    `json:"refund_id"`
+	OrderID    string    `json:"order_id"`
+	AmountRp   int64     `json:"amount_rp"`
+	Reason     string    `json:"reason"`
+	Status     string    `json:"status"`
+	MarkedDone bool      `json:"marked_done"`
+	DoneBy     string    `json:"done_by"`
+	DoneAt     time.Time `json:"done_at"`
+	DoneMethod string    `json:"done_method"`
+	DoneRef    string    `json:"done_ref"`
+}
+
+type Correction struct {
+	ID        string    `json:"correction_id"`
+	OrderID   string    `json:"order_id"`
+	CreatedBy string    `json:"created_by"`
+	Reason    string    `json:"reason"`
+	Kind      string    `json:"kind"`
+	AmountRp  int64     `json:"amount_rp"`
+	ItemLines string    `json:"item_lines"`
+	CreatedAt time.Time `json:"created_at"`
 }
