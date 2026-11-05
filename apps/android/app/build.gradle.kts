@@ -31,4 +31,5 @@ dependencies {
     implementation("androidx.room:room-runtime:2.6.1")
     kapt("androidx.room:room-compiler:2.6.1")
     testImplementation(kotlin("test"))
+    testImplementation("org.json:json:20240303")
 }

@@ -62,9 +62,13 @@ interface MasterDataDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) fun upsertTables(values: List<TableEntity>)
 }
 
-@Database(entities = [StaffUser::class, OperationalSession::class, MenuCategory::class, MenuItem::class, OptionGroup::class, Option::class, CashAccount::class, TableEntity::class], version = 2, exportSchema = false)
+@Database(entities = [StaffUser::class, OperationalSession::class, MenuCategory::class, MenuItem::class, OptionGroup::class, Option::class, CashAccount::class, TableEntity::class, SyncOutbox::class, SyncState::class, LocalOrder::class, PrintTicket::class], version = 3, exportSchema = false)
 abstract class PosDatabase : RoomDatabase() {
     abstract fun staffDao(): StaffDao
     abstract fun sessionDao(): SessionDao
     abstract fun masterDataDao(): MasterDataDao
+    abstract fun outboxDao(): OutboxDao
+    abstract fun syncStateDao(): SyncStateDao
+    abstract fun localOrderDao(): LocalOrderDao
+    abstract fun printDao(): PrintDao
 }

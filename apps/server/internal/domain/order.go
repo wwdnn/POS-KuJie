@@ -10,6 +10,7 @@ const (
 	OrderExpired              OrderStatus = "expired"
 	OrderQueued               OrderStatus = "queued"
 	OrderCancelled            OrderStatus = "cancelled"
+	OrderCompleted            OrderStatus = "completed"
 )
 
 const (
@@ -49,6 +50,7 @@ type OrderItem struct {
 	ItemID      string        `json:"item_id"`
 	MenuID      string        `json:"menu_id"`
 	Name        string        `json:"name"`
+	WorkGroupID string        `json:"work_group_id"`
 	Quantity    int           `json:"quantity"`
 	Notes       string        `json:"notes"`
 	Options     []OrderOption `json:"options"`
@@ -116,4 +118,22 @@ type Correction struct {
 	AmountRp  int64     `json:"amount_rp"`
 	ItemLines string    `json:"item_lines"`
 	CreatedAt time.Time `json:"created_at"`
+}
+
+type WorkProgress struct {
+	OrderID      string `json:"order_id"`
+	GroupID      string `json:"group_id"`
+	ProducedQty  int64  `json:"produced_qty"`
+	DeliveredQty int64  `json:"delivered_qty"`
+	Version      int64  `json:"version"`
+}
+
+type EmergencyNote struct {
+	ID               string    `json:"note_id"`
+	OrderCode        string    `json:"original_order_code"`
+	MatchOrderID     string    `json:"match_order_id,omitempty"`
+	Items            string    `json:"items"`
+	CreatedBy        string    `json:"created_by"`
+	SessionID        string    `json:"operational_session_id"`
+	CreatedAt        time.Time `json:"created_at"`
 }

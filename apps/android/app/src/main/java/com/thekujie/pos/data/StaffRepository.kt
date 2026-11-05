@@ -74,6 +74,9 @@ class StaffRemoteDataSource {
     fun refunds(id: String): List<QrisRefund> = QrisRefundParser.list(request("GET", "/orders/$id/refunds"))
     fun completeRefund(id: String, method: String, ref: String): QrisRefund = QrisRefundParser.completed(request("POST", "/refunds/$id/complete", JSONObject().put("method", method).put("ref", ref)))
     fun addCorrection(id: String, reason: String, kind: String, amountRp: Long, itemLines: String): QrisOrder = QrisOrderParser.updated(request("POST", "/orders/$id/corrections", JSONObject().put("reason", reason).put("kind", kind).put("amount_rp", amountRp).put("item_lines", itemLines)))
+    fun progress(id: String): JSONArray = request("GET", "/orders/$id/progress").getJSONObject("data").getJSONArray("items")
+    fun syncPush(batch: JSONObject): JSONObject = request("POST", "/../sync/push", batch)
+    fun syncChanges(cursor: String, limit: Int): JSONObject = request("GET", "/../sync/changes?cursor=$cursor&limit=$limit")
 
     private fun user(value: JSONObject): StaffUser = StaffUser(
         value.getString("user_id"),
@@ -137,6 +140,19 @@ class StaffRemoteDataSource {
 }
 
 class StaffRepository(private val remote: StaffRemoteDataSource, private val database: PosDatabase) {
+    private val syncEngine = SyncEngine(remote, database)
+    fun syncEngine(): SyncEngine = syncEngine
+    fun localOrders(): List<LocalOrder> = database.localOrderDao().all()
+    fun queueTicket(order: LocalOrder, group: com.thekujie.pos.domain.WorkGroupProgress, lines: List<String>, reprint: Boolean) {
+        database.printDao().insert(PrintTicket(
+            id = "${order.id}/${group.groupId}" + if (reprint) "/r" else "",
+            orderId = order.id, orderCode = order.code, queueNumber = order.queueNumber,
+            groupId = group.groupId, groupName = group.groupName,
+            linesJson = JSONArray(lines).toString(), reprint = reprint))
+    }
+    fun markPrinted(order: LocalOrder, group: com.thekujie.pos.domain.WorkGroupProgress) {
+        database.printDao().markPrinted("${order.id}/${group.groupId}", System.currentTimeMillis())
+    }
     fun login(credentials: LoginCredentials): StaffUser = remote.login(credentials).also { database.staffDao().upsert(it) }
     fun currentStaff(): StaffUser? = remote.me()
     fun currentSession(): OperationalSession? = remote.currentSession() ?: database.sessionDao().latest()

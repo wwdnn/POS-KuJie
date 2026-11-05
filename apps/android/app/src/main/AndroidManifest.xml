@@ -9,6 +9,8 @@
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity android:name=".LoginActivity" android:exported="false" android:screenOrientation="landscape" />
         <activity android:name=".QrisVerificationActivity" android:exported="false" android:screenOrientation="landscape" />
+        <activity android:name=".WorkQueueActivity" android:exported="false" android:screenOrientation="landscape" />
+        <activity android:name=".EmergencyNoteActivity" android:exported="false" android:screenOrientation="landscape" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

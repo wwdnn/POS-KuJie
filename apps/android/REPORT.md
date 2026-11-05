@@ -25,3 +25,18 @@ File implementasi:
 Belum terverifikasi: sinkronisasi Gradle, kompilasi Kotlin/Room, unit test, build APK, dan perilaku perangkat karena Android SDK belum tersedia. Stub menerima akun demo `kasir`/`kasir`; belum terhubung ke API atau sinkronisasi master. Stub hanya menyimpan sesi dalam proses aplikasi; saldo closing terakhir belum tersedia sampai alur closing dan sinkronisasi server diimplementasikan. Database versi 2 dibuat sebagai skema baru; jika ada database versi 1 di perangkat nyata, migrasinya harus disediakan sebelum rilis.
 
 Sesudah Android SDK Platform 35 dan JDK 17 tersedia: buka `apps/android` di Android Studio dan sync; jalankan `./gradlew :app:testDebugUnitTest :app:assembleDebug`; lalu uji login, kelima label status, kas awal Rp0, alasan selisih, dan respons pembukaan sesi bersamaan pada perangkat/emulator landscape. Uji migrasi database dengan data versi 1 bila versi tersebut pernah dipakai di perangkat.
+
+## P5 — outbox sync, antrean pengerjaan, tiket, catatan darurat (2026-11-05, belum dikompilasi)
+
+File implementasi:
+
+- `domain/SyncRules.kt`: aturan outbox (urutan batch, arsip 48 jam, retry blocked_dependency) dan aturan pengerjaan (batas produksi, syarat penyerahan, pesanan selesai saat semua grup diserahkan).
+- `data/SyncEntities.kt`: entity `sync_outbox`, `sync_state`, `local_orders`, `print_queue` + DAO; database naik versi 3.
+- `data/SyncEngine.kt`: enqueue aksi offline, push batch ke `/api/v1/sync/push`, pull `/api/v1/sync/changes` dengan cursor, terapkan `order.upsert` ke Room.
+- `data/TicketBuilder.kt`: baris tiket dapur/bar 58mm per grup kerja, penanda CETAK ULANG.
+- `WorkQueueActivity.kt` + layout: kartu antrean per grup dengan tombol dibuat/serahkan/cetak; sinkron manual; cetak ditandai antre lokal.
+- `EmergencyNoteActivity.kt`: catatan darurat terkait kode pesanan asal, lewat outbox `emergency.match_note`.
+- `StaffRepository.kt`: `progress`, `syncPush`, `syncChanges`, helper tiket/antre lokal.
+- `app/src/test/.../SyncRulesTest.kt`, `TicketBuilderTest.kt`: unit test JVM.
+
+Status verifikasi: belum dikompilasi/diuji karena Android SDK belum ada di mesin; rencana verifikasi lewat HP Android fisik yang dihubungkan ke laptop (build debug dijalankan dari laptop, aplikasi terpasang di HP). `testImplementation org.json:json` ditambahkan supaya unit test JVM tidak memakai stub android.jar. Setelah SDK/HP siap: `./gradlew :app:testDebugUnitTest :app:assembleDebug`, uji login→buka sesi→verifikasi→antrean pengerjaan→produksi→serahkan→tiket→catatan darurat di HP landscape, termasuk mode offline lalu sinkron.

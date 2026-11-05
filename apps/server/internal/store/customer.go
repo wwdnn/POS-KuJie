@@ -27,6 +27,9 @@ type CustomerStore struct {
 	References  map[string]string
 	QueueNumber int64
 	OrderSeq    int64
+	Feed        *SyncFeed
+	Progress    map[string]*domain.WorkProgress
+	Notes       map[string]*domain.EmergencyNote
 }
 
 func NewCustomerStore() *CustomerStore {
@@ -37,6 +40,9 @@ func NewCustomerStore() *CustomerStore {
 		Payments:   map[string][]domain.Payment{},
 		Refunds:    map[string][]domain.Refund{},
 		References: map[string]string{},
+		Feed:       NewSyncFeed(),
+		Progress:   map[string]*domain.WorkProgress{},
+		Notes:      map[string]*domain.EmergencyNote{},
 	}
 }
 
@@ -147,6 +153,7 @@ func (c *CustomerStore) CreateOrder(ctx context.Context, s CustomerSession, sess
 			ItemID:      li.ItemID,
 			MenuID:      menu.ID,
 			Name:        menu.Name,
+			WorkGroupID: menu.WorkGroupID,
 			Quantity:    li.Quantity,
 			Notes:       li.Notes,
 			UnitPriceRp: menu.PriceRp,
@@ -196,6 +203,7 @@ func (c *CustomerStore) CreateOrder(ctx context.Context, s CustomerSession, sess
 	o.AccessUntil = now.Add(AccessDuration)
 	c.Orders[o.ID] = o
 	c.BySession[s.ID] = append(c.BySession[s.ID], o.ID)
+	c.Feed.Append("order.upsert", o.ID, o.Version, o)
 	return o, nil
 }
 
@@ -239,9 +247,13 @@ func (c *CustomerStore) ClaimPaid(ctx context.Context, orderID string, now time.
 	if now.After(o.Checkout.DeadlineAt) {
 		o.Status = domain.OrderExpired
 		o.AccessUntil = now.Add(AccessDuration)
+		o.Version++
+		c.Feed.Append("order.upsert", o.ID, o.Version, o)
 		return nil, &ExpiredError{OrderID: o.ID}
 	}
 	o.Status = domain.OrderAwaitingVerification
+	o.Version++
+	c.Feed.Append("order.upsert", o.ID, o.Version, o)
 	return o, nil
 }
 
@@ -332,6 +344,8 @@ func (c *CustomerStore) VerifyQRIS(ctx context.Context, staffID string, orderID,
 		o.Payment = domain.PaymentPartial
 		o.RemainingDueRp = o.TotalRp - o.PaidRp
 	}
+	o.Version++
+	c.Feed.Append("order.upsert", o.ID, o.Version, o)
 	return o, refunds, nil
 }
 
@@ -387,6 +401,8 @@ func (c *CustomerStore) MarkNotFound(ctx context.Context, orderID string, now ti
 	}
 	o.Payment = domain.PaymentNotFound
 	o.AccessUntil = now.Add(AccessDuration)
+	o.Version++
+	c.Feed.Append("order.upsert", o.ID, o.Version, o)
 	return o, nil
 }
 
@@ -409,6 +425,8 @@ func (c *CustomerStore) CancelNotFound(ctx context.Context, orderID, reason stri
 	o.Status = domain.OrderCancelled
 	o.CancelReason = reason
 	o.AccessUntil = now.Add(AccessDuration)
+	o.Version++
+	c.Feed.Append("order.upsert", o.ID, o.Version, o)
 	return o, nil
 }
 
@@ -478,6 +496,7 @@ func (c *CustomerStore) LinkDoublePayment(ctx context.Context, staffID, orderID,
 	c.References[reference] = o.ID
 	r := domain.Refund{ID: newUUID(), OrderID: o.ID, AmountRp: p.AmountRp, Reason: "pembayaran ganda", Status: "pending_return"}
 	c.Refunds[o.ID] = append(c.Refunds[o.ID], r)
+	c.Feed.Append("order.upsert", o.ID, o.Version, o)
 	return o, []domain.Refund{r}, nil
 }
 
@@ -538,6 +557,8 @@ func (c *CustomerStore) AddCorrection(ctx context.Context, staffID, orderID, rea
 		r := domain.Refund{ID: newUUID(), OrderID: o.ID, AmountRp: -amountRp, Reason: "selisih penggantian lebih murah: " + reason, Status: "pending_return"}
 		c.Refunds[o.ID] = append(c.Refunds[o.ID], r)
 	}
+	o.Version++
+	c.Feed.Append("order.upsert", o.ID, o.Version, o)
 	return o, nil
 }
 

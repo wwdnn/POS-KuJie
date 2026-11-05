@@ -1,0 +1,60 @@
+package com.thekujie.pos.domain
+
+/** Outbox action created offline; synced later with the same action_id. */
+data class PendingAction(
+    val actionId: String,
+    val type: String,
+    val sequence: Long,
+    val payloadJson: String,
+    val dependsOn: List<String> = emptyList(),
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
+/** Transport result of one pushed action, per the sync contract. */
+data class PushOutcome(val actionId: String, val outcome: String, val code: String = "") {
+    val applied: Boolean get() = outcome == "accepted" || outcome == "duplicate"
+    val needsRetry: Boolean get() = outcome == "blocked_dependency"
+    val needsReview: Boolean get() = outcome == "conflict"
+}
+
+object SyncRules {
+    /** Keep accepted/duplicate actions archived for at least 48 hours. */
+    const val ARCHIVE_MS: Long = 48 * 60 * 60 * 1000L
+
+    fun nextSequence(current: Long): Long = current + 1
+
+    fun batchable(pending: List<PendingAction>, max: Int): List<PendingAction> =
+        pending.sortedBy { it.sequence }.take(max)
+
+    fun keepOrDrop(pending: PendingAction, outcomes: Map<String, PushOutcome>, now: Long): Boolean {
+        val outcome = outcomes[pending.actionId] ?: return true
+        if (outcome.needsRetry) return true
+        if (outcome.applied || outcome.needsReview) return now - pending.createdAt < ARCHIVE_MS
+        return false
+    }
+}
+
+data class WorkGroupProgress(
+    val orderId: String,
+    val orderCode: String,
+    val queueNumber: Int?,
+    val groupId: String,
+    val groupName: String,
+    val totalQty: Int,
+    val producedQty: Int,
+    val deliveredQty: Int,
+) {
+    val remaining: Int get() = totalQty - producedQty
+    val done: Boolean get() = deliveredQty >= totalQty && totalQty > 0
+}
+
+object WorkRules {
+    fun canRecordProduction(progress: WorkGroupProgress, delta: Int): Boolean =
+        delta > 0 && progress.producedQty + delta <= progress.totalQty
+
+    fun canDeliver(progress: WorkGroupProgress): Boolean =
+        progress.producedQty >= progress.totalQty && progress.deliveredQty < progress.totalQty
+
+    fun orderComplete(groups: List<WorkGroupProgress>): Boolean =
+        groups.isNotEmpty() && groups.all { it.done }
+}

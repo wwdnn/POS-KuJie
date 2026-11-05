@@ -42,6 +42,7 @@ func NewRouter(logger *slog.Logger, stores ...store.Store) http.Handler {
 	a.mountVerify(mux)
 	a.mountStaffOrders(mux)
 	a.mountP4Staff(mux)
+	a.mountSync(mux)
 	return recoverMiddleware(logger, loggingMiddleware(logger, mux))
 }
 func requestID() string { b := make([]byte, 16); _, _ = rand.Read(b); return hex.EncodeToString(b) }
@@ -160,6 +161,7 @@ func (a *API) action(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	a.feed().Append(cmd.Type, cmd.ID, 0, result)
 	respond(w, r, 200, result)
 }
 func loggingMiddleware(logger *slog.Logger, next http.Handler) http.Handler {

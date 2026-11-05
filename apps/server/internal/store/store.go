@@ -14,6 +14,7 @@ var (
 	ErrIdempotency = errors.New("idempotency key reused")
 	ErrLocked      = errors.New("account locked")
 	ErrInvalid     = errors.New("invalid input")
+	ErrDuplicate   = errors.New("duplicate retry")
 )
 
 type Action struct {
