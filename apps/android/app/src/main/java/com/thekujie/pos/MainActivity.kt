@@ -64,7 +64,7 @@ class MainActivity : Activity() {
                 findViewById<TextView>(R.id.session_status).text = SessionRules.label(status)
                 findViewById<Button>(R.id.open_button).visibility = if (SessionRules.canOpen(status, role)) View.VISIBLE else View.GONE
                 findViewById<Button>(R.id.verification_button).visibility =
-                    if (status == SessionStatus.AKTIF && role == StaffRole.KASIR) View.VISIBLE else View.GONE
+                    if (role == StaffRole.KASIR || role == StaffRole.ADMIN) View.VISIBLE else View.GONE
             }
         }
     }

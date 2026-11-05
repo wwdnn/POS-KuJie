@@ -14,8 +14,27 @@ data class QrisOrder(
     val totalDueRp: Long,
     val paidRp: Long,
     val remainingDueRp: Long,
-    val queueNumber: Int?
+    val queueNumber: Int?,
+    val orderStatus: String = "awaiting_verification",
+    val paymentStatus: String = "unpaid",
+    val cancelReason: String = ""
 )
+
+data class QrisRefund(val id: String, val amountRp: Long, val reason: String, val status: String, val doneMethod: String, val doneRef: String)
+
+object QrisRefundParser {
+    fun refund(json: JSONObject): QrisRefund = QrisRefund(
+        json.getString("refund_id"), json.getLong("amount_rp"), json.getString("reason"),
+        json.getString("status"), json.optString("done_method"), json.optString("done_ref")
+    )
+
+    fun list(json: JSONObject): List<QrisRefund> {
+        val items = json.getJSONObject("data").getJSONArray("items")
+        return (0 until items.length()).map { refund(items.getJSONObject(it)) }
+    }
+
+    fun completed(json: JSONObject): QrisRefund = refund(json.getJSONObject("data"))
+}
 
 object QrisOrderParser {
     fun order(json: JSONObject): QrisOrder {
@@ -36,7 +55,8 @@ object QrisOrderParser {
                 )
             }, json.optLong("takeaway_fee_rp"), json.getLong("total_due_rp"),
             json.getLong("paid_rp"), json.getLong("remaining_due_rp"),
-            if (json.isNull("queue_number")) null else json.optInt("queue_number").takeIf { it > 0 }
+            if (json.isNull("queue_number")) null else json.optInt("queue_number").takeIf { it > 0 },
+            json.optString("order_status"), json.optString("payment_status"), json.optString("cancel_reason")
         )
     }
 
@@ -46,4 +66,6 @@ object QrisOrderParser {
     }
 
     fun verified(json: JSONObject): QrisOrder = order(json.getJSONObject("data").getJSONObject("order"))
+
+    fun updated(json: JSONObject): QrisOrder = order(json.getJSONObject("data"))
 }

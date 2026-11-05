@@ -30,4 +30,32 @@ class QrisOrderParserTest {
         assertEquals(0, second.remainingDueRp)
         assertEquals(7, second.queueNumber)
     }
+
+    @Test
+    fun parsesNotFoundThenCancellation() {
+        val notFound = QrisOrderParser.updated(JSONObject("""{"data":${order(24000, 0).dropLast(1)},"order_status":"awaiting_verification","payment_status":"not_found"}}"""))
+        val cancelled = QrisOrderParser.updated(JSONObject("""{"data":${order(24000, 0).dropLast(1)},"order_status":"cancelled","payment_status":"not_found","cancel_reason":"Tidak ada mutasi"}}"""))
+        assertEquals("not_found", notFound.paymentStatus)
+        assertEquals("cancelled", cancelled.orderStatus)
+        assertEquals("Tidak ada mutasi", cancelled.cancelReason)
+    }
+
+    @Test
+    fun parsesLateAndDoublePaymentResponses() {
+        val late = QrisOrderParser.verified(JSONObject("""{"data":{"order":${order(0, 24000, 8)},"refunds":[]}}"""))
+        val linked = QrisOrderParser.verified(JSONObject("""{"data":{"order":${order(0, 24000, 8)},"refunds":[{"refund_id":"r-1","amount_rp":24000,"reason":"double_payment","status":"pending_return"}]}}"""))
+        assertEquals(8, late.queueNumber)
+        assertEquals(24000, linked.paidRp)
+        assertEquals(8, linked.queueNumber)
+    }
+
+    @Test
+    fun parsesRefundListAndCompletion() {
+        val refund = """{"refund_id":"r-1","amount_rp":24000,"reason":"double_payment","status":"pending_return"}"""
+        val items = QrisRefundParser.list(JSONObject("""{"data":{"items":[$refund]}}"""))
+        val completed = QrisRefundParser.completed(JSONObject("""{"data":{"refund_id":"r-1","amount_rp":24000,"reason":"double_payment","status":"done","done_method":"tunai","done_ref":"STRUK-9"}}"""))
+        assertEquals("pending_return", items.single().status)
+        assertEquals("done", completed.status)
+        assertEquals("tunai", completed.doneMethod)
+    }
 }

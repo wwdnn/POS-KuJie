@@ -58,12 +58,22 @@ class StaffRemoteDataSource {
 
     fun awaitingVerification(): List<QrisOrder> = QrisOrderParser.list(request("GET", "/orders?status=awaiting_verification"))
 
+    fun orders(status: String): List<QrisOrder> = QrisOrderParser.list(request("GET", "/orders?status=$status"))
+
     fun order(code: String): QrisOrder = QrisOrderParser.order(request("GET", "/orders/$code").getJSONObject("data"))
 
     fun verifyQris(id: String, reference: String, amountRp: Long): QrisOrder = QrisOrderParser.verified(
         request("POST", "/orders/$id/verify-qris", JSONObject()
             .put("provider_reference", reference).put("amount_rp", amountRp))
     )
+
+    fun markNotFound(id: String): QrisOrder = QrisOrderParser.updated(request("POST", "/orders/$id/mark-not-found"))
+    fun cancelNotFound(id: String, reason: String): QrisOrder = QrisOrderParser.updated(request("POST", "/orders/$id/cancel-not-found", JSONObject().put("reason", reason)))
+    fun latePayment(id: String, reference: String, amountRp: Long): QrisOrder = QrisOrderParser.verified(request("POST", "/orders/$id/late-payment", JSONObject().put("provider_reference", reference).put("amount_rp", amountRp)))
+    fun linkDoublePayment(id: String, reference: String): QrisOrder = QrisOrderParser.verified(request("POST", "/orders/$id/link-double-payment", JSONObject().put("provider_reference", reference)))
+    fun refunds(id: String): List<QrisRefund> = QrisRefundParser.list(request("GET", "/orders/$id/refunds"))
+    fun completeRefund(id: String, method: String, ref: String): QrisRefund = QrisRefundParser.completed(request("POST", "/refunds/$id/complete", JSONObject().put("method", method).put("ref", ref)))
+    fun addCorrection(id: String, reason: String, kind: String, amountRp: Long, itemLines: String): QrisOrder = QrisOrderParser.updated(request("POST", "/orders/$id/corrections", JSONObject().put("reason", reason).put("kind", kind).put("amount_rp", amountRp).put("item_lines", itemLines)))
 
     private fun user(value: JSONObject): StaffUser = StaffUser(
         value.getString("user_id"),
@@ -131,8 +141,16 @@ class StaffRepository(private val remote: StaffRemoteDataSource, private val dat
     fun currentStaff(): StaffUser? = remote.me()
     fun currentSession(): OperationalSession? = remote.currentSession() ?: database.sessionDao().latest()
     fun awaitingVerification(): List<QrisOrder> = remote.awaitingVerification()
+    fun orders(status: String): List<QrisOrder> = remote.orders(status)
     fun order(code: String): QrisOrder = remote.order(code)
     fun verifyQris(id: String, reference: String, amountRp: Long): QrisOrder = remote.verifyQris(id, reference, amountRp)
+    fun markNotFound(id: String): QrisOrder = remote.markNotFound(id)
+    fun cancelNotFound(id: String, reason: String): QrisOrder = remote.cancelNotFound(id, reason)
+    fun latePayment(id: String, reference: String, amountRp: Long): QrisOrder = remote.latePayment(id, reference, amountRp)
+    fun linkDoublePayment(id: String, reference: String): QrisOrder = remote.linkDoublePayment(id, reference)
+    fun refunds(id: String): List<QrisRefund> = remote.refunds(id)
+    fun completeRefund(id: String, method: String, ref: String): QrisRefund = remote.completeRefund(id, method, ref)
+    fun addCorrection(id: String, reason: String, kind: String, amountRp: Long, itemLines: String): QrisOrder = remote.addCorrection(id, reason, kind, amountRp, itemLines)
 
     fun openSession(summary: OpeningSummary): ActionResult {
         val payload = mutableMapOf(

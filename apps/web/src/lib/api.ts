@@ -8,10 +8,11 @@ export type Catalog = { categories: Category[]; items: MenuItem[] };
 export type ServiceStatus = { ordering_open: boolean; status: string };
 export type CustomerSession = { session_id: string };
 export type ServiceType = 'dine_in' | 'takeaway';
-export type Order = { order_id: string; order_code: string; service_type: ServiceType; order_status: string; payment_status: 'unpaid' | 'partial' | 'verified'; total_due_rp: number; remaining_due_rp: number; queue_number: number; checkout: { started_at: string; deadline_at: string } };
+export type Order = { order_id: string; order_code: string; service_type: ServiceType; order_status: 'awaiting_payment' | 'awaiting_verification' | 'expired' | 'queued' | 'cancelled'; payment_status: 'unpaid' | 'partial' | 'verified' | 'not_found'; total_due_rp: number; remaining_due_rp: number; queue_number: number | null; checkout: { started_at: string; deadline_at: string }; items?: { item_id: string; menu_id?: string; name: string; quantity: number; notes: string; options: { name: string; price_rp: number; option_id?: string; group_id?: string }[]; unit_price_rp: number; line_total_rp: number }[]; access_until?: string; cancel_reason?: string };
 export type NewOrder = { order_id: string; service_type: ServiceType; accepted_total_rp: number; items: { item_id: string; menu_id: string; quantity: number; notes: string; option_ids: string[] }[] };
 type RawCatalog = { categories: { category_id: string; name: string; active: boolean }[]; items: { menu_id: string; category_id: string; name: string; price_rp: number; active: boolean; available: boolean; option_group_ids: string[] }[]; option_groups: { group_id: string; name: string; min: number; max: number; required: boolean; options: { option_id: string; name: string; price_rp: number; active: boolean }[] }[] };
 export class ApiError extends Error { constructor(message: string, public status: number, public code = '') { super(message); } }
+export class ConnectionError extends Error {}
 const base = (import.meta.env.VITE_API_BASE || '').replace(/\/$/, '') + '/api/v1/customer';
 async function request<T>(path: string, init: RequestInit = {}, signal?: AbortSignal): Promise<T> {
     const controller = new AbortController();
@@ -19,7 +20,9 @@ async function request<T>(path: string, init: RequestInit = {}, signal?: AbortSi
     const onAbort = () => controller.abort();
     signal?.addEventListener('abort', onAbort, { once: true });
     try {
-        const response = await fetch(base + path, { ...init, credentials: 'include', signal: controller.signal, headers: { 'Content-Type': 'application/json', ...init.headers } });
+        let response: Response;
+        try { response = await fetch(base + path, { ...init, credentials: 'include', signal: controller.signal, headers: { 'Content-Type': 'application/json', ...init.headers } }); }
+        catch { throw new ConnectionError('Koneksi terputus atau hasil belum pasti. Coba lagi.'); }
         if (!response.ok) {
             const problem = await response.json().catch(() => ({})) as { code?: string; detail?: string };
             throw new ApiError(problem.detail || 'Gagal memuat data. Coba lagi.', response.status, problem.code);
@@ -45,5 +48,6 @@ export const api = {
     createOrder: (order: NewOrder) => request<Order>('/orders', { method: 'POST', body: JSON.stringify(order) }),
     claimPayment: (orderId: string) => request<Order>('/orders/' + encodeURIComponent(orderId) + '/payment-claims', { method: 'POST' }),
     getOrder: (orderId: string) => request<Order>('/orders/' + encodeURIComponent(orderId)),
+    orders: () => request<{ items: Order[] }>('/orders'),
 };
 export function formatRupiah(value: number): string { return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(value); }
