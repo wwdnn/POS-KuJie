@@ -10,8 +10,8 @@ import (
 	"github.com/thekujie/server/internal/store"
 )
 
-// mountP6 wires cashier POS (cash), cash ledger, settings and closing.
-func (a *API) mountP6(mux *http.ServeMux) {
+// mountCash wires cashier POS (cash), cash ledger, settings and closing.
+func (a *API) mountCash(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/staff/cash-accounts", a.cashAccounts)
 	mux.HandleFunc("GET /api/v1/staff/cash-movements", a.cashMovements)
 	mux.HandleFunc("POST /api/v1/staff/cash-movements", a.cashMovementCreate)
@@ -185,8 +185,8 @@ func (a *API) sessionClose(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var p struct {
-		FinalCountID            string `json:"final_count_id"`
-		DeclaredPaperComplete   bool   `json:"declared_paper_entries_complete"`
+		FinalCountID          string `json:"final_count_id"`
+		DeclaredPaperComplete bool   `json:"declared_paper_entries_complete"`
 	}
 	if decode(r, &p) != nil {
 		problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Periksa isi closing.")
@@ -208,7 +208,7 @@ func (a *API) sessionClose(w http.ResponseWriter, r *http.Request) {
 	}
 	closed, err := a.store.ApplyAction(r.Context(), u, store.Action{
 		ID: "close-" + sess.ID, Type: "session.close",
-		Payload: mustJSON(map[string]any{"session_id": sess.ID, "final_count_id": p.FinalCountID, "declared_paper_entries_complete": p.DeclaredPaperComplete}),
+		Payload:    mustJSON(map[string]any{"session_id": sess.ID, "final_count_id": p.FinalCountID, "declared_paper_entries_complete": p.DeclaredPaperComplete}),
 		OccurredAt: time.Now().UTC(),
 	})
 	if err != nil {

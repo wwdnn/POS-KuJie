@@ -167,8 +167,8 @@ func TestSyncPushWorkAndPullChanges(t *testing.T) {
 	}
 	var page struct {
 		Data struct {
-			Epoch      string `json:"epoch"`
-			Changes    []struct {
+			Epoch   string `json:"epoch"`
+			Changes []struct {
 				Type string `json:"type"`
 				ID   string `json:"id"`
 			} `json:"changes"`

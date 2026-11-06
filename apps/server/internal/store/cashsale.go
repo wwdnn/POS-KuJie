@@ -15,23 +15,23 @@ var ErrDrawerShort = errors.New("cash drawer cannot make change")
 // atomic step (FR17, FR102): order + payment + drawer movement + queue number
 // commit together, or nothing does.
 type CounterCashSale struct {
-	ActionID         string
-	Actor            domain.StaffUser
-	Session          domain.OperationalSession
-	Catalog          CatalogSnapshot
-	Ledger           *CashLedger
-	OrderID          string
-	TableID          string
-	ServiceType      domain.ServiceType
-	Items            []NewOrderItem
-	AcceptedTotalRp  int64 // pre-rounding total as computed by the cashier device
-	CashTenderedRp   int64
-	PolicyRevision   int64
+	ActionID        string
+	Actor           domain.StaffUser
+	Session         domain.OperationalSession
+	Catalog         CatalogSnapshot
+	Ledger          *CashLedger
+	OrderID         string
+	TableID         string
+	ServiceType     domain.ServiceType
+	Items           []NewOrderItem
+	AcceptedTotalRp int64 // pre-rounding total as computed by the cashier device
+	CashTenderedRp  int64
+	PolicyRevision  int64
 }
 
 type CashSaleResult struct {
-	Order   *domain.Order    `json:"order"`
-	Payment domain.Payment   `json:"payment"`
+	Order    *domain.Order       `json:"order"`
+	Payment  domain.Payment      `json:"payment"`
 	Movement domain.CashMovement `json:"cash_movement"`
 }
 

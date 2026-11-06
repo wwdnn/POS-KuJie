@@ -26,7 +26,7 @@ type Integrations struct {
 
 func NewIntegrations(sheetsURL, telegramURL, chatID string) *Integrations {
 	return &Integrations{
-		client: &http.Client{Timeout: 10 * time.Second},
+		client:    &http.Client{Timeout: 10 * time.Second},
 		sheetsURL: sheetsURL, telegramURL: telegramURL, chatID: chatID,
 		exported: map[string]time.Time{}, alerts: map[string]bool{}, lastErr: map[string]string{},
 	}
@@ -128,8 +128,12 @@ func (i *Integrations) Status() map[string]any {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	exported := make(map[string]time.Time, len(i.exported))
-	for k, v := range i.exported { exported[k] = v }
+	for k, v := range i.exported {
+		exported[k] = v
+	}
 	errs := make(map[string]string, len(i.lastErr))
-	for k, v := range i.lastErr { errs[k] = v }
+	for k, v := range i.lastErr {
+		errs[k] = v
+	}
 	return map[string]any{"exported_sessions": exported, "active_alerts": i.alerts, "errors": errs}
 }

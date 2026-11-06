@@ -25,7 +25,7 @@ type CashLedger struct {
 
 func NewCashLedger() *CashLedger {
 	return &CashLedger{
-		mu:       makeChanMutex(),
+		mu: makeChanMutex(),
 		Accounts: map[string]*domain.CashAccount{
 			"drawer": {ID: "drawer", Name: "Laci Kasir", Version: 1},
 			"cafe":   {ID: "cafe", Name: "Kas Kafe", Version: 1},

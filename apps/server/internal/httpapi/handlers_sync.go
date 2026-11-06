@@ -20,12 +20,12 @@ func (a *API) mountSync(mux *http.ServeMux) {
 }
 
 type syncEnvelope struct {
-	ActionID    string          `json:"action_id"`
-	Type        string          `json:"type"`
-	Sequence    int64           `json:"device_sequence"`
-	DependsOn   []string        `json:"depends_on"`
-	OccurredAt  time.Time       `json:"occurred_at"`
-	Payload     json.RawMessage `json:"payload"`
+	ActionID    string           `json:"action_id"`
+	Type        string           `json:"type"`
+	Sequence    int64            `json:"device_sequence"`
+	DependsOn   []string         `json:"depends_on"`
+	OccurredAt  time.Time        `json:"occurred_at"`
+	Payload     json.RawMessage  `json:"payload"`
 	ExpectedVer map[string]int64 `json:"expected_versions"`
 }
 

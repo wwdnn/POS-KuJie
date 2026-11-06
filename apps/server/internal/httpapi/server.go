@@ -70,8 +70,8 @@ func NewRouter(logger *slog.Logger, stores ...store.Store) http.Handler {
 	a.mountStaffOrders(mux)
 	a.mountP4Staff(mux)
 	a.mountSync(mux)
-	a.mountP6(mux)
-	a.mountP7(mux)
+	a.mountCash(mux)
+	a.mountOps(mux)
 	var h http.Handler = mux
 	if a.stateFile != "" && a.memory != nil {
 		h = a.persistenceMiddleware(mux)
@@ -143,7 +143,7 @@ func (b *bufferedResponse) Write(p []byte) (int, error) {
 	return b.body.Write(p)
 }
 func (b *bufferedResponse) Flush() {}
-func requestID() string { b := make([]byte, 16); _, _ = rand.Read(b); return hex.EncodeToString(b) }
+func requestID() string            { b := make([]byte, 16); _, _ = rand.Read(b); return hex.EncodeToString(b) }
 func respond(w http.ResponseWriter, r *http.Request, status int, data any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)

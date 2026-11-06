@@ -1,4 +1,4 @@
-package com.thekujie.pos
+package com.thekujie.pos.ui
 
 import android.app.Activity
 import android.app.AlertDialog

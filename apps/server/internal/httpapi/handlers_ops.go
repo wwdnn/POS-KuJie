@@ -7,7 +7,7 @@ import (
 	"github.com/thekujie/server/internal/domain"
 )
 
-func (a *API) mountP7(mux *http.ServeMux) {
+func (a *API) mountOps(mux *http.ServeMux) {
 	mux.HandleFunc("GET /readyz", a.readyz)
 	mux.HandleFunc("GET /api/v1/staff/history", a.history)
 	mux.HandleFunc("POST /api/v1/admin/sessions/{session_id}/export", a.exportSession)
@@ -27,7 +27,9 @@ func (a *API) readyz(w http.ResponseWriter, r *http.Request) {
 // to the selected session; stable enough because closed-session rows are immutable.
 func (a *API) history(w http.ResponseWriter, r *http.Request) {
 	u, _, ok := a.auth(w, r)
-	if !ok { return }
+	if !ok {
+		return
+	}
 	sessionID := r.URL.Query().Get("session_id")
 	if sessionID == "" {
 		problem(w, 400, "INVALID_INPUT", "Sesi wajib", "Pilih sesi untuk melihat riwayat.")
@@ -58,7 +60,9 @@ func (a *API) sessionReport(r *http.Request, sess domain.OperationalSession) map
 
 func (a *API) exportSession(w http.ResponseWriter, r *http.Request) {
 	u, _, ok := a.auth(w, r)
-	if !ok { return }
+	if !ok {
+		return
+	}
 	if u.Role != domain.Admin {
 		problem(w, 403, "FORBIDDEN", "Akses ditolak", "Hanya admin dapat mengekspor sesi.")
 		return
@@ -82,7 +86,9 @@ func (a *API) exportSession(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) runBackup(w http.ResponseWriter, r *http.Request) {
 	u, _, ok := a.auth(w, r)
-	if !ok { return }
+	if !ok {
+		return
+	}
 	if u.Role != domain.Admin {
 		problem(w, 403, "FORBIDDEN", "Akses ditolak", "Hanya admin dapat menjalankan backup.")
 		return
@@ -103,13 +109,17 @@ func (a *API) runBackup(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) operationsStatus(w http.ResponseWriter, r *http.Request) {
 	u, _, ok := a.auth(w, r)
-	if !ok { return }
+	if !ok {
+		return
+	}
 	if u.Role != domain.Admin {
 		problem(w, 403, "FORBIDDEN", "Akses ditolak", "Hanya admin dapat melihat rincian operasi.")
 		return
 	}
 	lastAt, lastErr := a.backup.Status()
 	backup := map[string]any{"last_at": lastAt, "ok": lastErr == nil && !lastAt.IsZero()}
-	if lastErr != nil { backup["error"] = lastErr.Error() }
+	if lastErr != nil {
+		backup["error"] = lastErr.Error()
+	}
 	respond(w, r, 200, map[string]any{"backup": backup, "integrations": a.integrations.Status()})
 }

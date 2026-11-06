@@ -13,11 +13,11 @@ import (
 // BackupBundle is a consistent point-in-time snapshot of all three stores.
 // Restore rebuilds them; the sync feed gets a fresh epoch so clients bootstrap.
 type BackupBundle struct {
-	Version    string                     `json:"bundle_version"`
-	CreatedAt  time.Time                  `json:"created_at"`
-	Staff      memorySnapshot             `json:"staff"`
-	Orders     customerSnapshot           `json:"orders"`
-	Cash       cashSnapshot               `json:"cash"`
+	Version   string           `json:"bundle_version"`
+	CreatedAt time.Time        `json:"created_at"`
+	Staff     memorySnapshot   `json:"staff"`
+	Orders    customerSnapshot `json:"orders"`
+	Cash      cashSnapshot     `json:"cash"`
 }
 
 type userRecord struct {
@@ -26,27 +26,27 @@ type userRecord struct {
 }
 
 type memorySnapshot struct {
-	Users       map[string]userRecord               `json:"users"`
-	Sessions    map[string]domain.OperationalSession `json:"sessions"`
-	Current     string                              `json:"current_session"`
-	Categories  map[string]domain.MenuCategory       `json:"categories"`
-	WorkGroups  map[string]domain.WorkGroup          `json:"work_groups"`
-	Menus       map[string]domain.MenuItem           `json:"menus"`
-	OptionGroups map[string]domain.OptionGroup       `json:"option_groups"`
-	Tables      map[string]domain.Table              `json:"tables"`
+	Users        map[string]userRecord                `json:"users"`
+	Sessions     map[string]domain.OperationalSession `json:"sessions"`
+	Current      string                               `json:"current_session"`
+	Categories   map[string]domain.MenuCategory       `json:"categories"`
+	WorkGroups   map[string]domain.WorkGroup          `json:"work_groups"`
+	Menus        map[string]domain.MenuItem           `json:"menus"`
+	OptionGroups map[string]domain.OptionGroup        `json:"option_groups"`
+	Tables       map[string]domain.Table              `json:"tables"`
 }
 
 type customerSnapshot struct {
-	Sessions   map[string]CustomerSession   `json:"customer_sessions"`
-	Orders     map[string]*domain.Order     `json:"orders"`
-	BySession  map[string][]string          `json:"orders_by_session"`
-	Payments   map[string][]domain.Payment  `json:"payments"`
-	Refunds    map[string][]domain.Refund   `json:"refunds"`
-	References map[string]string            `json:"qris_references"`
-	QueueNumber int64                       `json:"queue_number"`
-	OrderSeq   int64                        `json:"order_seq"`
-	Progress   map[string]*domain.WorkProgress `json:"work_progress"`
-	Notes      map[string]*domain.EmergencyNote `json:"emergency_notes"`
+	Sessions    map[string]CustomerSession       `json:"customer_sessions"`
+	Orders      map[string]*domain.Order         `json:"orders"`
+	BySession   map[string][]string              `json:"orders_by_session"`
+	Payments    map[string][]domain.Payment      `json:"payments"`
+	Refunds     map[string][]domain.Refund       `json:"refunds"`
+	References  map[string]string                `json:"qris_references"`
+	QueueNumber int64                            `json:"queue_number"`
+	OrderSeq    int64                            `json:"order_seq"`
+	Progress    map[string]*domain.WorkProgress  `json:"work_progress"`
+	Notes       map[string]*domain.EmergencyNote `json:"emergency_notes"`
 }
 
 type cashSnapshot struct {
@@ -162,11 +162,11 @@ func Restore(m *MemoryStore, c *CustomerStore, l *CashLedger, b BackupBundle) er
 
 // BackupManager writes nightly bundles to disk with 30-day retention (NFR27).
 type BackupManager struct {
-	mu       sync.Mutex
-	dir      string
-	lastErr  error
-	lastAt   time.Time
-	notify   func(ok bool, detail string)
+	mu        sync.Mutex
+	dir       string
+	lastErr   error
+	lastAt    time.Time
+	notify    func(ok bool, detail string)
 	retention time.Duration
 }
 
@@ -233,18 +233,30 @@ func (bm *BackupManager) Status() (time.Time, error) {
 // deployment; nightly backups remain separate copies with retention.
 func SaveBundle(path string, b BackupBundle) error {
 	body, err := json.Marshal(b)
-	if err != nil { return err }
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil { return err }
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, body, 0o600); err != nil { return err }
+	if err := os.WriteFile(tmp, body, 0o600); err != nil {
+		return err
+	}
 	return os.Rename(tmp, path)
 }
 
 func LoadBundle(path string) (BackupBundle, error) {
 	body, err := os.ReadFile(path)
-	if err != nil { return BackupBundle{}, err }
+	if err != nil {
+		return BackupBundle{}, err
+	}
 	var b BackupBundle
-	if err := json.Unmarshal(body, &b); err != nil { return BackupBundle{}, err }
-	if b.Version != "1" { return BackupBundle{}, ErrInvalid }
+	if err := json.Unmarshal(body, &b); err != nil {
+		return BackupBundle{}, err
+	}
+	if b.Version != "1" {
+		return BackupBundle{}, ErrInvalid
+	}
 	return b, nil
 }

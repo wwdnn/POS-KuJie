@@ -1,4 +1,4 @@
-package com.thekujie.pos.data
+package com.thekujie.pos.ui
 
 import org.json.JSONArray
 import org.json.JSONObject

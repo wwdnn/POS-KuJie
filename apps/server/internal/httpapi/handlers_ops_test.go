@@ -65,19 +65,31 @@ func TestP7StateSurvivesRestart(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/staff/operational-sessions/current", nil)
 	req.Header.Set("Authorization", "Bearer "+admin)
 	h.ServeHTTP(w, req)
-	if w.Code != 200 { t.Fatalf("current=%d %s", w.Code, w.Body.String()) }
-	var cur struct{ Data struct {
-		SessionID string `json:"session_id"`
-	} }
-	if err := json.Unmarshal(w.Body.Bytes(), &cur); err != nil { t.Fatal(err) }
-	if cur.Data.SessionID == "" { t.Fatalf("no session: %s", w.Body.String()) }
+	if w.Code != 200 {
+		t.Fatalf("current=%d %s", w.Code, w.Body.String())
+	}
+	var cur struct {
+		Data struct {
+			SessionID string `json:"session_id"`
+		}
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &cur); err != nil {
+		t.Fatal(err)
+	}
+	if cur.Data.SessionID == "" {
+		t.Fatalf("no session: %s", w.Body.String())
+	}
 
 	if _, err := os.Stat(state); err != nil {
 		t.Fatalf("mutation acknowledged but state file missing: %v", err)
 	}
 	bundle, err := store.LoadBundle(state)
-	if err != nil { t.Fatal(err) }
-	if bundle.Staff.Current != cur.Data.SessionID { t.Fatalf("persisted=%s live=%s", bundle.Staff.Current, cur.Data.SessionID) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bundle.Staff.Current != cur.Data.SessionID {
+		t.Fatalf("persisted=%s live=%s", bundle.Staff.Current, cur.Data.SessionID)
+	}
 
 	// restart: fresh store + router, same STATE_FILE
 	s2 := store.NewMemory()
@@ -99,9 +111,13 @@ func TestP7HistoryAdminOnly(t *testing.T) {
 		t.Fatalf("cashier history=%s", cashierResp)
 	}
 	adminResp := authed(t, h, "GET", "/api/v1/staff/history?session_id="+id, admin)
-	if !strings.Contains(adminResp, "cash_movements") { t.Fatalf("history=%s", adminResp) }
+	if !strings.Contains(adminResp, "cash_movements") {
+		t.Fatalf("history=%s", adminResp)
+	}
 	missing := authed(t, h, "GET", "/api/v1/staff/history?session_id=nope", admin)
-	if !strings.Contains(missing, "404") && !strings.Contains(missing, "NOT_FOUND") { t.Fatalf("missing=%s", missing) }
+	if !strings.Contains(missing, "404") && !strings.Contains(missing, "NOT_FOUND") {
+		t.Fatalf("missing=%s", missing)
+	}
 }
 
 func TestP7ExportClosedOnlyAndIdempotent(t *testing.T) {
@@ -114,7 +130,9 @@ func TestP7ExportClosedOnlyAndIdempotent(t *testing.T) {
 
 	// export before close -> 409
 	preCode, preBody := authedJSON(t, h, "POST", "/api/v1/admin/sessions/"+id+"/export", admin, nil)
-	if preCode != 409 { t.Fatalf("export open=%d %s", preCode, preBody) }
+	if preCode != 409 {
+		t.Fatalf("export open=%d %s", preCode, preBody)
+	}
 
 	act := func(body string) string {
 		w := httptest.NewRecorder()
@@ -127,41 +145,61 @@ func TestP7ExportClosedOnlyAndIdempotent(t *testing.T) {
 	countCode, countBody := authedJSON(t, h, "POST", "/api/v1/staff/cash-counts", admin, map[string]any{
 		"account_id": "drawer", "physical_amount_rp": 100000,
 	})
-	if countCode != 201 { t.Fatalf("count=%d %s", countCode, countBody) }
-	var countResp struct{ Data struct {
-		CountID string `json:"count_id"`
-	} }
-	if err := json.Unmarshal([]byte(countBody), &countResp); err != nil { t.Fatal(err) }
+	if countCode != 201 {
+		t.Fatalf("count=%d %s", countCode, countBody)
+	}
+	var countResp struct {
+		Data struct {
+			CountID string `json:"count_id"`
+		}
+	}
+	if err := json.Unmarshal([]byte(countBody), &countResp); err != nil {
+		t.Fatal(err)
+	}
 	closeCode, closeBody := authedJSON(t, h, "POST", "/api/v1/staff/operational-sessions/"+id+"/close", admin, map[string]any{
 		"final_count_id": countResp.Data.CountID, "declared_paper_entries_complete": true,
 	})
-	if closeCode != 200 { t.Fatalf("close=%d %s", closeCode, closeBody) }
+	if closeCode != 200 {
+		t.Fatalf("close=%d %s", closeCode, closeBody)
+	}
 
 	for i := 0; i < 2; i++ {
 		expCode, expBody := authedJSON(t, h, "POST", "/api/v1/admin/sessions/"+id+"/export", admin, nil)
-		if expCode != 200 || !strings.Contains(expBody, `"exported":true`) { t.Fatalf("export=%d %s", expCode, expBody) }
+		if expCode != 200 || !strings.Contains(expBody, `"exported":true`) {
+			t.Fatalf("export=%d %s", expCode, expBody)
+		}
 	}
-	if calls != 1 { t.Fatalf("sheets calls=%d, want idempotent single call", calls) }
+	if calls != 1 {
+		t.Fatalf("sheets calls=%d, want idempotent single call", calls)
+	}
 }
 
 func TestP7BackupEndpointAndStatus(t *testing.T) {
 	h, admin, _, _ := p7Setup(t)
 	t.Setenv("BACKUP_DIR", filepath.Join(t.TempDir(), "backups"))
 	resCode, resBody := authedJSON(t, h, "POST", "/api/v1/admin/backups", admin, nil)
-	if resCode != 201 || !strings.Contains(resBody, `"backed_up":true`) { t.Fatalf("backup=%d %s", resCode, resBody) }
+	if resCode != 201 || !strings.Contains(resBody, `"backed_up":true`) {
+		t.Fatalf("backup=%d %s", resCode, resBody)
+	}
 	status := authed(t, h, "GET", "/api/v1/admin/operations/status", admin)
-	if !strings.Contains(status, "backup") { t.Fatalf("status=%s", status) }
+	if !strings.Contains(status, "backup") {
+		t.Fatalf("status=%s", status)
+	}
 	ready := httptest.NewRequest(http.MethodGet, "/readyz", nil)
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, ready)
-	if w.Code != 200 { t.Fatalf("readyz=%d %s", w.Code, w.Body.String()) }
+	if w.Code != 200 {
+		t.Fatalf("readyz=%d %s", w.Code, w.Body.String())
+	}
 }
 
 func login(t *testing.T, h http.Handler, username string) string {
 	t.Helper()
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/staff/auth/login", strings.NewReader(`{"username":"`+username+`","password":"secret"}`)))
-	if w.Code != 200 { t.Fatalf("login=%d", w.Code) }
+	if w.Code != 200 {
+		t.Fatalf("login=%d", w.Code)
+	}
 	return jsonOf(t, w.Body.String())["data"].(map[string]any)["token"].(string)
 }
 

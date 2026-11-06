@@ -1,4 +1,4 @@
-package com.thekujie.pos
+package com.thekujie.pos.ui
 
 import android.app.Activity
 import android.app.AlertDialog
@@ -10,7 +10,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.thekujie.pos.data.LocalOrder
 import com.thekujie.pos.data.PosServices
-import com.thekujie.pos.data.TicketBuilder
+import com.thekujie.pos.ui.TicketBuilder
 import com.thekujie.pos.domain.WorkGroupProgress
 import com.thekujie.pos.domain.WorkRules
 import java.util.concurrent.Executors
