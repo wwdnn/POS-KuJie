@@ -137,3 +137,31 @@ Android:
 Dokumen standar: docs/development-standard.md (layout per platform, aturan penamaan per fitur, checklist review). AGENTS.md root ditunda (butuh approval tulis manual).
 
 Verifikasi: go vet + go test ./... ok (3 paket), pnpm typecheck/test(15)/build ok.
+
+## QA gate T080 + T082 sisi server (6 Nov 2026)
+
+`internal/httpapi/handlers_qa_test.go` — 8 test sesuai kriteria T080:
+1. TestQADoubleReferenceRejected: referensi QRIS dipakai ulang di pesanan lain → ditolak.
+2. TestQAConcurrentVerifySingleQueue: 8 verifikasi paralel pesanan sama → tepat 1 sukses.
+3. TestQARefundFlowAndComplete: pembayaran ganda → refund otomatis; selesai refund manual (kasir), status done.
+4. TestQAClosingBlocksNewButKeepsRunning: closing-check 200 (laporan), close dengan pesanan aktif 409.
+5. TestQARevokedAccountRejected: akun nonaktif → token mati seketika (401) + login ditolak.
+6. TestQAForeignOrderAccessDenied: order tanpa sesi → 401/404; sesi lain → 403/404.
+7. TestQARateLimitFiveFails: 5 gagal login → ke-6 benar pun 429 (NFR23).
+8. TestQAClaimAfterPaidRejected: claim setelah lunas ditolak.
+
+`internal/httpapi/load_qa_test.go` — kriteria beban T082 sisi server:
+- TestLoad50OrdersIn2Seconds: 50 meja × (order+claim) paralel ≈ 3 ms (jauh di bawah 2 dtk), daftar awaiting_verification = 50.
+- TestLoad100SyncIn30Seconds: 100 sync/push paralel ≈ 0.5 ms (di bawah 30 dtk).
+
+Catatan desain ditemukan selama QA: sesi pelanggan per meja di-reuse (idempoten by table);
+satu pesanan aktif per sesi berlaku lintas tab browser sesi sama (NFR24).
+
+```
+$ go test -count=1 ./...
+ok  internal/httpapi  ok  internal/ops  ok  internal/store
+$ go test -race -count=1 ./internal/httpapi/
+ok  (termasuk 8 QA gate + 2 load test)
+```
+
+Sisa T080/T082: sisi Android (verifikasi bersama kasir, printer, restart tablet) menunggu HP fisik.

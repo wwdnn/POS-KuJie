@@ -93,9 +93,9 @@ Acuan phase: [implementation-phases](implementation-phases.md). Acuan desain: [p
 
 | ID | Area / task | Dependensi | Dasar | Kriteria selesai |
 |---|---|---|---|---|
-| T080 | QA bersama: uji uang/status/konkurensi dan keamanan | T040–T045,T050–T053,T060–T073 | NFR10–26 | Referensi QRIS ganda, verifikasi bersamaan, refund kumulatif, closing vs transaksi, revoked account, akses pesanan asing diuji dengan hasil tersimpan |
+| T080 | QA bersama: uji uang/status/konkurensi dan keamanan ✅ server (gate test handlers_qa_test.go; Android ikut verifikasi HP) | T040–T045,T050–T053,T060–T073 | NFR10–26 | Referensi QRIS ganda, verifikasi bersamaan, refund kumulatif, closing vs transaksi, revoked account, akses pesanan asing diuji dengan hasil tersimpan |
 | T081 | QA web: desain dan performa perangkat/jaringan sasaran | T013,T040–T045 | NFR07, NFR26 | Foto asli proporsional; fungsi sebelum gambar; keyboard/popup/scrollbar/data padat stabil; LCP/INP/CLS terukur sesuai target, bukan hanya skor demo |
-| T082 | QA Android/server: ketahanan, beban dan respons | T050–T053,T060–T073 | NFR04–06, NFR09, NFR21, NFR28 | 50 kiriman/2 detik dan 100 sync/30 detik diuji; restart/mati/penyimpanan gagal/printer unknown/restore dan rollback punya bukti |
+| T082 | QA Android/server: ketahanan, beban dan respons ◻ Android (server: load 50/2dtk+100 sync terbukti load_qa_test.go) | T050–T053,T060–T073 | NFR04–06, NFR09, NFR21, NFR28 | 50 kiriman/2 detik dan 100 sync/30 detik diuji; restart/mati/penyimpanan gagal/printer unknown/restore dan rollback punya bukti |
 | T083 | Pemilik + staf: UAT dan keputusan rilis | T080–T082 | Seluruh scope disetujui | Staf mencoba alur nyata, menu/foto/QRIS/meja/domain valid; prosedur gangguan dan pemulihan tersedia; blocker wajib tertutup, scope reserve jelas belum aktif |
 
 ## P9 — Reserve ditunda
