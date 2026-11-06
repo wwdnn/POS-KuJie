@@ -118,3 +118,22 @@ status + readyz.
   (Mac mini/laptop toko) — DEPLOY.md langkahnya lengkap.
 - PasswordHash disimpan di state.json (0600, direktori 0700) — file sama
   sensitif dengan DB; dicatat di DEPLOY.md.
+
+## Refactor arsitektur & penamaan (6 Nov 2026)
+
+Struktur per fase dibongkar total, tanpa ubah perilaku (rename + pemecahan file, test hijau penuh):
+
+Server:
+- handlers: p4/p6/p7.go → handlers_edgecases/handlers_cash/handlers_ops.go; customer.go dipecah → handlers_customer.go (pelanggan) + handlers_staff_orders.go (verifikasi kasir) + handlers_edgecases.go (koreksi/not-found/late payment); sync.go → handlers_sync.go; router.go → server.go; mountP6/mountP7 → mountCash/mountOps.
+- store: customer.go (621 baris campuran) dipecah → order.go, payment.go, paymentedge.go.
+- gofmt seluruh internal (domain/ops sebelumnya belum terformat).
+
+Web:
+- MenuPage.tsx (monolit 144 baris JSX inline) → container + 6 komponen presentasional di src/components/customer/: MenuBrowser, CartView, OrderStatus, OrdersList, OptionSheet, TableConfirm. Test lama tetap hijau tanpa ubah.
+
+Android:
+- Activity + PosTitle + TicketBuilder dari root package → ui/; manifest .ui.NamaActivity; TicketBuilder (view formatter) keluar dari data/.
+
+Dokumen standar: docs/development-standard.md (layout per platform, aturan penamaan per fitur, checklist review). AGENTS.md root ditunda (butuh approval tulis manual).
+
+Verifikasi: go vet + go test ./... ok (3 paket), pnpm typecheck/test(15)/build ok.
