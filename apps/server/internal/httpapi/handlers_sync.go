@@ -113,6 +113,11 @@ func (a *API) applySyncEnvelope(ctx context.Context, u domain.StaffUser, env syn
 				ActorID: u.ID, ExpectedVersion: p.ExpectedVersion, At: now,
 			})
 		}
+	case "print.record_job", "print.record_attempt":
+		if a.printOff {
+			return application.SyncOutcome{ActionID: env.ActionID, Outcome: "rejected", DurablyArchived: true, Code: "CAPABILITY_OFF"}
+		}
+		err = a.recordPrint(ctx, u, env)
 	case "emergency.match_note":
 		var p domain.EmergencyNote
 		if err = json.Unmarshal(env.Payload, &p); err == nil {
@@ -212,11 +217,11 @@ func syncOutcomeFor(actionID string, err error) application.SyncOutcome {
 	switch {
 	case err == nil:
 		return application.SyncOutcome{ActionID: actionID, Outcome: "accepted", BusinessApplied: true, DurablyArchived: true}
-	case errors.Is(err, application.ErrDuplicateCashSale), errors.Is(err, application.ErrActionIDReused):
+	case errors.Is(err, application.ErrDuplicateCashSale), errors.Is(err, application.ErrActionIDReused), errors.Is(err, application.ErrDuplicatePrint):
 		return application.SyncOutcome{ActionID: actionID, Outcome: "duplicate", BusinessApplied: true, DurablyArchived: true}
 	case errors.Is(err, application.ErrFulfillmentConflict), errors.Is(err, application.ErrNotQueued),
 		errors.Is(err, application.ErrOrderingClosed), errors.Is(err, application.ErrNoOpenSession),
-		errors.Is(err, application.ErrVersionConflict):
+		errors.Is(err, application.ErrVersionConflict), errors.Is(err, application.ErrPrintFinal):
 		return application.SyncOutcome{ActionID: actionID, Outcome: "conflict", DurablyArchived: true, Code: "VERSION_CONFLICT"}
 	default:
 		return application.SyncOutcome{ActionID: actionID, Outcome: "rejected", DurablyArchived: true, Code: "INVALID_INPUT"}

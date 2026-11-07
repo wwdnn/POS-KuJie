@@ -35,6 +35,8 @@ type API struct {
 	// qrisSaleOff is the capability switch for new POS QRIS sales. Existing
 	// orders stay readable and verifiable; only creation stops.
 	qrisSaleOff bool
+	// printOff stops new print records from devices. History stays readable.
+	printOff bool
 }
 
 // NewRouterWithServices is the only entry point: every handler reaches storage
@@ -47,6 +49,7 @@ func NewRouterWithServices(logger *slog.Logger, services *application.Services, 
 		integrations: ops.NewIntegrations(os.Getenv("SHEETS_WEBHOOK_URL"), os.Getenv("TELEGRAM_BOT_URL"), os.Getenv("TELEGRAM_CHAT_ID")),
 		logins:       newLoginLimiter(),
 		qrisSaleOff:  os.Getenv("POS_QRIS_ENABLED") == "false",
+		printOff:     os.Getenv("PRINT_AUDIT_ENABLED") == "false",
 	}
 	a.cust = &customerAPI{API: a}
 	return a.routes(logger)
@@ -75,6 +78,7 @@ func (a *API) routes(logger *slog.Logger) http.Handler {
 	a.mountCash(mux)
 	a.mountOps(mux)
 	a.mountMedia(mux)
+	a.mountPrint(mux)
 	var h http.Handler = mux
 	return recoverMiddleware(logger, loggingMiddleware(logger, h))
 }

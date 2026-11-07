@@ -605,3 +605,14 @@ Gangguan Sheets atau Telegram tidak lagi menggagalkan request atau closing. Eksp
 - Saklar `POS_QRIS_ENABLED=false` mematikan pembuatan baru (503 `CAPABILITY_OFF`). Pesanan lama tetap bisa dibaca dan diverifikasi.
 - Subtotal pesanan konter kini dihitung dari item, bukan diturunkan dari pembulatan.
 - Error tak terduga di aksi staf kini masuk log.
+
+## T025 print intent dan hasil
+
+- Android mengirim lewat sync push: `print.record_job` (niat cetak, id dari perangkat) dan `print.record_attempt` (hasil `success`, `failed`, `unknown`, `manual`). Server tidak mengontrol Bluetooth.
+- Kirim ulang aksi yang sama dibalas `duplicate`. Id yang dipakai untuk isi berbeda ditolak.
+- Hasil bersifat append only (trigger DB menolak ubah/hapus). Status job diambil dari hasil terakhir. `success` dan `manual` menutup job, hasil berikutnya `conflict`. `failed` dan `unknown` tetap terbuka dan tidak pernah diulang oleh server.
+- Reprint adalah job baru yang menunjuk job asal (order dan jenis sama, satu tingkat). `manual` wajib alasan dan penerima. Cetak tes tidak terkait pesanan.
+- Pelaku selalu user yang login. Kasir dan admin sama-sama boleh. Payload maks 16 KiB dan harus objek.
+- Cetak tidak mengubah pesanan, pembayaran, atau pengerjaan. Tiap catatan masuk change feed dan audit.
+- `GET /api/v1/staff/orders/{id}/print-jobs` untuk riwayat. `PRINT_AUDIT_ENABLED=false` menolak catatan baru, riwayat lama tetap terbaca.
+- Migrasi `0003_print.sql` mengganti tabel `print_jobs` placeholder (tidak pernah dipakai).

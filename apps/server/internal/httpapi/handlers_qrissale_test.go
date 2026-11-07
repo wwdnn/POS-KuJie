@@ -49,6 +49,13 @@ func count(t *testing.T, pool *pgxpool.Pool, query string, args ...any) (n int) 
 	return
 }
 
+// rebuild makes a second router on the same database so a test can flip an
+// environment flag after the first one was built.
+func rebuild(t *testing.T, pool *pgxpool.Pool) http.Handler {
+	t.Helper()
+	return NewRouterWithServices(slog.New(slog.NewTextHandler(io.Discard, nil)), postgres.NewServices(pool, ops.NewMediaStore(t.TempDir())), pool)
+}
+
 func qrisFixture(t *testing.T) (http.Handler, *pgxpool.Pool, string, string) {
 	t.Helper()
 	h, pool := newTestAPI(t)
@@ -276,7 +283,7 @@ func TestQRISSaleCapabilityFlagStopsNewSalesButKeepsExistingOnes(t *testing.T) {
 	h, pool, _, cashier := qrisFixture(t)
 	qaAction(t, h, cashier, "order.create_qris_sale", qrisSale("q1", qrisSaleTotal))
 	t.Setenv("POS_QRIS_ENABLED", "false")
-	off := NewRouterWithServices(slog.New(slog.NewTextHandler(io.Discard, nil)), postgres.NewServices(pool, ops.NewMediaStore(t.TempDir())), pool)
+	off := rebuild(t, pool)
 	cashier2 := loginAs(t, off, "cashier")
 	if code, body := qaAction(t, off, cashier2, "order.create_qris_sale", qrisSale("q2", qrisSaleTotal)); code != 503 || !strings.Contains(body, "CAPABILITY_OFF") {
 		t.Fatalf("new sale with flag off = %d %s", code, body)

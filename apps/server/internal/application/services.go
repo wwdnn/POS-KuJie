@@ -13,6 +13,7 @@ type Services struct {
 	Correction         *CorrectionService
 	CustomerSession    *CustomerSessionService
 	Dispatch           *DispatchService
+	Print              *PrintService
 	Media              *MediaService
 	Fulfillment        *FulfillmentService
 	OperationalSession *OperationalSessionService

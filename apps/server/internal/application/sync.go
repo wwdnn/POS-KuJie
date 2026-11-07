@@ -42,6 +42,8 @@ func SyncPushTypes() map[string]bool {
 		"order.record_cash_sale": true,
 		"payment.record_cash":    true,
 		"cash.record_movement":   true,
+		"print.record_job":       true,
+		"print.record_attempt":   true,
 	}
 }
 

@@ -38,7 +38,7 @@ func TestMigrateCreatesSchemaOnce(t *testing.T) {
 	for _, table := range []string{
 		"media_objects", "staff_users", "staff_sessions", "operational_sessions", "customer_sessions",
 		"menu_items", "orders", "payments", "work_requirements", "cash_ledger_entries",
-		"refunds", "print_jobs", "processed_actions", "change_log", "outbox_jobs",
+		"refunds", "print_jobs", "print_attempts", "processed_actions", "change_log", "outbox_jobs",
 	} {
 		var exists bool
 		if err := pool.QueryRow(context.Background(), "select to_regclass($1) is not null", "public."+table).Scan(&exists); err != nil {
