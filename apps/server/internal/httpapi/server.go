@@ -53,6 +53,10 @@ func (a *API) routes(logger *slog.Logger) http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
 	})
+	mux.HandleFunc("GET /version", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{"api": "v1"})
+	})
 	mux.HandleFunc("POST /api/v1/staff/auth/login", a.login)
 	mux.HandleFunc("POST /api/v1/staff/auth/logout", a.logout)
 	mux.HandleFunc("GET /api/v1/staff/me", a.me)

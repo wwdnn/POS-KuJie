@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -12,11 +11,13 @@ import (
 
 	"github.com/thekujie/server/internal/config"
 	"github.com/thekujie/server/internal/httpapi"
+	"github.com/thekujie/server/internal/ops"
 	"github.com/thekujie/server/internal/postgres"
+	"github.com/thekujie/server/internal/telemetry"
 )
 
 func main() {
-	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
+	logger := telemetry.NewLogger()
 	cfg, err := config.Load()
 	if err != nil {
 		logger.Error("configuration failed", "error", err)
@@ -41,17 +42,44 @@ func main() {
 	}
 	services := postgres.NewServices(pool)
 
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	tm := telemetry.New()
+	tm.WatchStats(func() (telemetry.Stats, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		return postgres.ReadStats(ctx, pool)
+	})
+
 	server := &http.Server{
 		Addr:              ":" + cfg.Port,
-		Handler:           httpapi.NewRouterWithServices(logger, services, pool),
+		Handler:           tm.Middleware(httpapi.NewRouterWithServices(logger, services, pool)),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		MaxHeaderBytes:    1 << 16,
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	// Metrics stay on loopback: nothing on the public port exposes them.
+	metrics := &http.Server{Addr: "127.0.0.1:" + cfg.MetricsPort, Handler: tm.Handler(), ReadHeaderTimeout: 5 * time.Second}
+	go func() {
+		if err := metrics.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.Warn("metrics listener stopped", "error", err)
+		}
+	}()
+	defer metrics.Close()
+	// Alerts go out through the same best-effort Telegram integration; a send
+	// failure is retried on the next sample and never touches a transaction.
+	integrations := ops.NewIntegrations("", os.Getenv("TELEGRAM_BOT_URL"), os.Getenv("TELEGRAM_CHAT_ID"))
+	alerts := telemetry.NewAlerts(func(ctx context.Context, name string, firing bool, detail string) error {
+		return integrations.Alert(ctx, name, detail, firing)
+	})
+	go alerts.Run(ctx, 30*time.Second, func(c context.Context) []telemetry.Condition {
+		c, cancel := context.WithTimeout(c, 3*time.Second)
+		defer cancel()
+		st, err := postgres.ReadStats(c, pool)
+		return telemetry.Conditions(st, err == nil)
+	})
 	go func() {
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

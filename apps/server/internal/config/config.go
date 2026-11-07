@@ -9,6 +9,7 @@ type Config struct {
 	Environment string
 	Port        string
 	DatabaseURL string
+	MetricsPort string
 	StoreDriver string
 }
 
@@ -17,6 +18,7 @@ func Load() (Config, error) {
 		Environment: valueOrDefault("APP_ENV", "development"),
 		Port:        valueOrDefault("PORT", "8080"),
 		DatabaseURL: os.Getenv("DATABASE_URL"),
+		MetricsPort: valueOrDefault("METRICS_PORT", "9090"),
 		StoreDriver: valueOrDefault("STORE_DRIVER", "memory"),
 	}
 	if cfg.StoreDriver != "memory" {

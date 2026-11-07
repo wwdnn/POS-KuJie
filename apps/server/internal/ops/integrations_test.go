@@ -68,3 +68,25 @@ func TestSupportingFailuresRemainVisible(t *testing.T) {
 		t.Fatalf("status=%v", status)
 	}
 }
+
+// A failed Telegram send must be retried on the next sample, not swallowed as a duplicate.
+func TestAlertRetriesAfterFailedSend(t *testing.T) {
+	var calls atomic.Int32
+	status := http.StatusInternalServerError
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(status)
+	}))
+	defer server.Close()
+	i := NewIntegrations("", server.URL, "chat")
+	if err := i.Alert(context.Background(), "outbox_backlog", "x", true); err == nil {
+		t.Fatal("expected failure")
+	}
+	status = http.StatusOK
+	if err := i.Alert(context.Background(), "outbox_backlog", "x", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := i.Alert(context.Background(), "outbox_backlog", "x", true); err != nil || calls.Load() != 2 {
+		t.Fatalf("delivered state must dedup: calls=%d err=%v", calls.Load(), err)
+	}
+}

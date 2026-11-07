@@ -549,3 +549,13 @@ Tablet yang menarik perubahan kini melihat order baru, perubahan status pembayar
 ```text
 $ go test -race -p 1 -count=2 ./...     ok seluruh package
 ```
+
+## T070 telemetry
+
+Admin bisa memantau server lewat metrics dan mendapat notifikasi Telegram saat antrean outbox menumpuk atau database tidak terjangkau.
+
+- Log JSON, kunci `password`, `token`, `authorization`, `cookie`, `secret`, `csrf`, `pin` disamarkan (`internal/telemetry`).
+- Metrics Prometheus (`client_golang`) di `127.0.0.1:${METRICS_PORT:-9090}`, tidak di port publik. RED per pola route (bukan path mentah), gauge outbox pending, umur job tertua, posisi change feed. Gauge dibaca saat scrape; sumber gagal menghasilkan 0, scrape tetap 200.
+- Alert: outbox >100 atau tertua >5 menit, dan readiness gagal. Satu notifikasi saat mulai, satu saat pulih. Kirim gagal tidak menandai terkirim, jadi dicoba lagi pada sampel berikutnya (perbaikan di `ops.Integrations.Alert`).
+- `GET /version` ditambahkan. Kegagalan telemetry tidak menyentuh transaksi.
+- Test: redaksi, label tanpa token, Flusher SSE tetap jalan, dedup+recovery+retry alert, ambang eksklusif, stats di PostgreSQL nyata.

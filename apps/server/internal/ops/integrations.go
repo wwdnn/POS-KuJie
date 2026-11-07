@@ -86,6 +86,18 @@ func (i *Integrations) Alert(ctx context.Context, key, detail string, active boo
 	}
 	i.alerts[key] = active
 	i.mu.Unlock()
+	// A failed send must not look delivered: put the old state back so the
+	// next sample retries the same transition instead of swallowing it.
+	err := i.sendAlert(ctx, key, detail, active)
+	if err != nil {
+		i.mu.Lock()
+		i.alerts[key] = previous
+		i.mu.Unlock()
+	}
+	return err
+}
+
+func (i *Integrations) sendAlert(ctx context.Context, key, detail string, active bool) error {
 	if i.telegramURL == "" || i.chatID == "" {
 		err := fmt.Errorf("Telegram destination is not configured")
 		i.recordError("telegram", err)
