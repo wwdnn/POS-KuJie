@@ -69,6 +69,7 @@ func (a *API) routes(logger *slog.Logger) http.Handler {
 	a.mountSync(mux)
 	a.mountCash(mux)
 	a.mountOps(mux)
+	a.mountMedia(mux)
 	var h http.Handler = mux
 	return recoverMiddleware(logger, loggingMiddleware(logger, h))
 }

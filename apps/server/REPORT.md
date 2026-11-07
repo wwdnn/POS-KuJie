@@ -582,3 +582,15 @@ Gangguan Sheets atau Telegram tidak lagi menggagalkan request atau closing. Eksp
 - Rekonsiliasi membandingkan jumlah baris, total uang, versi schema, jumlah tabel.
 - Test: drill dump, drop schema, restore, snapshot sama, epoch baru, job dilepas; korupsi terdeteksi; backup gagal tidak merusak; prune; enkripsi + offsite (rclone lokal).
 - Belum: jadwal systemd timer (T073), uji restore ke DB terpisah di host operator (drill di test DB lewat drop schema), dump WAL/PITR.
+
+## T020 media katalog
+
+- Unggah admin `POST /api/v1/admin/media` (multipart `file`): JPEG/PNG/WebP, maks 2 MiB dan 4096 px sisi panjang. Header dibaca dulu, jadi file kecil yang mengaku kanvas raksasa ditolak sebelum piksel dialokasikan. Format lain (SVG, HTML, GIF) 415, kebesaran 413.
+- Hasil di-encode ulang jadi JPEG `thumb` (160 px) dan `card` (640 px): EXIF/GPS dan byte tambahan hilang, PNG transparan diratakan di atas putih.
+- ID media = SHA-256 varian `card`. Foto sama diunggah dua kali (juga bersamaan) tersimpan sekali. URL `/media/{id}/{card|thumb}.jpg` publik, `immutable`, tidak bisa keluar dari `MEDIA_DIR`.
+- Tulis file: temp, fsync, rename atomik, sync direktori. Baris DB dan file satu transaksi.
+- Foto yang dilepas dari menu jadi `orphan`, dihapus setelah 7 hari. Unggahan yang tidak dipakai (`staged`) dihapus setelah 1 hari. GC per jam di `cmd/server`, `skip locked`, foto yang masih dipakai menu tidak pernah diambil.
+- Katalog membawa `description`, `display_order`, `image_url`, `thumb_url`. Validasi: harga/urutan negatif, nama kosong, deskripsi lebih 500 karakter, media/kategori/grup tidak ada = 400.
+- `/readyz` 503 bila `MEDIA_DIR` tidak bisa ditulis. Env baru `MEDIA_DIR` (default `./data/media`).
+- Kolom `menu_items.image_url` diganti `media_id` (migrasi 0002).
+- Celah: batas 24 MP dari spec tidak berlaku terpisah, sisi 4096 x 4096 sudah 16.7 MP. Backup belum mencakup `MEDIA_DIR`: T073/T072 perlu menyalinnya.

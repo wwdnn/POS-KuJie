@@ -36,6 +36,12 @@ func (q *CatalogQuery) List(ctx context.Context) (CatalogResult, error) {
 	if items == nil {
 		items = []domain.MenuItem{}
 	}
+	for i := range items {
+		if items[i].MediaID != "" {
+			items[i].ImageURL = MediaURL(items[i].MediaID, MediaCard)
+			items[i].ThumbURL = MediaURL(items[i].MediaID, MediaThumb)
+		}
+	}
 	if groups == nil {
 		groups = []domain.OptionGroup{}
 	}

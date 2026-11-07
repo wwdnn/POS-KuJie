@@ -24,7 +24,7 @@ func truncateAllTest(t *testing.T, pool dbExecutor) {
 			work_dispatches, emergency_notes, order_corrections,
 			fulfillment_records, work_requirements, payment_verifications, payments,
 			order_item_options, order_items, orders, customer_sessions, cafe_tables,
-			menu_option_group_links, menu_options, option_groups, menu_items, work_groups, menu_categories,
+			menu_option_group_links, menu_options, option_groups, menu_items, media_objects, work_groups, menu_categories,
 			operational_sessions, cash_accounts, login_attempts, staff_sessions, staff_users
 			restart identity cascade`); err != nil {
 			t.Fatal(err)

@@ -8,7 +8,7 @@ import (
 // NewServices wires every repository onto one pool and one transaction runner.
 // Keeping the assembly here means the HTTP layer never names a repository or a
 // pool, and swapping storage stays a one-file change.
-func NewServices(pool *pgxpool.Pool) *application.Services {
+func NewServices(pool *pgxpool.Pool, media application.MediaFiles) *application.Services {
 	transactions := NewTransactionRunner(pool)
 	return &application.Services{
 		Auth:               application.NewAuthService(transactions, NewAuthRepository(transactions)),
@@ -20,6 +20,7 @@ func NewServices(pool *pgxpool.Pool) *application.Services {
 		Correction:         application.NewCorrectionService(transactions, NewCorrectionRepository(transactions)),
 		CustomerSession:    application.NewCustomerSessionService(transactions, NewCustomerSessionRepository(transactions)),
 		Dispatch:           application.NewDispatchService(transactions, NewDispatchRepository(transactions)),
+		Media:              application.NewMediaService(transactions, NewMediaRepository(transactions), media),
 		Fulfillment:        application.NewFulfillmentService(transactions, NewFulfillmentRepository(transactions)),
 		OperationalSession: application.NewOperationalSessionService(transactions, NewOperationalSessionRepository(transactions)),
 		Outbox:             application.NewOutboxService(transactions, NewOutboxRepository(transactions)),

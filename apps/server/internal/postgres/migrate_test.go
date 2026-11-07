@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"io/fs"
 	"os"
 	"strings"
 	"testing"
@@ -29,12 +30,13 @@ func TestMigrateCreatesSchemaOnce(t *testing.T) {
 	if err := pool.QueryRow(context.Background(), "select count(*) from schema_migrations").Scan(&migrations); err != nil {
 		t.Fatal(err)
 	}
-	if migrations != 1 {
+	files, _ := fs.Glob(migrationFiles, "migrations/*.sql")
+	if migrations != len(files) {
 		t.Fatalf("migrations=%d", migrations)
 	}
 
 	for _, table := range []string{
-		"staff_users", "staff_sessions", "operational_sessions", "customer_sessions",
+		"media_objects", "staff_users", "staff_sessions", "operational_sessions", "customer_sessions",
 		"menu_items", "orders", "payments", "work_requirements", "cash_ledger_entries",
 		"refunds", "print_jobs", "processed_actions", "change_log", "outbox_jobs",
 	} {

@@ -43,7 +43,7 @@ func main() {
 		logger.Error("database migration failed", "error", err)
 		os.Exit(1)
 	}
-	services := postgres.NewServices(pool)
+	services := postgres.NewServices(pool, ops.NewMediaStore(cfg.MediaDir))
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -63,6 +63,22 @@ func main() {
 		IdleTimeout:       120 * time.Second,
 		MaxHeaderBytes:    1 << 16,
 	}
+	// Detached and abandoned photos are deleted after retention. Hourly is
+	// plenty: retention is measured in days and the query is one indexed scan.
+	go func() {
+		for tick := time.NewTicker(time.Hour); ; {
+			if n, err := services.Media.Collect(ctx, time.Now()); err != nil {
+				logger.Warn("media collection failed", "error", err)
+			} else if n > 0 {
+				logger.Info("media collected", "removed", n)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+			}
+		}
+	}()
 	// Metrics stay on loopback: nothing on the public port exposes them.
 	metrics := &http.Server{Addr: "127.0.0.1:" + cfg.MetricsPort, Handler: tm.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	go func() {

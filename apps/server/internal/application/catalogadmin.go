@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"errors"
+	"unicode/utf8"
 
 	"github.com/thekujie/server/internal/domain"
 )
@@ -23,6 +24,7 @@ type CatalogAdminRepository interface {
 	UpsertOptionGroup(ctx context.Context, group domain.OptionGroup) error
 	UpsertTable(ctx context.Context, table domain.Table, tokenHash []byte) error
 	LockMenuItem(ctx context.Context, menuID string) (*domain.MenuItem, error)
+	MediaExists(ctx context.Context, id string) (bool, error)
 	SetMenuAvailability(ctx context.Context, menuID string, available bool, version int64) error
 }
 
@@ -55,7 +57,7 @@ func (s *CatalogAdminService) nextVersion(ctx context.Context, table, id string,
 }
 
 func (s *CatalogAdminService) UpsertCategory(ctx context.Context, category domain.MenuCategory) (result domain.MenuCategory, err error) {
-	if category.ID == "" || category.Name == "" {
+	if category.ID == "" || category.Name == "" || category.DisplayOrder < 0 {
 		return result, ErrInvalidCatalog
 	}
 	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
@@ -96,13 +98,21 @@ func (s *CatalogAdminService) UpsertWorkGroup(ctx context.Context, group domain.
 // during service; letting a price edit silently put an item back on sale would
 // have guests ordering food the kitchen already ran out of.
 func (s *CatalogAdminService) UpsertMenuItem(ctx context.Context, item domain.MenuItem) (result domain.MenuItem, err error) {
-	if item.ID == "" || item.Name == "" || item.PriceRp < 0 || item.CategoryID == "" || item.WorkGroupID == "" {
+	if item.ID == "" || item.Name == "" || item.PriceRp < 0 || item.CategoryID == "" || item.WorkGroupID == "" ||
+		item.DisplayOrder < 0 || utf8.RuneCountInString(item.Name) > 100 || utf8.RuneCountInString(item.Description) > 500 {
 		return result, ErrInvalidCatalog
 	}
 	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
 		existing, err := s.repository.LockMenuItem(ctx, item.ID)
 		if err != nil {
 			return err
+		}
+		if item.MediaID != "" {
+			if ok, err := s.repository.MediaExists(ctx, item.MediaID); err != nil {
+				return err
+			} else if !ok {
+				return ErrInvalidCatalog
+			}
 		}
 		version, err := s.nextVersion(ctx, "menu_items", item.ID, item.Version)
 		if err != nil {
@@ -120,11 +130,11 @@ func (s *CatalogAdminService) UpsertMenuItem(ctx context.Context, item domain.Me
 }
 
 func (s *CatalogAdminService) UpsertOptionGroup(ctx context.Context, group domain.OptionGroup) (result domain.OptionGroup, err error) {
-	if group.ID == "" || group.Min < 0 || group.Max < group.Min || group.Max <= 0 {
+	if group.ID == "" || group.Name == "" || group.Min < 0 || group.Max < group.Min || group.Max <= 0 {
 		return result, ErrInvalidCatalog
 	}
 	for _, option := range group.Options {
-		if option.ID == "" || option.PriceRp < 0 {
+		if option.ID == "" || option.Name == "" || option.PriceRp < 0 {
 			return result, ErrInvalidCatalog
 		}
 	}

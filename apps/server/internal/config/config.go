@@ -11,6 +11,7 @@ type Config struct {
 	DatabaseURL string
 	MetricsPort string
 	StoreDriver string
+	MediaDir    string
 }
 
 func Load() (Config, error) {
@@ -20,6 +21,7 @@ func Load() (Config, error) {
 		DatabaseURL: os.Getenv("DATABASE_URL"),
 		MetricsPort: valueOrDefault("METRICS_PORT", "9090"),
 		StoreDriver: valueOrDefault("STORE_DRIVER", "memory"),
+		MediaDir:    valueOrDefault("MEDIA_DIR", "./data/media"),
 	}
 	if cfg.StoreDriver != "memory" {
 		return Config{}, fmt.Errorf("unsupported STORE_DRIVER %q", cfg.StoreDriver)

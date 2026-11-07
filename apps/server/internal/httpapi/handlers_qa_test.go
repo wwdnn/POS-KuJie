@@ -20,6 +20,12 @@ import (
 func qaFixture(t *testing.T) (h http.Handler, admin, cashier string) {
 	t.Helper()
 	h, admin, cashier = newTestAPILoggedIn(t)
+	qaSeed(t, h, admin)
+	return
+}
+
+func qaSeed(t *testing.T, h http.Handler, admin string) {
+	t.Helper()
 	for _, a := range []struct {
 		id, typ string
 		payload map[string]any
@@ -34,7 +40,6 @@ func qaFixture(t *testing.T) (h http.Handler, admin, cashier string) {
 			t.Fatalf("seed %s: %d %s", a.typ, code, body)
 		}
 	}
-	return
 }
 
 func qaLogin(t *testing.T, h http.Handler, user, pass string) string {

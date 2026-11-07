@@ -13,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/thekujie/server/internal/domain"
+	"github.com/thekujie/server/internal/ops"
 	"github.com/thekujie/server/internal/postgres"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -41,7 +42,7 @@ func newTestAPI(t *testing.T) (http.Handler, *pgxpool.Pool) {
 	}
 	truncateAll(t, pool)
 	seedAccounts(t, pool)
-	handler := NewRouterWithServices(slog.New(slog.NewTextHandler(io.Discard, nil)), postgres.NewServices(pool), pool)
+	handler := NewRouterWithServices(slog.New(slog.NewTextHandler(io.Discard, nil)), postgres.NewServices(pool, ops.NewMediaStore(t.TempDir())), pool)
 	return handler, pool
 }
 
@@ -57,7 +58,7 @@ func truncateAll(t *testing.T, pool *pgxpool.Pool) {
 			work_dispatches, emergency_notes, order_corrections,
 			fulfillment_records, work_requirements, payment_verifications, payments,
 			order_item_options, order_items, orders, customer_sessions, cafe_tables,
-			menu_option_group_links, menu_options, option_groups, menu_items, work_groups, menu_categories,
+			menu_option_group_links, menu_options, option_groups, menu_items, media_objects, work_groups, menu_categories,
 			operational_sessions, cash_accounts, login_attempts, staff_sessions, staff_users
 			restart identity cascade`); err != nil {
 			t.Fatal(err)
@@ -140,7 +141,7 @@ func decodeToken(t *testing.T, raw []byte) string {
 func loggingAPI(t *testing.T, sink io.Writer) (http.Handler, string) {
 	t.Helper()
 	_, pool := newTestAPI(t)
-	handler := NewRouterWithServices(slog.New(slog.NewTextHandler(sink, nil)), postgres.NewServices(pool), pool)
+	handler := NewRouterWithServices(slog.New(slog.NewTextHandler(sink, nil)), postgres.NewServices(pool, ops.NewMediaStore(t.TempDir())), pool)
 	return handler, loginAs(t, handler, "cashier")
 }
 

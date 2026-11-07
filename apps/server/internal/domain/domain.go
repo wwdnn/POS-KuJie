@@ -37,10 +37,11 @@ type StaffUser struct {
 	Active       bool   `json:"active"`
 }
 type MenuCategory struct {
-	ID      string `json:"category_id"`
-	Name    string `json:"name"`
-	Active  bool   `json:"active"`
-	Version int64  `json:"version"`
+	ID           string `json:"category_id"`
+	Name         string `json:"name"`
+	DisplayOrder int    `json:"display_order"`
+	Active       bool   `json:"active"`
+	Version      int64  `json:"version"`
 }
 type WorkGroup struct {
 	ID      string `json:"group_id"`
@@ -53,11 +54,26 @@ type MenuItem struct {
 	CategoryID     string   `json:"category_id"`
 	WorkGroupID    string   `json:"work_group_id"`
 	Name           string   `json:"name"`
+	Description    string   `json:"description"`
+	DisplayOrder   int      `json:"display_order"`
 	PriceRp        int64    `json:"price_rp"`
 	Active         bool     `json:"active"`
 	Available      bool     `json:"available"`
 	OptionGroupIDs []string `json:"option_group_ids"`
+	MediaID        string   `json:"media_id"`
+	ImageURL       string   `json:"image_url"`
+	ThumbURL       string   `json:"thumb_url"`
 	Version        int64    `json:"version"`
+}
+
+// MediaObject describes the stored photo. Width, height and bytes are those of
+// the card variant; Mime is the format the admin uploaded.
+type MediaObject struct {
+	ID     string `json:"media_id"`
+	Mime   string `json:"mime"`
+	Bytes  int    `json:"bytes"`
+	Width  int    `json:"width"`
+	Height int    `json:"height"`
 }
 type OptionGroup struct {
 	ID       string   `json:"group_id"`

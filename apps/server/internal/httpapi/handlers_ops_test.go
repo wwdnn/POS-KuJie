@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/thekujie/server/internal/ops"
 	"github.com/thekujie/server/internal/postgres"
 )
 
@@ -51,7 +52,7 @@ func TestP7StateSurvivesRestart(t *testing.T) {
 	}
 
 	// restart: a brand-new router over the same database
-	h2 := NewRouterWithServices(slog.New(slog.NewTextHandler(io.Discard, nil)), postgres.NewServices(pool), pool)
+	h2 := NewRouterWithServices(slog.New(slog.NewTextHandler(io.Discard, nil)), postgres.NewServices(pool, ops.NewMediaStore(t.TempDir())), pool)
 	cur2 := authed(t, h2, "GET", "/api/v1/staff/operational-sessions/current", loginAs(t, h2, "admin"))
 	if !strings.Contains(cur2, cur.Data.SessionID) {
 		t.Fatalf("session lost after restart: %s", cur2)

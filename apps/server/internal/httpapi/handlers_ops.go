@@ -22,6 +22,10 @@ func (a *API) readyz(w http.ResponseWriter, r *http.Request) {
 		problem(w, 503, "NOT_READY", "Layanan belum siap", "Penyimpanan tidak tersedia.")
 		return
 	}
+	if err := a.services.Media.Writable(); err != nil {
+		problem(w, 503, "NOT_READY", "Layanan belum siap", "Penyimpanan media tidak dapat ditulis.")
+		return
+	}
 	respond(w, r, 200, map[string]string{"status": "ready"})
 }
 

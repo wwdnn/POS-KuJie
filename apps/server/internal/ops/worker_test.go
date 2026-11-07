@@ -33,7 +33,7 @@ func workerFixture(t *testing.T, url string) (*ops.Worker, *application.OutboxSe
 	}
 	pool.Exec(ctx, `delete from outbox_jobs`)
 	t.Cleanup(func() { pool.Exec(ctx, `delete from outbox_jobs`) })
-	svc := postgres.NewServices(pool).Outbox
+	svc := postgres.NewServices(pool, nil).Outbox
 	w := &ops.Worker{Outbox: svc, Integrations: ops.NewIntegrations(url+"/sheets", url+"/telegram", "chat"),
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), ID: "w1", Concurrency: 4, Lease: time.Minute, Interval: 10 * time.Millisecond, Now: time.Now}
 	status := func(id string) string {

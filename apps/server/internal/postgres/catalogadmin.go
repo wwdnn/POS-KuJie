@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/thekujie/server/internal/application"
 	"github.com/thekujie/server/internal/domain"
 )
@@ -41,9 +42,9 @@ func (r *CatalogAdminRepository) CurrentVersion(ctx context.Context, table, id s
 }
 
 func (r *CatalogAdminRepository) UpsertCategory(ctx context.Context, category domain.MenuCategory) error {
-	_, err := r.transactions.Exec(ctx, `insert into menu_categories(id,name,active,version) values($1,$2,$3,$4)
-		on conflict(id) do update set name=excluded.name, active=excluded.active, version=excluded.version`,
-		category.ID, category.Name, category.Active, category.Version)
+	_, err := r.transactions.Exec(ctx, `insert into menu_categories(id,name,display_order,active,version) values($1,$2,$3,$4,$5)
+		on conflict(id) do update set name=excluded.name, display_order=excluded.display_order, active=excluded.active, version=excluded.version`,
+		category.ID, category.Name, category.DisplayOrder, category.Active, category.Version)
 	return err
 }
 
@@ -55,12 +56,25 @@ func (r *CatalogAdminRepository) UpsertWorkGroup(ctx context.Context, group doma
 }
 
 func (r *CatalogAdminRepository) UpsertMenuItem(ctx context.Context, item domain.MenuItem) error {
-	if _, err := r.transactions.Exec(ctx, `insert into menu_items(id,category_id,work_group_id,name,price_rp,available,active,version)
-		values($1,$2,$3,$4,$5,$6,$7,$8)
+	if _, err := r.transactions.Exec(ctx, `insert into menu_items(id,category_id,work_group_id,name,description,display_order,price_rp,available,active,media_id,version)
+		values($1,$2,$3,$4,$5,$6,$7,$8,$9,nullif($10,''),$11)
 		on conflict(id) do update set category_id=excluded.category_id, work_group_id=excluded.work_group_id,
-			name=excluded.name, price_rp=excluded.price_rp, available=excluded.available,
-			active=excluded.active, version=excluded.version`,
-		item.ID, item.CategoryID, item.WorkGroupID, item.Name, item.PriceRp, item.Available, item.Active, item.Version); err != nil {
+			name=excluded.name, description=excluded.description, display_order=excluded.display_order,
+			price_rp=excluded.price_rp, available=excluded.available, active=excluded.active,
+			media_id=excluded.media_id, version=excluded.version`,
+		item.ID, item.CategoryID, item.WorkGroupID, item.Name, item.Description, item.DisplayOrder, item.PriceRp,
+		item.Available, item.Active, item.MediaID, item.Version); err != nil {
+		return invalidIfConstraint(err)
+	}
+	// Attach the photo, then retire any photo no menu item uses any more. Both
+	// run in the edit's transaction so a rollback leaves the old photo live.
+	if item.MediaID != "" {
+		if _, err := r.transactions.Exec(ctx, `update media_objects set status='active', orphaned_at=null where id=$1`, item.MediaID); err != nil {
+			return err
+		}
+	}
+	if _, err := r.transactions.Exec(ctx, `update media_objects set status='orphan', orphaned_at=now()
+		where status='active' and not exists (select 1 from menu_items m where m.media_id=media_objects.id)`); err != nil {
 		return err
 	}
 	// The link rows are replaced wholesale: an edit that drops an option
@@ -70,7 +84,7 @@ func (r *CatalogAdminRepository) UpsertMenuItem(ctx context.Context, item domain
 	}
 	for order, groupID := range item.OptionGroupIDs {
 		if _, err := r.transactions.Exec(ctx, `insert into menu_option_group_links(menu_id,group_id,display_order) values($1,$2,$3)`, item.ID, groupID, order); err != nil {
-			return err
+			return invalidIfConstraint(err)
 		}
 	}
 	return nil
@@ -109,9 +123,9 @@ func (r *CatalogAdminRepository) UpsertTable(ctx context.Context, table domain.T
 
 func (r *CatalogAdminRepository) LockMenuItem(ctx context.Context, menuID string) (*domain.MenuItem, error) {
 	var item domain.MenuItem
-	err := r.transactions.QueryRow(ctx, `select id,category_id,work_group_id,name,price_rp,available,active,version
+	err := r.transactions.QueryRow(ctx, `select id,category_id,work_group_id,name,description,display_order,price_rp,available,active,coalesce(media_id,''),version
 		from menu_items where id=$1 for update`, menuID).
-		Scan(&item.ID, &item.CategoryID, &item.WorkGroupID, &item.Name, &item.PriceRp, &item.Available, &item.Active, &item.Version)
+		Scan(&item.ID, &item.CategoryID, &item.WorkGroupID, &item.Name, &item.Description, &item.DisplayOrder, &item.PriceRp, &item.Available, &item.Active, &item.MediaID, &item.Version)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -123,6 +137,22 @@ func (r *CatalogAdminRepository) LockMenuItem(ctx context.Context, menuID string
 
 func (r *CatalogAdminRepository) SetMenuAvailability(ctx context.Context, menuID string, available bool, version int64) error {
 	_, err := r.transactions.Exec(ctx, `update menu_items set available=$2, version=$3 where id=$1`, menuID, available, version)
+	return err
+}
+
+func (r *CatalogAdminRepository) MediaExists(ctx context.Context, id string) (bool, error) {
+	var ok bool
+	err := r.transactions.QueryRow(ctx, `select exists(select 1 from media_objects where id=$1)`, id).Scan(&ok)
+	return ok, err
+}
+
+// invalidIfConstraint turns a broken reference or CHECK into a client error:
+// an item pointing at a missing category is bad input, not a server fault.
+func invalidIfConstraint(err error) error {
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) && (pg.Code == "23503" || pg.Code == "23514") {
+		return application.ErrInvalidCatalog
+	}
 	return err
 }
 

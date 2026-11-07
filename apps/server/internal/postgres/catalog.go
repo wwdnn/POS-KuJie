@@ -48,7 +48,7 @@ func (r *CatalogRepository) TableByToken(ctx context.Context, token string) (*do
 }
 
 func (r *CatalogRepository) categories(ctx context.Context) ([]domain.MenuCategory, error) {
-	rows, err := r.pool.Query(ctx, `select id,name,active,version from menu_categories where active order by display_order,id`)
+	rows, err := r.pool.Query(ctx, `select id,name,display_order,active,version from menu_categories where active order by display_order,id`)
 	if err != nil {
 		return nil, err
 	}
@@ -56,7 +56,7 @@ func (r *CatalogRepository) categories(ctx context.Context) ([]domain.MenuCatego
 	result := []domain.MenuCategory{}
 	for rows.Next() {
 		var item domain.MenuCategory
-		if err := rows.Scan(&item.ID, &item.Name, &item.Active, &item.Version); err != nil {
+		if err := rows.Scan(&item.ID, &item.Name, &item.DisplayOrder, &item.Active, &item.Version); err != nil {
 			return nil, err
 		}
 		result = append(result, item)
@@ -65,7 +65,7 @@ func (r *CatalogRepository) categories(ctx context.Context) ([]domain.MenuCatego
 }
 
 func (r *CatalogRepository) items(ctx context.Context) ([]domain.MenuItem, error) {
-	rows, err := r.pool.Query(ctx, `select m.id,m.category_id,m.work_group_id,m.name,m.price_rp,m.active,m.available,m.version,
+	rows, err := r.pool.Query(ctx, `select m.id,m.category_id,m.work_group_id,m.name,m.description,m.display_order,coalesce(m.media_id,''),m.price_rp,m.active,m.available,m.version,
 		coalesce(array_agg(l.group_id order by l.display_order,l.group_id) filter (where l.group_id is not null),'{}')
 		from menu_items m left join menu_option_group_links l on l.menu_id=m.id
 		where m.active group by m.id order by m.display_order,m.id`)
@@ -76,7 +76,7 @@ func (r *CatalogRepository) items(ctx context.Context) ([]domain.MenuItem, error
 	result := []domain.MenuItem{}
 	for rows.Next() {
 		var item domain.MenuItem
-		if err := rows.Scan(&item.ID, &item.CategoryID, &item.WorkGroupID, &item.Name, &item.PriceRp, &item.Active, &item.Available, &item.Version, &item.OptionGroupIDs); err != nil {
+		if err := rows.Scan(&item.ID, &item.CategoryID, &item.WorkGroupID, &item.Name, &item.Description, &item.DisplayOrder, &item.MediaID, &item.PriceRp, &item.Active, &item.Available, &item.Version, &item.OptionGroupIDs); err != nil {
 			return nil, err
 		}
 		result = append(result, item)

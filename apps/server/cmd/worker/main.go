@@ -33,7 +33,7 @@ func main() {
 		concurrency = 4
 	}
 	worker := &ops.Worker{
-		Outbox:       postgres.NewServices(pool).Outbox,
+		Outbox:       postgres.NewServices(pool, nil).Outbox,
 		Integrations: ops.NewIntegrations(os.Getenv("SHEETS_WEBHOOK_URL"), os.Getenv("TELEGRAM_BOT_URL"), os.Getenv("TELEGRAM_CHAT_ID")),
 		Logger:       logger,
 		ID:           host + "-" + strconv.Itoa(os.Getpid()),
