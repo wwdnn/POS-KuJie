@@ -650,3 +650,11 @@ Gangguan Sheets atau Telegram tidak lagi menggagalkan request atau closing. Eksp
 - Baru: `BIND_HOST` (production `127.0.0.1`, backend tidak terbuka ke LAN) dan field `build` di `GET /version`.
 - `ops/backup.sh` dan `monitor.sh` lama (launchd, API backup 501) dihapus, `DEPLOY.md` ditulis ulang.
 - Belum diuji di sini: `caddy validate`, `systemd-analyze verify`, TLS, host Ubuntu bersih (tool tidak ada di mesin ini). Jalankan di staging.
+
+## T080 dataset 10.000 order dan soak
+
+- `dataset_qa_test.go`: 10.000 order (9.700 selesai, 200 antre, 100 menunggu verifikasi) + 9.900 pembayaran + ledger kas. Budget p95 baca ≤ 200 ms, closing dan rekonsiliasi ≤ 5 s. Hasil di DB lokal: antrean queued 12 ms, verifikasi 4 ms, pesanan per kode 0,5 ms, riwayat kas 2 ms, closing-check 4 ms, laporan sesi 28 ms, snapshot rekonsiliasi 6 ms. Tes juga menolak seq scan pada `orders` dan `cash_ledger_entries` untuk query panas.
+- Temuan: antrean per status memindai seluruh tabel `orders`. Migrasi `0005_active_orders_idx.sql` menambah indeks parsial pesanan aktif, sehingga biaya antrean tidak ikut tumbuh bersama riwayat.
+- `soak_qa_test.go`: `SOAK_DURATION=8h go test -race -timeout 9h -run Soak ./internal/httpapi`. 8 worker menjalankan siklus pesan, klaim, verifikasi, lalu cek antrean = siklus selesai, `paid_rp` = total pembayaran, tanpa nomor antrean ganda, heap tidak tumbuh liar, tanpa koneksi bocor. Dilewati tanpa `SOAK_DURATION`.
+- Bukti: soak 10 menit dengan `-race`, 224.167 siklus, 0 gagal, semua invarian lulus.
+- Belum: soak 8 jam di staging Ubuntu (2 vCPU / 2 GB), dijalankan Wildan. Rilis diblokir bila gagal.
