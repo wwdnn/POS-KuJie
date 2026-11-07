@@ -1,0 +1,176 @@
+package application
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/thekujie/server/internal/domain"
+)
+
+var (
+	ErrSessionAlreadyOpen = errors.New("an operational session is already open")
+	ErrNoOpenSession      = errors.New("no operational session is open")
+	ErrInvalidSession     = errors.New("invalid operational session command")
+)
+
+type OperationalSessionRepository interface {
+	LockPublication(ctx context.Context) error
+	OpenSession(ctx context.Context) (*domain.OperationalSession, error)
+	SessionByID(ctx context.Context, id string) (*domain.OperationalSession, error)
+	SaveSession(ctx context.Context, session domain.OperationalSession) error
+	UpdateSessionStatus(ctx context.Context, id string, status domain.SessionStatus, expectedVersion int64, at time.Time) (domain.OperationalSession, error)
+	SaveOpeningMovement(ctx context.Context, movement domain.CashMovement) error
+}
+
+type OperationalSessionService struct {
+	transactions TransactionRunner
+	repository   OperationalSessionRepository
+}
+
+func NewOperationalSessionService(transactions TransactionRunner, repository OperationalSessionRepository) *OperationalSessionService {
+	return &OperationalSessionService{transactions: transactions, repository: repository}
+}
+
+type OpenSessionCommand struct {
+	SessionID        string
+	MovementID       string
+	CashAccountID    string
+	PhysicalAmountRp int64
+	DifferenceReason string
+	ActorID          string
+	ActorRole        string
+	At               time.Time
+}
+
+// Open starts a shift and books the counted opening float into the drawer in
+// the same transaction. Two cashiers opening at once must not both succeed:
+// the second would start a shift whose drawer already holds the first one's
+// money, and every later count would be wrong.
+func (s *OperationalSessionService) Open(ctx context.Context, command OpenSessionCommand) (result domain.OperationalSession, err error) {
+	if command.SessionID == "" || command.MovementID == "" || command.CashAccountID == "" || command.ActorID == "" {
+		return domain.OperationalSession{}, ErrInvalidSession
+	}
+	if command.PhysicalAmountRp < 0 {
+		return domain.OperationalSession{}, ErrInvalidSession
+	}
+	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
+		// The publication row is the one row every write path already takes,
+		// so reusing it serialises shift opening without a new lock object.
+		if err := s.repository.LockPublication(ctx); err != nil {
+			return err
+		}
+		open, err := s.repository.OpenSession(ctx)
+		if err != nil {
+			return err
+		}
+		if open != nil {
+			// Retry of the same open is not an error; a different one is.
+			if open.ID == command.SessionID {
+				result = *open
+				return nil
+			}
+			return ErrSessionAlreadyOpen
+		}
+		existing, err := s.repository.SessionByID(ctx, command.SessionID)
+		if err != nil {
+			return err
+		}
+		if existing != nil {
+			return ErrSessionAlreadyOpen
+		}
+		session := domain.OperationalSession{
+			ID: command.SessionID, CashAccountID: command.CashAccountID,
+			PhysicalAmountRp: command.PhysicalAmountRp, DifferenceReason: command.DifferenceReason,
+			Status: domain.ActiveAccepting, OpenedAt: command.At.UTC(), Version: 1,
+		}
+		if err := s.repository.SaveSession(ctx, session); err != nil {
+			return err
+		}
+		if command.PhysicalAmountRp > 0 {
+			if err := s.repository.SaveOpeningMovement(ctx, domain.CashMovement{
+				ID: command.MovementID, AccountID: command.CashAccountID, SessionID: command.SessionID,
+				Direction: "in", AmountRp: command.PhysicalAmountRp, Kind: "opening",
+				Reason: "modal awal", RecordedBy: command.ActorID, Role: command.ActorRole,
+				OccurredAt: command.At.UTC(), CreatedAt: command.At.UTC(),
+			}); err != nil {
+				return err
+			}
+		}
+		result = session
+		return nil
+	})
+	return result, err
+}
+
+// StopAccepting closes the door to new orders while the kitchen finishes what
+// it already owes.
+func (s *OperationalSessionService) StopAccepting(ctx context.Context, sessionID string, expectedVersion int64, at time.Time) (domain.OperationalSession, error) {
+	return s.transition(ctx, sessionID, domain.ActiveAccepting, domain.StoppedAccepting, expectedVersion, at)
+}
+
+func (s *OperationalSessionService) Close(ctx context.Context, sessionID string, expectedVersion int64, at time.Time) (domain.OperationalSession, error) {
+	return s.transition(ctx, sessionID, domain.StoppedAccepting, domain.Closed, expectedVersion, at)
+}
+
+func (s *OperationalSessionService) transition(ctx context.Context, sessionID string, from, to domain.SessionStatus, expectedVersion int64, at time.Time) (result domain.OperationalSession, err error) {
+	if sessionID == "" {
+		return domain.OperationalSession{}, ErrInvalidSession
+	}
+	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
+		session, err := s.repository.SessionByID(ctx, sessionID)
+		if err != nil {
+			return err
+		}
+		if session == nil {
+			return ErrNoOpenSession
+		}
+		// Reaching the target state again is a retry, not a conflict; the
+		// tablet may have lost the response and resent the same request.
+		if session.Status == to {
+			result = *session
+			return nil
+		}
+		if session.Status != from || session.Version != expectedVersion {
+			return ErrInvalidSession
+		}
+		updated, err := s.repository.UpdateSessionStatus(ctx, sessionID, to, expectedVersion, at.UTC())
+		if err != nil {
+			return err
+		}
+		result = updated
+		return nil
+	})
+	return result, err
+}
+
+// ByID reads one shift, open or closed, for history and export screens.
+func (s *OperationalSessionService) ByID(ctx context.Context, sessionID string) (result domain.OperationalSession, err error) {
+	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
+		session, err := s.repository.SessionByID(ctx, sessionID)
+		if err != nil {
+			return err
+		}
+		if session == nil {
+			return ErrNoOpenSession
+		}
+		result = *session
+		return nil
+	})
+	return result, err
+}
+
+func (s *OperationalSessionService) Current(ctx context.Context) (result *domain.OperationalSession, err error) {
+	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
+		open, err := s.repository.OpenSession(ctx)
+		if err != nil {
+			return err
+		}
+		if open == nil {
+			return ErrNoOpenSession
+		}
+		result = open
+		return nil
+	})
+	return result, err
+}

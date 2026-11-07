@@ -49,4 +49,13 @@ Status verifikasi: belum dikompilasi/diuji karena Android SDK belum ada di mesin
 - `MainActivity.kt`/`activity_main.xml`/manifest: tombol "Kasir tunai" (KASIR/ADMIN, landscape).
 - `app/src/test/.../PosRulesTest.kt`: rounding, tender/change, takeaway sekali, barrier text.
 
-Status verifikasi: unit test JVM ditulis tapi belum dijalankan (toolchain Android absen by design). Setelah SDK/HP siap: `./gradlew :app:testDebugUnitTest :app:assembleDebug` lalu alur di HP: login → buka sesi (kas awal) → kasir tunai (rounding aktif) → cek antrean pengerjaan muncul → closing check → hitung fisik → close.
+Status verifikasi awal: unit test JVM ditulis tetapi belum dijalankan saat toolchain Android belum tersedia.
+
+## Verifikasi HP fisik terbaru (2026-11-06)
+
+- `./gradlew clean :app:testDebugUnitTest :app:lintDebug :app:assembleDebug`: BUILD SUCCESSFUL.
+- APK debug terpasang sukses pada Samsung SM-A325F, Android 13, melalui USB.
+- Aplikasi diluncurkan nyata dalam landscape dan menampilkan login tanpa crash.
+- Screenshot aktual: `/Users/wwdnn/.hermes/cache/scratch/thekujie-android-latest.png`.
+- Temuan visual: form login masih berupa UI dasar, ruang kosong besar, dan letterbox hitam pada HP. Belum parity mockup tablet.
+- Belum diverifikasi: login dengan backend, opening, POS, pembayaran, antrean, fulfillment, offline/restart, closing, printer Bluetooth.

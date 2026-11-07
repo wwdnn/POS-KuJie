@@ -1,4 +1,5 @@
 package com.thekujie.pos.ui
+import com.thekujie.pos.R
 
 import android.app.Activity
 import android.os.Bundle

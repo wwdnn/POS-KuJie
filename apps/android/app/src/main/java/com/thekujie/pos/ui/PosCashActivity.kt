@@ -1,4 +1,6 @@
 package com.thekujie.pos.ui
+import com.thekujie.pos.BuildConfig
+import com.thekujie.pos.R
 
 import android.app.Activity
 import android.app.AlertDialog
@@ -51,7 +53,7 @@ class PosCashActivity : Activity() {
             val repository = PosServices.repository(this)
             val settings = runCatching { repository.settings() }.getOrNull()
             val catalog = runCatching {
-                val data = JSONObject(java.net.URL("http://10.0.2.2:8080/api/v1/customer/catalog").readText())
+                val data = JSONObject(java.net.URL(BuildConfig.API_BASE_URL + "/api/v1/customer/catalog").readText())
                 data.getJSONArray("menus")
             }.getOrNull()
             runOnUiThread {

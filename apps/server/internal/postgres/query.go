@@ -1,0 +1,226 @@
+package postgres
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/thekujie/server/internal/application"
+	"github.com/thekujie/server/internal/domain"
+)
+
+type QueryRepository struct {
+	transactions *TransactionRunner
+}
+
+func NewQueryRepository(transactions *TransactionRunner) *QueryRepository {
+	return &QueryRepository{transactions: transactions}
+}
+
+const orderColumns = `id,code,coalesce(operational_session_id,''),coalesce(customer_session_id,''),
+	coalesce(table_id,''),coalesce(table_name_snapshot,''),service_type,order_status,payment_status,
+	takeaway_fee_rp,total_rp,paid_rp,remaining_due_rp,queue_number,access_until,version,
+	source,rounding_mode,rounding_multiple_rp,rounding_before_rp,rounding_delta_rp,rounding_revision`
+
+// scanOrders reads a whole result set of orders and then fills their items in
+// one extra query per order. Orders are listed per screen (one kitchen group,
+// one session), so the row counts stay small and a join would duplicate the
+// order row once per item for no gain.
+func (r *QueryRepository) scanOrders(ctx context.Context, sql string, args ...any) ([]*domain.Order, error) {
+	rows, err := r.transactions.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, err
+	}
+	orders := make([]*domain.Order, 0, 8)
+	for rows.Next() {
+		order, err := scanOrderRow(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		orders = append(orders, order)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, order := range orders {
+		if err := r.loadItems(ctx, order); err != nil {
+			return nil, err
+		}
+	}
+	return orders, nil
+}
+
+type rowScanner interface {
+	Scan(dest ...any) error
+}
+
+func scanOrderRow(row rowScanner) (*domain.Order, error) {
+	var order domain.Order
+	var tableID, tableName string
+	var queueNumber *int64
+	var accessUntil *time.Time
+	var rounding domain.RoundInfo
+	if err := row.Scan(&order.ID, &order.Code, &order.OperationalSessionID, &order.CustomerSessionID,
+		&tableID, &tableName, &order.ServiceType, &order.Status, &order.Payment,
+		&order.TakeawayFeeRp, &order.TotalRp, &order.PaidRp, &order.RemainingDueRp,
+		&queueNumber, &accessUntil, &order.Version,
+		&order.Source, &rounding.Mode, &rounding.MultipleRp, &rounding.BeforeRp, &rounding.DeltaRp, &rounding.Revision); err != nil {
+		return nil, err
+	}
+	if tableID != "" {
+		order.Table = &domain.Table{ID: tableID, Name: tableName}
+	}
+	if queueNumber != nil {
+		order.QueueNumber = *queueNumber
+	}
+	if accessUntil != nil {
+		order.AccessUntil = *accessUntil
+	}
+	if rounding.Revision > 0 {
+		rounding.AfterRp = order.TotalRp
+		order.CashRounding = &rounding
+	}
+	return &order, nil
+}
+
+func (r *QueryRepository) loadItems(ctx context.Context, order *domain.Order) error {
+	rows, err := r.transactions.Query(ctx, `select id,coalesce(menu_id,''),work_group_id,menu_name_snapshot,quantity,unit_price_rp,total_rp,notes
+		from order_items where order_id=$1 order by id`, order.ID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var item domain.OrderItem
+		if err := rows.Scan(&item.ItemID, &item.MenuID, &item.WorkGroupID, &item.Name, &item.Quantity, &item.UnitPriceRp, &item.LineTotalRp, &item.Notes); err != nil {
+			return err
+		}
+		order.Items = append(order.Items, item)
+	}
+	return rows.Err()
+}
+
+func (r *QueryRepository) oneOrder(ctx context.Context, where string, arg any) (*domain.Order, error) {
+	order, err := scanOrderRow(r.transactions.QueryRow(ctx, `select `+orderColumns+` from orders where `+where, arg))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, application.ErrOrderNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := r.loadItems(ctx, order); err != nil {
+		return nil, err
+	}
+	return order, nil
+}
+
+func (r *QueryRepository) Order(ctx context.Context, orderID string) (*domain.Order, error) {
+	return r.oneOrder(ctx, `id=$1`, orderID)
+}
+
+func (r *QueryRepository) OrderByCode(ctx context.Context, code string) (*domain.Order, error) {
+	return r.oneOrder(ctx, `code=$1`, code)
+}
+
+func (r *QueryRepository) OrdersByStatus(ctx context.Context, status domain.OrderStatus) ([]*domain.Order, error) {
+	// Queued work is served oldest first, and orders without a queue number
+	// (not yet paid) sort last so the kitchen never starts on unpaid food.
+	return r.scanOrders(ctx, `select `+orderColumns+` from orders where order_status=$1
+		order by queue_number nulls last, code`, string(status))
+}
+
+func (r *QueryRepository) UnsettledOrders(ctx context.Context, sessionID string) ([]*domain.Order, error) {
+	return r.scanOrders(ctx, `select `+orderColumns+` from orders
+		where operational_session_id=$1 and order_status in ('awaiting_payment','awaiting_verification')
+		order by code`, sessionID)
+}
+
+func (r *QueryRepository) OrdersByCustomerSession(ctx context.Context, customerSessionID string) ([]*domain.Order, error) {
+	return r.scanOrders(ctx, `select `+orderColumns+` from orders where customer_session_id=$1 order by code`, customerSessionID)
+}
+
+func (r *QueryRepository) PaymentsForOperationalSession(ctx context.Context, sessionID string) ([]domain.Payment, error) {
+	rows, err := r.transactions.Query(ctx, `select p.id,p.order_id,p.method,p.amount_rp,p.cash_tendered_rp,p.cash_change_rp,
+		coalesce(p.provider_reference,''),coalesce(p.receiving_account_key,''),coalesce(p.claimed_at,p.created_at),
+		coalesce(p.verified_by,''),coalesce(p.verified_at,p.created_at)
+		from payments p join orders o on o.id=p.order_id
+		where o.operational_session_id=$1 and p.status='verified' order by p.created_at, p.id`, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	payments := make([]domain.Payment, 0, 8)
+	for rows.Next() {
+		var payment domain.Payment
+		if err := rows.Scan(&payment.ID, &payment.OrderID, &payment.Method, &payment.AmountRp,
+			&payment.CashTenderedRp, &payment.CashChangeRp, &payment.ProviderReference, &payment.ReceivingAccountKey,
+			&payment.ReceivedAt, &payment.VerifiedByID, &payment.VerifiedAt); err != nil {
+			return nil, err
+		}
+		payments = append(payments, payment)
+	}
+	return payments, rows.Err()
+}
+
+// The refund row itself only records the promise; who paid it out, how, and
+// when lives in refund_disbursements, so the two are read together.
+const refundColumns = `r.id,r.order_id,r.amount_rp,r.reason,r.status,r.created_by,
+	coalesce(d.actor_id,''),d.created_at,coalesce(d.method,''),coalesce(d.reference,'')`
+
+const refundJoin = ` from refunds r left join refund_disbursements d on d.refund_id=r.id`
+
+func (r *QueryRepository) scanRefunds(ctx context.Context, sql string, args ...any) ([]domain.Refund, error) {
+	rows, err := r.transactions.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	refunds := make([]domain.Refund, 0, 4)
+	for rows.Next() {
+		var refund domain.Refund
+		var doneAt *time.Time
+		if err := rows.Scan(&refund.ID, &refund.OrderID, &refund.AmountRp, &refund.Reason, &refund.Status,
+			&refund.CreatedBy, &refund.DoneBy, &doneAt, &refund.DoneMethod, &refund.DoneRef); err != nil {
+			return nil, err
+		}
+		if doneAt != nil {
+			refund.DoneAt = *doneAt
+			refund.MarkedDone = true
+		}
+		refunds = append(refunds, refund)
+	}
+	return refunds, rows.Err()
+}
+
+func (r *QueryRepository) RefundsForOperationalSession(ctx context.Context, sessionID string) ([]domain.Refund, error) {
+	return r.scanRefunds(ctx, `select `+refundColumns+refundJoin+` join orders o on o.id=r.order_id
+		where o.operational_session_id=$1 order by r.created_at, r.id`, sessionID)
+}
+
+func (r *QueryRepository) RefundsForOrder(ctx context.Context, orderID string) ([]domain.Refund, error) {
+	return r.scanRefunds(ctx, `select `+refundColumns+refundJoin+` where r.order_id=$1 order by r.created_at, r.id`, orderID)
+}
+
+func (r *QueryRepository) RequirementsForOrder(ctx context.Context, orderID string) ([]domain.WorkRequirement, error) {
+	rows, err := r.transactions.Query(ctx, `select id,order_id,work_group_id,status,required_quantity,completed_quantity,delivered_quantity,version
+		from work_requirements where order_id=$1 order by work_group_id`, orderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	requirements := make([]domain.WorkRequirement, 0, 4)
+	for rows.Next() {
+		var requirement domain.WorkRequirement
+		if err := rows.Scan(&requirement.ID, &requirement.OrderID, &requirement.GroupID, &requirement.Status,
+			&requirement.RequiredQuantity, &requirement.CompletedQuantity, &requirement.DeliveredQuantity, &requirement.Version); err != nil {
+			return nil, err
+		}
+		requirements = append(requirements, requirement)
+	}
+	return requirements, rows.Err()
+}
+
+var _ application.QueryRepository = (*QueryRepository)(nil)

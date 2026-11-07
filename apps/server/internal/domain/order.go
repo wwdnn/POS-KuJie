@@ -62,10 +62,11 @@ type RoundInfo struct {
 }
 
 type OrderOption struct {
-	GroupID  string `json:"group_id"`
-	OptionID string `json:"option_id"`
-	Name     string `json:"name"`
-	PriceRp  int64  `json:"price_rp"`
+	GroupID   string `json:"group_id"`
+	GroupName string `json:"group_name"`
+	OptionID  string `json:"option_id"`
+	Name      string `json:"name"`
+	PriceRp   int64  `json:"price_rp"`
 }
 
 type OrderItem struct {
@@ -111,16 +112,17 @@ type Order struct {
 }
 
 type Payment struct {
-	ID                string    `json:"payment_id"`
-	OrderID           string    `json:"order_id"`
-	Method            string    `json:"method"` // cash | qris
-	AmountRp          int64     `json:"amount_rp"`
-	CashTenderedRp    int64     `json:"cash_tendered_rp,omitempty"`
-	CashChangeRp      int64     `json:"cash_change_rp,omitempty"`
-	ProviderReference string    `json:"provider_reference"`
-	ReceivedAt        time.Time `json:"received_at"`
-	VerifiedByID      string    `json:"verified_by_id"`
-	VerifiedAt        time.Time `json:"verified_at"`
+	ID                  string    `json:"payment_id"`
+	OrderID             string    `json:"order_id"`
+	Method              string    `json:"method"` // cash | qris
+	AmountRp            int64     `json:"amount_rp"`
+	CashTenderedRp      int64     `json:"cash_tendered_rp,omitempty"`
+	CashChangeRp        int64     `json:"cash_change_rp,omitempty"`
+	ProviderReference   string    `json:"provider_reference"`
+	ReceivingAccountKey string    `json:"receiving_account_key,omitempty"`
+	ReceivedAt          time.Time `json:"received_at"`
+	VerifiedByID        string    `json:"verified_by_id"`
+	VerifiedAt          time.Time `json:"verified_at"`
 }
 
 type Refund struct {
@@ -129,11 +131,23 @@ type Refund struct {
 	AmountRp   int64     `json:"amount_rp"`
 	Reason     string    `json:"reason"`
 	Status     string    `json:"status"`
+	CreatedBy  string    `json:"created_by"`
 	MarkedDone bool      `json:"marked_done"`
 	DoneBy     string    `json:"done_by"`
 	DoneAt     time.Time `json:"done_at"`
 	DoneMethod string    `json:"done_method"`
 	DoneRef    string    `json:"done_ref"`
+}
+
+type RefundDisbursement struct {
+	ID        string    `json:"disbursement_id"`
+	RefundID  string    `json:"refund_id"`
+	Method    string    `json:"method"`
+	AmountRp  int64     `json:"amount_rp"`
+	ActorID   string    `json:"actor_id"`
+	ActorRole string    `json:"actor_role"`
+	Reference string    `json:"reference,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 type Correction struct {
@@ -147,12 +161,43 @@ type Correction struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
+type WorkRequirement struct {
+	ID                string `json:"requirement_id"`
+	OrderID           string `json:"order_id"`
+	GroupID           string `json:"group_id"`
+	Status            string `json:"status"`
+	RequiredQuantity  int64  `json:"required_quantity"`
+	CompletedQuantity int64  `json:"completed_quantity"`
+	DeliveredQuantity int64  `json:"delivered_quantity"`
+	Version           int64  `json:"version"`
+}
+
+type FulfillmentRecord struct {
+	ID            string    `json:"record_id"`
+	RequirementID string    `json:"requirement_id"`
+	Kind          string    `json:"kind"`
+	Quantity      int64     `json:"quantity"`
+	ActorID       string    `json:"actor_id"`
+	CreatedAt     time.Time `json:"created_at"`
+}
+
 type WorkProgress struct {
 	OrderID      string `json:"order_id"`
 	GroupID      string `json:"group_id"`
 	ProducedQty  int64  `json:"produced_qty"`
 	DeliveredQty int64  `json:"delivered_qty"`
 	Version      int64  `json:"version"`
+}
+
+// WorkDispatch records that a ticket for one work group was handed over,
+// either by printer or by hand when the printer is dead.
+type WorkDispatch struct {
+	ID           string    `json:"dispatch_id"`
+	OrderID      string    `json:"order_id"`
+	GroupID      string    `json:"group_id"`
+	Method       string    `json:"method"`
+	ActorID      string    `json:"actor_id"`
+	DispatchedAt time.Time `json:"dispatched_at"`
 }
 
 type EmergencyNote struct {

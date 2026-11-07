@@ -1,0 +1,129 @@
+package postgres
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/thekujie/server/internal/application"
+	"github.com/thekujie/server/internal/domain"
+)
+
+type CatalogAdminRepository struct {
+	transactions *TransactionRunner
+}
+
+func NewCatalogAdminRepository(transactions *TransactionRunner) *CatalogAdminRepository {
+	return &CatalogAdminRepository{transactions: transactions}
+}
+
+// versionTables is an allowlist: the table name reaches SQL as an identifier,
+// not a bind parameter, so only names this file knows may ever get there.
+var versionTables = map[string]bool{
+	"menu_categories": true,
+	"work_groups":     true,
+	"menu_items":      true,
+	"option_groups":   true,
+	"cafe_tables":     true,
+}
+
+func (r *CatalogAdminRepository) CurrentVersion(ctx context.Context, table, id string) (int64, error) {
+	if !versionTables[table] {
+		return 0, application.ErrInvalidCatalog
+	}
+	var version int64
+	err := r.transactions.QueryRow(ctx, fmt.Sprintf(`select version from %s where id=$1 for update`, table), id).Scan(&version)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil
+	}
+	return version, err
+}
+
+func (r *CatalogAdminRepository) UpsertCategory(ctx context.Context, category domain.MenuCategory) error {
+	_, err := r.transactions.Exec(ctx, `insert into menu_categories(id,name,active,version) values($1,$2,$3,$4)
+		on conflict(id) do update set name=excluded.name, active=excluded.active, version=excluded.version`,
+		category.ID, category.Name, category.Active, category.Version)
+	return err
+}
+
+func (r *CatalogAdminRepository) UpsertWorkGroup(ctx context.Context, group domain.WorkGroup) error {
+	_, err := r.transactions.Exec(ctx, `insert into work_groups(id,name,active,version) values($1,$2,$3,$4)
+		on conflict(id) do update set name=excluded.name, active=excluded.active, version=excluded.version`,
+		group.ID, group.Name, group.Active, group.Version)
+	return err
+}
+
+func (r *CatalogAdminRepository) UpsertMenuItem(ctx context.Context, item domain.MenuItem) error {
+	if _, err := r.transactions.Exec(ctx, `insert into menu_items(id,category_id,work_group_id,name,price_rp,available,active,version)
+		values($1,$2,$3,$4,$5,$6,$7,$8)
+		on conflict(id) do update set category_id=excluded.category_id, work_group_id=excluded.work_group_id,
+			name=excluded.name, price_rp=excluded.price_rp, available=excluded.available,
+			active=excluded.active, version=excluded.version`,
+		item.ID, item.CategoryID, item.WorkGroupID, item.Name, item.PriceRp, item.Available, item.Active, item.Version); err != nil {
+		return err
+	}
+	// The link rows are replaced wholesale: an edit that drops an option
+	// group must actually drop it, not leave the old choice on the menu.
+	if _, err := r.transactions.Exec(ctx, `delete from menu_option_group_links where menu_id=$1`, item.ID); err != nil {
+		return err
+	}
+	for order, groupID := range item.OptionGroupIDs {
+		if _, err := r.transactions.Exec(ctx, `insert into menu_option_group_links(menu_id,group_id,display_order) values($1,$2,$3)`, item.ID, groupID, order); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *CatalogAdminRepository) UpsertOptionGroup(ctx context.Context, group domain.OptionGroup) error {
+	if _, err := r.transactions.Exec(ctx, `insert into option_groups(id,name,min_select,max_select,active,version) values($1,$2,$3,$4,true,$5)
+		on conflict(id) do update set name=excluded.name, min_select=excluded.min_select,
+			max_select=excluded.max_select, version=excluded.version`,
+		group.ID, group.Name, group.Min, group.Max, group.Version); err != nil {
+		return err
+	}
+	// Options are deactivated rather than deleted: an order placed last week
+	// still has to render the choice the guest actually made.
+	if _, err := r.transactions.Exec(ctx, `update menu_options set active=false where group_id=$1`, group.ID); err != nil {
+		return err
+	}
+	for order, option := range group.Options {
+		if _, err := r.transactions.Exec(ctx, `insert into menu_options(id,group_id,name,price_delta_rp,display_order,active) values($1,$2,$3,$4,$5,true)
+			on conflict(id) do update set group_id=excluded.group_id, name=excluded.name,
+				price_delta_rp=excluded.price_delta_rp, display_order=excluded.display_order, active=true`,
+			option.ID, group.ID, option.Name, option.PriceRp, order); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *CatalogAdminRepository) UpsertTable(ctx context.Context, table domain.Table, tokenHash []byte) error {
+	_, err := r.transactions.Exec(ctx, `insert into cafe_tables(id,name,qr_token_hash,active,version) values($1,$2,$3,$4,$5)
+		on conflict(id) do update set name=excluded.name, qr_token_hash=excluded.qr_token_hash,
+			active=excluded.active, version=excluded.version`,
+		table.ID, table.Name, tokenHash, table.Active, table.Version)
+	return err
+}
+
+func (r *CatalogAdminRepository) LockMenuItem(ctx context.Context, menuID string) (*domain.MenuItem, error) {
+	var item domain.MenuItem
+	err := r.transactions.QueryRow(ctx, `select id,category_id,work_group_id,name,price_rp,available,active,version
+		from menu_items where id=$1 for update`, menuID).
+		Scan(&item.ID, &item.CategoryID, &item.WorkGroupID, &item.Name, &item.PriceRp, &item.Available, &item.Active, &item.Version)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &item, nil
+}
+
+func (r *CatalogAdminRepository) SetMenuAvailability(ctx context.Context, menuID string, available bool, version int64) error {
+	_, err := r.transactions.Exec(ctx, `update menu_items set available=$2, version=$3 where id=$1`, menuID, available, version)
+	return err
+}
+
+var _ application.CatalogAdminRepository = (*CatalogAdminRepository)(nil)

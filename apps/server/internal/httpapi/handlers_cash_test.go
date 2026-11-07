@@ -2,48 +2,18 @@ package httpapi
 
 import (
 	"encoding/json"
-	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"github.com/thekujie/server/internal/domain"
-	"github.com/thekujie/server/internal/store"
-	"golang.org/x/crypto/bcrypt"
 )
 
 // p6Setup: admin + cashier, active session, one menu item 22.000.
 func p6Setup(t *testing.T) (http.Handler, string, string) {
 	t.Helper()
-	s := store.NewMemory()
-	hash, _ := bcrypt.GenerateFromPassword([]byte("secret"), bcrypt.MinCost)
-	for _, u := range []domain.StaffUser{
-		{ID: "admin", Username: "admin", Role: domain.Admin, PasswordHash: string(hash), Active: true},
-		{ID: "cashier", Username: "cashier", Role: domain.Cashier, PasswordHash: string(hash), Active: true},
-	} {
-		if err := s.AddUser(t.Context(), u); err != nil {
-			t.Fatal(err)
-		}
-	}
-	handler := NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), s)
-	loginAs := func(username string) string {
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/staff/auth/login", strings.NewReader(`{"username":"`+username+`","password":"secret"}`)))
-		if w.Code != 200 {
-			t.Fatalf("login %s = %d %s", username, w.Code, w.Body.String())
-		}
-		return jsonOf(t, w.Body.String())["data"].(map[string]any)["token"].(string)
-	}
-	admin := loginAs("admin")
-	cashier := loginAs("cashier")
+	handler, admin, cashier := newTestAPILoggedIn(t)
 	staffAction := func(body string) {
-		w := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/staff/actions", strings.NewReader(body))
-		req.Header.Set("Authorization", "Bearer "+admin)
-		handler.ServeHTTP(w, req)
-		if w.Code != 200 {
+		if w := doRequest(t, handler, http.MethodPost, "/api/v1/staff/actions", admin, body); w.Code != 200 {
 			t.Fatalf("action %s = %d %s", body, w.Code, w.Body.String())
 		}
 	}
@@ -141,11 +111,17 @@ func TestCashSaleRoundsOnceQueuesAndMovesDrawer(t *testing.T) {
 	}
 	// drawer movement netted once
 	_, movs := p6Get(t, handler, cashier, "/api/v1/staff/cash-movements?account_id=drawer")
-	list := movs["data"].([]any)
-	if len(list) != 1 {
-		t.Fatalf("drawer movements = %d", len(list))
+	// Opening float is booked as its own entry; the sale must add exactly one more.
+	var sales []any
+	for _, e := range movs["data"].([]any) {
+		if e.(map[string]any)["kind"] == "payment_cash" {
+			sales = append(sales, e)
+		}
 	}
-	m := list[0].(map[string]any)
+	if len(sales) != 1 {
+		t.Fatalf("cash sale movements = %d", len(sales))
+	}
+	m := sales[0].(map[string]any)
 	if m["amount_rp"].(float64) != 50000 || m["kind"] != "payment_cash" {
 		t.Fatalf("movement = %v", m)
 	}
@@ -155,7 +131,7 @@ func TestCashSaleRoundsOnceQueuesAndMovesDrawer(t *testing.T) {
 		t.Fatalf("retry outcome = %v", res[0])
 	}
 	_, movs = p6Get(t, handler, cashier, "/api/v1/staff/cash-movements?account_id=drawer")
-	if len(movs["data"].([]any)) != 1 {
+	if len(movs["data"].([]any)) != 2 { // opening float + the one sale
 		t.Fatalf("drawer movements after retry = %d", len(movs["data"].([]any)))
 	}
 }
@@ -197,7 +173,8 @@ func TestTransferTwoSidesAndBalance(t *testing.T) {
 		t.Fatalf("retry = %d %s", w2.Code, w2.Body.String())
 	}
 	_, movs := p6Get(t, handler, cashier, "/api/v1/staff/cash-movements")
-	if len(movs["data"].([]any)) != 2 {
+	// opening + out + in; a retried transfer_id must not add more.
+	if len(movs["data"].([]any)) != 3 {
 		t.Fatalf("movements after retry = %d", len(movs["data"].([]any)))
 	}
 }
@@ -207,10 +184,11 @@ func TestClosingBlockedByActiveOrderThenCloses(t *testing.T) {
 	// active unpaid table order blocks closing
 	sw := httptest.NewRecorder()
 	handler.ServeHTTP(sw, httptest.NewRequest(http.MethodPost, "/api/v1/customer/sessions", strings.NewReader(`{"table_id":"t1"}`)))
-	cookie := sw.Header().Get("Set-Cookie")
+	cookie := sessionCookie(sw)
 	ow := httptest.NewRecorder()
 	oreq := httptest.NewRequest(http.MethodPost, "/api/v1/customer/orders", strings.NewReader(`{"order_id":"blk1","service_type":"dine_in","items":[{"item_id":"i1","menu_id":"M1","quantity":1}],"accepted_total_rp":22000}`))
 	oreq.Header.Set("Cookie", cookie)
+	oreq.Header.Set("X-CSRF-Token", customerCSRF(handler, cookie))
 	handler.ServeHTTP(ow, oreq)
 	if ow.Code != 201 {
 		t.Fatalf("order = %d %s", ow.Code, ow.Body.String())
@@ -224,6 +202,7 @@ func TestClosingBlockedByActiveOrderThenCloses(t *testing.T) {
 	cw := httptest.NewRecorder()
 	creq := httptest.NewRequest(http.MethodPost, "/api/v1/customer/orders/blk1/payment-claims", nil)
 	creq.Header.Set("Cookie", cookie)
+	creq.Header.Set("X-CSRF-Token", customerCSRF(handler, cookie))
 	handler.ServeHTTP(cw, creq)
 	vw := httptest.NewRecorder()
 	vreq := httptest.NewRequest(http.MethodPost, "/api/v1/staff/orders/blk1/verify-qris", strings.NewReader(`{"provider_reference":"q-blk1","amount_rp":22000,"received_at":"2026-11-05T02:10:00Z"}`))
@@ -245,6 +224,11 @@ func TestClosingBlockedByActiveOrderThenCloses(t *testing.T) {
 		t.Fatalf("count = %d %s", cnw.Code, cnw.Body.String())
 	}
 	countID := jsonOf(t, cnw.Body.String())["data"].(map[string]any)["count_id"].(string)
+	// Closing is only valid after ordering was stopped.
+	stw := doRequest(t, handler, http.MethodPost, "/api/v1/staff/actions", admin, `{"action_id":"p6-stop","type":"session.stop_orders","payload":{"session_id":"p6s1","expected_version":1},"occurred_at":"2026-11-05T02:30:00Z"}`)
+	if stw.Code != 200 {
+		t.Fatalf("stop = %d %s", stw.Code, stw.Body.String())
+	}
 	clw := httptest.NewRecorder()
 	clreq := httptest.NewRequest(http.MethodPost, "/api/v1/staff/operational-sessions/p6s1/close", strings.NewReader(`{"final_count_id":"`+countID+`","declared_paper_entries_complete":true}`))
 	clreq.Header.Set("Authorization", "Bearer "+cashier)

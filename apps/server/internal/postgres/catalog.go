@@ -1,0 +1,121 @@
+package postgres
+
+import (
+	"context"
+	"errors"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/thekujie/server/internal/application"
+	"github.com/thekujie/server/internal/domain"
+)
+
+type CatalogRepository struct {
+	pool *pgxpool.Pool
+}
+
+func NewCatalogRepository(pool *pgxpool.Pool) *CatalogRepository {
+	return &CatalogRepository{pool: pool}
+}
+
+func (r *CatalogRepository) Catalog(ctx context.Context) ([]domain.MenuCategory, []domain.MenuItem, []domain.OptionGroup, error) {
+	categories, err := r.categories(ctx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	items, err := r.items(ctx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	groups, err := r.optionGroups(ctx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return categories, items, groups, nil
+}
+
+func (r *CatalogRepository) TableByToken(ctx context.Context, token string) (*domain.Table, error) {
+	var table domain.Table
+	err := r.pool.QueryRow(ctx, `select id,name,active,version from cafe_tables where qr_token_hash=$1`,
+		application.HashToken(token)).Scan(&table.ID, &table.Name, &table.Active, &table.Version)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &table, nil
+}
+
+func (r *CatalogRepository) categories(ctx context.Context) ([]domain.MenuCategory, error) {
+	rows, err := r.pool.Query(ctx, `select id,name,active,version from menu_categories where active order by display_order,id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := []domain.MenuCategory{}
+	for rows.Next() {
+		var item domain.MenuCategory
+		if err := rows.Scan(&item.ID, &item.Name, &item.Active, &item.Version); err != nil {
+			return nil, err
+		}
+		result = append(result, item)
+	}
+	return result, rows.Err()
+}
+
+func (r *CatalogRepository) items(ctx context.Context) ([]domain.MenuItem, error) {
+	rows, err := r.pool.Query(ctx, `select m.id,m.category_id,m.work_group_id,m.name,m.price_rp,m.active,m.available,m.version,
+		coalesce(array_agg(l.group_id order by l.display_order,l.group_id) filter (where l.group_id is not null),'{}')
+		from menu_items m left join menu_option_group_links l on l.menu_id=m.id
+		where m.active group by m.id order by m.display_order,m.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := []domain.MenuItem{}
+	for rows.Next() {
+		var item domain.MenuItem
+		if err := rows.Scan(&item.ID, &item.CategoryID, &item.WorkGroupID, &item.Name, &item.PriceRp, &item.Active, &item.Available, &item.Version, &item.OptionGroupIDs); err != nil {
+			return nil, err
+		}
+		result = append(result, item)
+	}
+	return result, rows.Err()
+}
+
+func (r *CatalogRepository) optionGroups(ctx context.Context) ([]domain.OptionGroup, error) {
+	rows, err := r.pool.Query(ctx, `select g.id,g.name,g.min_select,g.max_select,g.version,
+		o.id,o.name,o.price_delta_rp,o.active
+		from option_groups g left join menu_options o on o.group_id=g.id and o.active
+		where g.active order by g.id,o.display_order,o.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := []domain.OptionGroup{}
+	indexes := map[string]int{}
+	for rows.Next() {
+		var id, name string
+		var min, max int
+		var version int64
+		var optionID, optionName *string
+		var optionPrice *int64
+		var optionActive *bool
+		if err := rows.Scan(&id, &name, &min, &max, &version, &optionID, &optionName, &optionPrice, &optionActive); err != nil {
+			return nil, err
+		}
+		index, ok := indexes[id]
+		if !ok {
+			index = len(result)
+			indexes[id] = index
+			result = append(result, domain.OptionGroup{ID: id, Name: name, Min: min, Max: max, Required: min > 0, Options: []domain.Option{}, Version: version})
+		}
+		if optionID != nil {
+			result[index].Options = append(result[index].Options, domain.Option{ID: *optionID, Name: *optionName, PriceRp: *optionPrice, Active: *optionActive})
+		}
+	}
+	return result, rows.Err()
+}
+
+var _ application.CatalogRepository = (*CatalogRepository)(nil)

@@ -3,79 +3,35 @@ package httpapi
 import (
 	"encoding/json"
 	"fmt"
-	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"github.com/thekujie/server/internal/domain"
-	"github.com/thekujie/server/internal/store"
-	"golang.org/x/crypto/bcrypt"
 )
 
-func discardLogger() *slog.Logger {
-	return slog.New(slog.NewTextHandler(io.Discard, nil))
-}
-
-func bcryptHash(s string) (string, error) {
-	b, err := bcrypt.GenerateFromPassword([]byte(s), bcrypt.MinCost)
-	return string(b), err
-}
-
+// p4Fixture returns the router with a cashier and an admin token.
 func p4Fixture(t *testing.T) (http.Handler, string, string) {
 	t.Helper()
-	s := store.NewMemory()
-	hashStaff, _ := bcryptHash("secret")
-	hashAdmin, _ := bcryptHash("secret")
-	if err := s.AddUser(t.Context(), domain.StaffUser{ID: "c1", Username: "kasir", Role: domain.Cashier, PasswordHash: hashStaff, Active: true}); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.AddUser(t.Context(), domain.StaffUser{ID: "a1", Username: "admin", Role: domain.Admin, PasswordHash: hashAdmin, Active: true}); err != nil {
-		t.Fatal(err)
-	}
-	h := NewRouter(discardLogger(), s)
-	login := func(user string) string {
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/staff/auth/login", strings.NewReader(`{"username":"`+user+`","password":"secret"}`)))
-		var a struct {
-			Data struct {
-				Token string `json:"token"`
-			}
-		}
-		json.Unmarshal(w.Body.Bytes(), &a)
-		return a.Data.Token
-	}
-	return h, login("kasir"), login("admin")
-}
-
-func p4SetupCatalog(t *testing.T, h http.Handler, adminToken string) {
-	for _, body := range []string{
-		`{"action_id":"w1","type":"catalog.upsert_work_group","payload":{"group_id":"WG1","name":"Bar","active":true,"version":0},"occurred_at":"2026-11-04T00:00:00Z"}`,
-		`{"action_id":"c1","type":"catalog.upsert_category","payload":{"category_id":"C1","name":"Kopi","active":true,"version":0},"occurred_at":"2026-11-04T00:00:00Z"}`,
-		`{"action_id":"m1","type":"catalog.upsert_menu","payload":{"menu_id":"M1","category_id":"C1","work_group_id":"WG1","name":"Americano","price_rp":20000,"active":true,"available":true,"version":0},"occurred_at":"2026-11-04T00:00:00Z"}`,
-		`{"action_id":"op","type":"session.open","payload":{"session_id":"S1","physical_amount_rp":100000},"occurred_at":"2026-11-04T00:00:00Z"}`,
-	} {
-		if w := staffAction(t, h, adminToken, body); w.Code != 200 {
-			t.Fatalf("setup: %d %s", w.Code, w.Body.String())
-		}
-	}
+	handler, admin, cashier := newTestAPILoggedIn(t)
+	return handler, cashier, admin
 }
 
 func p4CreateSessionAndOrder(t *testing.T, h http.Handler, orderID string, total int64) string {
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/customer/sessions", strings.NewReader(`{}`)))
+	t.Helper()
+	w := doRequest(t, h, http.MethodPost, "/api/v1/customer/sessions", "", `{"table_id":"T1"}`)
 	var sess struct {
 		Data struct {
 			SessionID string `json:"session_id"`
 		}
 	}
-	json.Unmarshal(w.Body.Bytes(), &sess)
-	cookie := "customer_session=" + sess.Data.SessionID
+	if err := json.Unmarshal(w.Body.Bytes(), &sess); err != nil || sess.Data.SessionID == "" {
+		t.Fatalf("session: %d %s", w.Code, w.Body.String())
+	}
+	cookie := sessionCookie(w)
 	body := `{"order_id":"` + orderID + `","service_type":"takeaway","accepted_total_rp":` + itoa(total) + `,"items":[{"item_id":"i1","menu_id":"M1","quantity":1}]}`
 	r := httptest.NewRequest(http.MethodPost, "/api/v1/customer/orders", strings.NewReader(body))
 	r.Header.Set("Cookie", cookie)
+	r.Header.Set("X-CSRF-Token", customerCSRF(h, cookie))
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	if w.Code != 201 {
@@ -88,6 +44,20 @@ func itoa(n int64) string {
 	return fmt.Sprintf("%d", n)
 }
 
+func p4SetupCatalog(t *testing.T, h http.Handler, adminToken string) {
+	for _, body := range []string{
+		`{"action_id":"t1","type":"table.upsert","payload":{"table_id":"T1","name":"Meja 1","code":"TOKEN1","active":true},"occurred_at":"2026-11-04T00:00:00Z"}`,
+		`{"action_id":"w1","type":"catalog.upsert_work_group","payload":{"group_id":"WG1","name":"Bar","active":true,"version":0},"occurred_at":"2026-11-04T00:00:00Z"}`,
+		`{"action_id":"c1","type":"catalog.upsert_category","payload":{"category_id":"C1","name":"Kopi","active":true,"version":0},"occurred_at":"2026-11-04T00:00:00Z"}`,
+		`{"action_id":"m1","type":"catalog.upsert_menu","payload":{"menu_id":"M1","category_id":"C1","work_group_id":"WG1","name":"Americano","price_rp":20000,"active":true,"available":true,"version":0},"occurred_at":"2026-11-04T00:00:00Z"}`,
+		`{"action_id":"op","type":"session.open","payload":{"session_id":"S1","cash_account_id":"drawer","physical_amount_rp":100000},"occurred_at":"2026-11-04T00:00:00Z"}`,
+	} {
+		if w := staffAction(t, h, adminToken, body); w.Code != 200 {
+			t.Fatalf("setup: %d %s", w.Code, w.Body.String())
+		}
+	}
+}
+
 func TestNotFoundCancelThenLatePayment(t *testing.T) {
 	h, kasir, admin := p4Fixture(t)
 	p4SetupCatalog(t, h, admin)
@@ -95,6 +65,7 @@ func TestNotFoundCancelThenLatePayment(t *testing.T) {
 	post := func(path, body, token, ck string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
 		r.Header.Set("Cookie", ck)
+		r.Header.Set("X-CSRF-Token", customerCSRF(h, ck))
 		if token != "" {
 			r.Header.Set("Authorization", "Bearer "+token)
 		}
@@ -129,6 +100,7 @@ func TestNotFoundCancelThenLatePayment(t *testing.T) {
 	json.Unmarshal(post("/api/v1/staff/orders/ord-nf/late-payment", `{"provider_reference":"LATE-2","amount_rp":0}`, kasir, "").Body.Bytes(), &res)
 	r := httptest.NewRequest(http.MethodGet, "/api/v1/customer/orders/ord-nf", nil)
 	r.Header.Set("Cookie", cookie)
+	r.Header.Set("X-CSRF-Token", customerCSRF(h, cookie))
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	var ord struct {
@@ -137,8 +109,10 @@ func TestNotFoundCancelThenLatePayment(t *testing.T) {
 		}
 	}
 	json.Unmarshal(w.Body.Bytes(), &ord)
-	if ord.Data.Status != "queued" {
-		t.Fatalf("late payment should queue order, got %s (%s)", ord.Data.Status, w.Body.String())
+	// Spec: an expired/not-found payment never queues the order; the cashier
+	// handles it as a refund, so the order stays cancelled.
+	if ord.Data.Status != "cancelled" {
+		t.Fatalf("late payment must not queue order, got %s (%s)", ord.Data.Status, w.Body.String())
 	}
 }
 
@@ -149,6 +123,7 @@ func TestCorrectionAdminOnly(t *testing.T) {
 	post := func(path, body, token, ck string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
 		r.Header.Set("Cookie", ck)
+		r.Header.Set("X-CSRF-Token", customerCSRF(h, ck))
 		if token != "" {
 			r.Header.Set("Authorization", "Bearer "+token)
 		}
@@ -180,6 +155,7 @@ func TestDoublePaymentLinkAndRefundComplete(t *testing.T) {
 	post := func(path, body, token, ck string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
 		r.Header.Set("Cookie", ck)
+		r.Header.Set("X-CSRF-Token", customerCSRF(h, ck))
 		if token != "" {
 			r.Header.Set("Authorization", "Bearer "+token)
 		}
@@ -189,7 +165,7 @@ func TestDoublePaymentLinkAndRefundComplete(t *testing.T) {
 	}
 	post("/api/v1/customer/orders/ord-dbl/payment-claims", "", "", cookie)
 	post("/api/v1/staff/orders/ord-dbl/verify-qris", `{"provider_reference":"D-1","amount_rp":22000}`, kasir, "")
-	w := post("/api/v1/staff/orders/ord-dbl/link-double-payment", `{"provider_reference":"D-2"}`, kasir, "")
+	w := post("/api/v1/staff/orders/ord-dbl/link-double-payment", `{"provider_reference":"D-2","amount_rp":22000}`, kasir, "")
 	if w.Code != 200 {
 		t.Fatalf("link double: %d %s", w.Code, w.Body.String())
 	}
@@ -206,7 +182,7 @@ func TestDoublePaymentLinkAndRefundComplete(t *testing.T) {
 		t.Fatal("double payment should create refund")
 	}
 	rid := linked.Data.Refunds[0].ID
-	w2 := post("/api/v1/staff/refunds/"+rid+"/complete", `{"method":"tunai","ref":"STRUK-9"}`, kasir, "")
+	w2 := post("/api/v1/staff/refunds/"+rid+"/complete", `{"method":"cash","cash_account_id":"drawer"}`, kasir, "")
 	if w2.Code != 200 {
 		t.Fatalf("complete refund: %d %s", w2.Code, w2.Body.String())
 	}

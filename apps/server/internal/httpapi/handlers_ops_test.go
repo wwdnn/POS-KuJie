@@ -7,64 +7,33 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 
-	"github.com/thekujie/server/internal/domain"
-	"github.com/thekujie/server/internal/store"
-	"golang.org/x/crypto/bcrypt"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/thekujie/server/internal/postgres"
 )
 
-// p7Setup boots a router with STATE_FILE pointing into a temp dir, creates
-// admin+cashier, opens a session with the drawer amount — the way a
-// production first boot does.
-func p7Setup(t *testing.T) (http.Handler, string, string, string) {
+// p7Setup boots a router with an operational session already open, the way a
+// production first boot does, and returns the pool so a test can simulate a
+// restart against the same data.
+func p7Setup(t *testing.T) (http.Handler, string, string, *pgxpool.Pool) {
 	t.Helper()
-	state := filepath.Join(t.TempDir(), "state.json")
-	t.Setenv("STATE_FILE", state)
-	s := store.NewMemory()
-	hash, _ := bcrypt.GenerateFromPassword([]byte("secret"), bcrypt.MinCost)
-	for _, u := range []domain.StaffUser{
-		{ID: "admin", Username: "admin", Role: domain.Admin, PasswordHash: string(hash), Active: true},
-		{ID: "kasir", Username: "kasir", Role: domain.Cashier, PasswordHash: string(hash), Active: true},
-	} {
-		if err := s.AddUser(t.Context(), u); err != nil {
-			t.Fatal(err)
-		}
+	h, pool := newTestAPI(t)
+	admin, cashier := loginAs(t, h, "admin"), loginAs(t, h, "cashier")
+	body := `{"action_id":"p7-open","type":"session.open","payload":{"session_id":"p7s1","cash_account_id":"drawer","physical_amount_rp":100000},"occurred_at":"2026-11-05T02:00:00Z"}`
+	if w := doRequest(t, h, http.MethodPost, "/api/v1/staff/actions", admin, body); w.Code != 200 {
+		t.Fatalf("action %s = %d %s", body, w.Code, w.Body.String())
 	}
-	h := NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), s)
-	login := func(username string) string {
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/staff/auth/login", strings.NewReader(`{"username":"`+username+`","password":"secret"}`)))
-		if w.Code != 200 {
-			t.Fatalf("login %s = %d %s", username, w.Code, w.Body.String())
-		}
-		return jsonOf(t, w.Body.String())["data"].(map[string]any)["token"].(string)
-	}
-	admin := login("admin")
-	cashier := login("kasir")
-	act := func(body string) {
-		w := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/staff/actions", strings.NewReader(body))
-		req.Header.Set("Authorization", "Bearer "+admin)
-		h.ServeHTTP(w, req)
-		if w.Code != 200 {
-			t.Fatalf("action %s = %d %s", body, w.Code, w.Body.String())
-		}
-	}
-	act(`{"action_id":"p7-open","type":"session.open","payload":{"session_id":"p7s1","cash_account_id":"drawer","physical_amount_rp":100000},"occurred_at":"2026-11-05T02:00:00Z"}`)
-	return h, admin, cashier, state
+	return h, admin, cashier, pool
 }
 
+// A restart must not lose the open session: the shift lives in the database,
+// not in the process.
 func TestP7StateSurvivesRestart(t *testing.T) {
-	h, admin, _, state := p7Setup(t)
-	w := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/staff/operational-sessions/current", nil)
-	req.Header.Set("Authorization", "Bearer "+admin)
-	h.ServeHTTP(w, req)
+	h, admin, _, pool := p7Setup(t)
+	w := doRequest(t, h, http.MethodGet, "/api/v1/staff/operational-sessions/current", admin, "")
 	if w.Code != 200 {
 		t.Fatalf("current=%d %s", w.Code, w.Body.String())
 	}
@@ -80,24 +49,9 @@ func TestP7StateSurvivesRestart(t *testing.T) {
 		t.Fatalf("no session: %s", w.Body.String())
 	}
 
-	if _, err := os.Stat(state); err != nil {
-		t.Fatalf("mutation acknowledged but state file missing: %v", err)
-	}
-	bundle, err := store.LoadBundle(state)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if bundle.Staff.Current != cur.Data.SessionID {
-		t.Fatalf("persisted=%s live=%s", bundle.Staff.Current, cur.Data.SessionID)
-	}
-
-	// restart: fresh store + router, same STATE_FILE
-	s2 := store.NewMemory()
-	hash, _ := bcrypt.GenerateFromPassword([]byte("secret"), bcrypt.MinCost)
-	_ = s2.AddUser(t.Context(), domain.StaffUser{ID: "admin", Username: "admin", Role: domain.Admin, PasswordHash: string(hash), Active: true})
-	h2 := NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), s2)
-	w2 := login(t, h2, "admin")
-	cur2 := authed(t, h2, "GET", "/api/v1/staff/operational-sessions/current", w2)
+	// restart: a brand-new router over the same database
+	h2 := NewRouterWithServices(slog.New(slog.NewTextHandler(io.Discard, nil)), postgres.NewServices(pool), pool)
+	cur2 := authed(t, h2, "GET", "/api/v1/staff/operational-sessions/current", loginAs(t, h2, "admin"))
 	if !strings.Contains(cur2, cur.Data.SessionID) {
 		t.Fatalf("session lost after restart: %s", cur2)
 	}
@@ -141,7 +95,7 @@ func TestP7ExportClosedOnlyAndIdempotent(t *testing.T) {
 		h.ServeHTTP(w, req)
 		return w.Body.String()
 	}
-	act(`{"action_id":"p7-stop","type":"session.stop_orders","payload":{"expected_version":1},"occurred_at":"2026-11-05T09:00:00Z"}`)
+	act(`{"action_id":"p7-stop","type":"session.stop_orders","payload":{"session_id":"` + id + `","expected_version":1},"occurred_at":"2026-11-05T09:00:00Z"}`)
 	countCode, countBody := authedJSON(t, h, "POST", "/api/v1/staff/cash-counts", admin, map[string]any{
 		"account_id": "drawer", "physical_amount_rp": 100000,
 	})
@@ -174,33 +128,21 @@ func TestP7ExportClosedOnlyAndIdempotent(t *testing.T) {
 	}
 }
 
-func TestP7BackupEndpointAndStatus(t *testing.T) {
-	h, admin, _, _ := p7Setup(t)
-	t.Setenv("BACKUP_DIR", filepath.Join(t.TempDir(), "backups"))
-	resCode, resBody := authedJSON(t, h, "POST", "/api/v1/admin/backups", admin, nil)
-	if resCode != 201 || !strings.Contains(resBody, `"backed_up":true`) {
-		t.Fatalf("backup=%d %s", resCode, resBody)
+// On PostgreSQL the database is the backup surface (pg_dump/WAL, run by the
+// operator), so the endpoint must say so explicitly instead of faking success.
+func TestP7BackupEndpointIsExplicitlyUnsupported(t *testing.T) {
+	h, admin, cashier, _ := p7Setup(t)
+	if code, body := authedJSON(t, h, "POST", "/api/v1/admin/backups", cashier, nil); code != 403 {
+		t.Fatalf("cashier backup=%d %s", code, body)
 	}
-	status := authed(t, h, "GET", "/api/v1/admin/operations/status", admin)
-	if !strings.Contains(status, "backup") {
-		t.Fatalf("status=%s", status)
+	if code, body := authedJSON(t, h, "POST", "/api/v1/admin/backups", admin, nil); code != 501 || !strings.Contains(body, "BACKUP_UNSUPPORTED") {
+		t.Fatalf("admin backup=%d %s", code, body)
 	}
-	ready := httptest.NewRequest(http.MethodGet, "/readyz", nil)
 	w := httptest.NewRecorder()
-	h.ServeHTTP(w, ready)
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/readyz", nil))
 	if w.Code != 200 {
 		t.Fatalf("readyz=%d %s", w.Code, w.Body.String())
 	}
-}
-
-func login(t *testing.T, h http.Handler, username string) string {
-	t.Helper()
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/staff/auth/login", strings.NewReader(`{"username":"`+username+`","password":"secret"}`)))
-	if w.Code != 200 {
-		t.Fatalf("login=%d", w.Code)
-	}
-	return jsonOf(t, w.Body.String())["data"].(map[string]any)["token"].(string)
 }
 
 func authed(t *testing.T, h http.Handler, method, path, token string) string {

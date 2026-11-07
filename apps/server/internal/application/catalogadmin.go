@@ -1,0 +1,191 @@
+package application
+
+import (
+	"context"
+	"errors"
+
+	"github.com/thekujie/server/internal/domain"
+)
+
+var (
+	ErrInvalidCatalog  = errors.New("invalid catalog change")
+	ErrVersionConflict = errors.New("version conflict")
+)
+
+// CatalogAdminRepository writes the menu. Every upsert carries the version the
+// editor saw, so two admins editing the same item from different tablets
+// cannot silently overwrite each other.
+type CatalogAdminRepository interface {
+	CurrentVersion(ctx context.Context, table, id string) (int64, error)
+	UpsertCategory(ctx context.Context, category domain.MenuCategory) error
+	UpsertWorkGroup(ctx context.Context, group domain.WorkGroup) error
+	UpsertMenuItem(ctx context.Context, item domain.MenuItem) error
+	UpsertOptionGroup(ctx context.Context, group domain.OptionGroup) error
+	UpsertTable(ctx context.Context, table domain.Table, tokenHash []byte) error
+	LockMenuItem(ctx context.Context, menuID string) (*domain.MenuItem, error)
+	SetMenuAvailability(ctx context.Context, menuID string, available bool, version int64) error
+}
+
+type CatalogAdminService struct {
+	transactions TransactionRunner
+	repository   CatalogAdminRepository
+}
+
+func NewCatalogAdminService(transactions TransactionRunner, repository CatalogAdminRepository) *CatalogAdminService {
+	return &CatalogAdminService{transactions: transactions, repository: repository}
+}
+
+// nextVersion rejects an edit written against a stale read. A new row must
+// arrive as version 1 or 0; an existing one must quote the version it saw.
+func (s *CatalogAdminService) nextVersion(ctx context.Context, table, id string, claimed int64) (int64, error) {
+	current, err := s.repository.CurrentVersion(ctx, table, id)
+	if err != nil {
+		return 0, err
+	}
+	if current == 0 {
+		if claimed > 1 {
+			return 0, ErrVersionConflict
+		}
+		return 1, nil
+	}
+	if claimed != current {
+		return 0, ErrVersionConflict
+	}
+	return current + 1, nil
+}
+
+func (s *CatalogAdminService) UpsertCategory(ctx context.Context, category domain.MenuCategory) (result domain.MenuCategory, err error) {
+	if category.ID == "" || category.Name == "" {
+		return result, ErrInvalidCatalog
+	}
+	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
+		version, err := s.nextVersion(ctx, "menu_categories", category.ID, category.Version)
+		if err != nil {
+			return err
+		}
+		category.Version = version
+		if err := s.repository.UpsertCategory(ctx, category); err != nil {
+			return err
+		}
+		result = category
+		return nil
+	})
+	return result, err
+}
+
+func (s *CatalogAdminService) UpsertWorkGroup(ctx context.Context, group domain.WorkGroup) (result domain.WorkGroup, err error) {
+	if group.ID == "" || group.Name == "" {
+		return result, ErrInvalidCatalog
+	}
+	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
+		version, err := s.nextVersion(ctx, "work_groups", group.ID, group.Version)
+		if err != nil {
+			return err
+		}
+		group.Version = version
+		if err := s.repository.UpsertWorkGroup(ctx, group); err != nil {
+			return err
+		}
+		result = group
+		return nil
+	})
+	return result, err
+}
+
+// UpsertMenuItem never changes availability. Sold-out is a floor decision made
+// during service; letting a price edit silently put an item back on sale would
+// have guests ordering food the kitchen already ran out of.
+func (s *CatalogAdminService) UpsertMenuItem(ctx context.Context, item domain.MenuItem) (result domain.MenuItem, err error) {
+	if item.ID == "" || item.Name == "" || item.PriceRp < 0 || item.CategoryID == "" || item.WorkGroupID == "" {
+		return result, ErrInvalidCatalog
+	}
+	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
+		existing, err := s.repository.LockMenuItem(ctx, item.ID)
+		if err != nil {
+			return err
+		}
+		version, err := s.nextVersion(ctx, "menu_items", item.ID, item.Version)
+		if err != nil {
+			return err
+		}
+		item.Version = version
+		item.Available = existing == nil || existing.Available
+		if err := s.repository.UpsertMenuItem(ctx, item); err != nil {
+			return err
+		}
+		result = item
+		return nil
+	})
+	return result, err
+}
+
+func (s *CatalogAdminService) UpsertOptionGroup(ctx context.Context, group domain.OptionGroup) (result domain.OptionGroup, err error) {
+	if group.ID == "" || group.Min < 0 || group.Max < group.Min || group.Max <= 0 {
+		return result, ErrInvalidCatalog
+	}
+	for _, option := range group.Options {
+		if option.ID == "" || option.PriceRp < 0 {
+			return result, ErrInvalidCatalog
+		}
+	}
+	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
+		version, err := s.nextVersion(ctx, "option_groups", group.ID, group.Version)
+		if err != nil {
+			return err
+		}
+		group.Version = version
+		if err := s.repository.UpsertOptionGroup(ctx, group); err != nil {
+			return err
+		}
+		result = group
+		return nil
+	})
+	return result, err
+}
+
+// UpsertTable stores only the fingerprint of the QR token: a leaked database
+// dump must not hand someone a working table QR.
+func (s *CatalogAdminService) UpsertTable(ctx context.Context, table domain.Table) (result domain.Table, err error) {
+	if table.ID == "" || table.Name == "" || table.Code == "" {
+		return result, ErrInvalidCatalog
+	}
+	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
+		version, err := s.nextVersion(ctx, "cafe_tables", table.ID, table.Version)
+		if err != nil {
+			return err
+		}
+		table.Version = version
+		if err := s.repository.UpsertTable(ctx, table, HashToken(table.Code)); err != nil {
+			return err
+		}
+		result = table
+		return nil
+	})
+	return result, err
+}
+
+func (s *CatalogAdminService) SetAvailability(ctx context.Context, menuID string, available bool, expectedVersion int64) (result domain.MenuItem, err error) {
+	if menuID == "" {
+		return result, ErrInvalidCatalog
+	}
+	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
+		item, err := s.repository.LockMenuItem(ctx, menuID)
+		if err != nil {
+			return err
+		}
+		if item == nil {
+			return ErrInvalidCatalog
+		}
+		if item.Version != expectedVersion {
+			return ErrVersionConflict
+		}
+		item.Available = available
+		item.Version++
+		if err := s.repository.SetMenuAvailability(ctx, menuID, available, item.Version); err != nil {
+			return err
+		}
+		result = *item
+		return nil
+	})
+	return result, err
+}

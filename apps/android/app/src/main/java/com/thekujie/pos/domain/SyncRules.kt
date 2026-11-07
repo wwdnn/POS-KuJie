@@ -29,7 +29,8 @@ object SyncRules {
     fun keepOrDrop(pending: PendingAction, outcomes: Map<String, PushOutcome>, now: Long): Boolean {
         val outcome = outcomes[pending.actionId] ?: return true
         if (outcome.needsRetry) return true
-        if (outcome.applied || outcome.needsReview) return now - pending.createdAt < ARCHIVE_MS
+        if (outcome.needsReview) return true
+        if (outcome.applied) return now - pending.createdAt < ARCHIVE_MS
         return false
     }
 }

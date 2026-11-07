@@ -1,0 +1,1045 @@
+# Tech Spec The Kujie
+
+Status: **Disetujui Wildan, 6 November 2026**
+
+Revisi: 6 November 2026
+
+Acuan yang disetujui:
+
+- [product-spec](product-spec.md), 6 November 2026
+- [features](features.md), 6 November 2026
+- System Design The Kujie: modular monolith Go, PostgreSQL, Preact, Kotlin/Room, REST dan SSE
+
+Dokumen ini menetapkan target teknis untuk penyelarasan web dan Android terhadap mockup serta menutup gap backend aktual. Kode saat ini tetap sumber kebenaran mengenai perilaku yang sudah ada. Tech spec ini menjadi sumber kebenaran untuk perubahan berikutnya setelah disetujui.
+
+## 1. Kondisi awal dan target
+
+### 1.1 Kondisi kode aktual
+
+- Server berupa modular monolith Go dengan layer `domain`, `store`, `httpapi`, dan `ops`.
+- Runtime server masih memakai beberapa store memori serta persistensi ulang seluruh bundle JSON melalui `STATE_FILE`. PostgreSQL yang sudah diputuskan belum menjadi runtime.
+- Web memakai Preact, TypeScript, Vite, CSS tunggal, dan adapter API manual.
+- Android memakai Kotlin/XML, Room 2.6.1, `HttpURLConnection`, JSON manual, serta beberapa Activity terpisah.
+- Fungsi inti pesanan meja, klaim/verifikasi QRIS, POS tunai, antrean, sync, kas, closing, persistence, backup, dan integrasi sebagian sudah ada.
+- UI web baru mengikuti sebagian alur mockup. UI Android masih form dan Activity operasional dasar, belum shell enam halaman.
+
+### 1.2 Target arsitektur
+
+```text
+Browser pelanggan ─HTTPS─┐
+                         ├─ Caddy ─ Go API modular monolith ─ PostgreSQL
+Android kasir/admin ─HTTPS┘                 │
+                                            ├─ persistent job worker
+                                            ├─ media filesystem
+                                            └─ Sheets, Drive, Telegram
+
+Android: XML View shell ─ repositories ─ Room/outbox ─ API
+Web: route pages ─ presentational components ─ typed API adapter
+```
+
+- Server resmi: waktu, role, harga, status, pembayaran, antrean, kas, versi, dan audit.
+- Room resmi untuk fakta lokal yang belum dikirim, draf, cursor, cache, outbox, dan print queue. Label UI wajib membedakan lokal dari diterima server.
+- SSE hanya sinyal. Android mengambil data resmi melalui REST sejak cursor terakhir.
+- Integrasi eksternal dan printer tidak berada dalam transaksi utama.
+- Reserve tetap tidak aktif.
+
+## 2. Prinsip implementasi
+
+1. Perubahan bisnis melewati use case dan transaksi, bukan handler atau View.
+2. Satu tindakan memakai satu identitas tetap sejak sebelum I/O sampai hasil final.
+3. Catatan uang, pembayaran, refund, koreksi, opening, closing, dan audit bersifat append-only.
+4. Status pembayaran, pengerjaan, pencetakan, serta sinkronisasi disimpan sebagai dimensi terpisah.
+5. Perubahan skema bersifat expand, migrate, verify, contract. Tidak ada destructive migration untuk fakta transaksi.
+6. Kontrak baru additive minimal satu siklus Android agar APK stabil sebelumnya tetap berjalan.
+7. Tidak menambah framework bila stdlib atau native platform cukup.
+8. Mockup menentukan hierarchy dan perilaku visual. Mockup tidak menentukan nominal, credential, atau state produksi.
+
+## 3. Arsitektur per platform
+
+Arsitektur wajib berbentuk layered architecture dengan modul bernama fitur. Layer menjawab **jenis tanggung jawab**, sedangkan nama file menjawab **fitur bisnis**. Nomor fase, nomor task, aktor umum seperti `customer`, dan nama layar tidak boleh menjadi tempat menumpuk seluruh logika.
+
+Aturan dependensi bersama:
+
+```text
+Presentation/transport → application → domain
+                              ↓
+                    ports/interfaces
+                              ↑
+             infrastructure/data adapters
+```
+
+- Domain tidak mengimpor presentation, transport, database, Android, browser, atau integrasi.
+- Application mengoordinasikan use case dan hanya bergantung pada domain serta port.
+- Infrastructure mengimplementasikan port. Infrastructure tidak dipanggil langsung oleh UI atau handler.
+- Presentation/transport menerjemahkan input dan output. Layer ini tidak memutuskan aturan bisnis.
+- Wiring dilakukan hanya pada composition root setiap aplikasi.
+- Dependensi silang fitur hanya melalui kontrak application/domain yang jelas, bukan membaca tabel, store, state, atau komponen fitur lain secara langsung.
+
+### 3.1 Backend Go
+
+#### 3.1.1 Bentuk arsitektur
+
+Backend tetap satu modular monolith. Modul bukan microservice dan tidak memiliki database terpisah. Satu transaksi PostgreSQL boleh menyentuh beberapa modul bila invariant memang lintas modul, misalnya pembayaran, antrean, dan ledger kas.
+
+```text
+HTTP request
+    │
+    ▼
+httpapi handler
+    │ request DTO + authenticated actor
+    ▼
+application use case
+    │ domain command + repository ports
+    ├──────────────► domain rules
+    │
+    ▼
+PostgreSQL transaction + repository adapters
+    │
+    ├─ business rows
+    ├─ processed action
+    ├─ audit/change log
+    └─ outbox job
+          │ after commit
+          ▼
+      worker/ops adapters
+```
+
+#### 3.1.2 Struktur folder target
+
+```text
+apps/server/
+  cmd/
+    server/                 composition root API
+    worker/                 composition root pekerjaan pendukung
+  internal/
+    domain/                 model dan aturan murni per fitur
+      access.go
+      catalog.go
+      session.go
+      order.go
+      payment.go
+      fulfillment.go
+      cash.go
+      refund.go
+      print.go
+      sync.go
+    application/            use case dan port
+      access.go
+      catalog.go
+      session.go
+      order.go
+      payment.go
+      fulfillment.go
+      cash.go
+      refund.go
+      print.go
+      sync.go
+      ports.go
+    httpapi/                adapter masuk REST/SSE
+      handlers_access.go
+      handlers_catalog.go
+      handlers_session.go
+      handlers_orders.go
+      handlers_payments.go
+      handlers_fulfillment.go
+      handlers_cash.go
+      handlers_refunds.go
+      handlers_print.go
+      handlers_sync.go
+      middleware_*.go
+      server.go
+    postgres/               adapter keluar PostgreSQL
+      transaction.go
+      access.go
+      catalog.go
+      session.go
+      order.go
+      payment.go
+      fulfillment.go
+      cash.go
+      refund.go
+      print.go
+      sync.go
+      migrations/
+    ops/                    adapter media, backup, ekspor, alert
+      media.go
+      backup.go
+      export.go
+      alert.go
+    config/                 parsing dan validasi konfigurasi
+```
+
+Folder `store/` aktual adalah jembatan migrasi. Use case bisnis dipindahkan ke `application/`; akses PostgreSQL masuk `postgres/`. Setelah cutover dan adapter JSON dihapus, `store/` tidak menjadi layer permanen kedua.
+
+#### 3.1.3 Tanggung jawab layer
+
+| Layer | Boleh | Dilarang |
+|---|---|---|
+| `domain` | entity/value object, invariant, transition, perhitungan uang murni, error domain | HTTP status, JSON DTO, SQL, env, filesystem, waktu global langsung |
+| `application` | use case, permission bisnis, transaction boundary, idempotensi, koordinasi repository, clock/ID port | parsing HTTP, query SQL, format UI, webhook langsung |
+| `httpapi` | auth transport, DTO, validasi bentuk, body limit, mapping problem+json, pagination parameter | hitung total, ubah status langsung, akses SQL/map/store internal |
+| `postgres` | SQL, locking, constraint mapping, repository, keyset query, transaction runner | aturan role/UI, mengirim webhook, menentukan transition bisnis |
+| `ops` | file media, backup, Sheets, Drive, Telegram melalui job | dipanggil sebelum commit, mengubah fakta transaksi utama |
+| `cmd` | membuat dependency, config, lifecycle, graceful shutdown | aturan bisnis dan query |
+
+#### 3.1.4 Ownership dan komunikasi modul
+
+- Access memiliki user, credential, staff session, device, role.
+- Catalog memiliki kategori, menu, pilihan, media relation, availability.
+- Session memiliki opening, stop orders, closing, cash count reference.
+- Order memiliki order, item snapshot, checkout window, queue ticket.
+- Payment memiliki claim, payment, verification, allocation.
+- Fulfillment memiliki requirement, production, delivery.
+- Cash memiliki account, ledger, transfer, count.
+- Refund/correction memiliki hak refund, disbursement, dan record koreksi.
+- Print memiliki intent serta audit attempt. Bluetooth tetap milik Android.
+- Sync memiliki processed action, conflict, change log, cursor.
+- Operations memiliki job ekspor, backup, media processing, alert.
+
+Contoh lintas modul: `VerifyQRIS` berada di application payment. Use case memanggil rule payment, mengunci order melalui port, menyimpan payment, meminta order memberi antrean, menulis change/audit, lalu commit satu transaksi. Handler tidak memanggil repository payment dan order sendiri-sendiri.
+
+#### 3.1.5 Composition root dan pengujian
+
+- `cmd/server/main.go` menjadi satu-satunya wiring HTTP, application service, PostgreSQL repository, clock, ID generator, serta publisher.
+- `cmd/worker/main.go` me-wire outbox repository dan adapter eksternal.
+- Domain diuji tanpa DB.
+- Application diuji memakai fake port kecil, bukan mock HTTP.
+- PostgreSQL diuji sebagai integration test dengan migration nyata.
+- Handler diuji sebagai contract/transport test memakai application fake atau server integration.
+- Tidak membuat interface untuk satu fungsi internal. Interface dibuat pada boundary I/O atau ketika test membutuhkan substitusi.
+
+### 3.2 Web Preact
+
+#### 3.2.1 Bentuk arsitektur
+
+Web memakai container/presentational architecture dengan domain logic murni. Tidak memakai global store, service locator, atau fetch dari komponen.
+
+```text
+hash URL + browser event
+          │
+          ▼
+app route parser
+          │
+          ▼
+page container
+   ├─ application controller functions
+   ├─ domain rules/view mapping
+   ├─ API adapter
+   └─ session persistence adapter
+          │
+          ▼
+presentational components
+```
+
+#### 3.2.2 Struktur folder target
+
+```text
+apps/web/src/
+  app.tsx                         route parser + composition root
+  pages/
+    MenuPage.tsx
+    CartPage.tsx
+    PaymentPage.tsx
+    OrdersPage.tsx
+    OrderDetailPage.tsx
+  components/customer/
+    shell/
+      CustomerHeader.tsx
+      BottomAction.tsx
+      StatusNotice.tsx
+    menu/
+      MenuBrowser.tsx
+      MenuCard.tsx
+      OptionSheet.tsx
+    cart/
+      CartView.tsx
+      CartItem.tsx
+    order/
+      PaymentView.tsx
+      OrdersList.tsx
+      OrderDetail.tsx
+    common/
+      ConfirmDialog.tsx
+      EmptyState.tsx
+      LoadingState.tsx
+  lib/
+    api.ts                        HTTP transport + DTO parser
+    routes.ts                     parse/build hash URL
+    cart.ts                       aturan keranjang murni
+    order-status.ts               state → label/action/view model
+    persistence.ts                sessionStorage adapter/versioning
+    polling.ts                    scheduler murni dan policy
+    money.ts                      format rupiah, tanpa hitung bisnis
+  styles/
+    tokens.css
+    base.css
+    components.css
+    pages.css
+  assets/
+    fonts/
+    fallback-menu.*
+```
+
+Subfolder komponen boleh dibuat saat komponennya benar-benar ada. Tidak membuat barrel file, hook abstrak, atau folder kosong untuk kemungkinan masa depan.
+
+#### 3.2.3 Tanggung jawab layer
+
+| Bagian | Boleh | Dilarang |
+|---|---|---|
+| `app.tsx` | membaca hash, memilih page, wiring adapter | fetch bisnis, cart logic, JSX satu layar penuh |
+| `pages` | state layar, efek, polling, koordinasi API/persistence, menyusun komponen | markup kartu/modal panjang, menghitung total resmi, akses DOM manual tanpa alasan |
+| `components` | props masuk, event keluar, semantic HTML, state visual lokal seperti buka/tutup accordion | import `api`, fetch, sessionStorage, timer/polling, aturan transaksi |
+| `lib` domain | fungsi murni cart/status/route/policy, DTO ke view model | Preact state, DOM, network |
+| `lib/api.ts` | fetch tunggal, parser runtime, DTO, error mapping, abort | label UI, navigasi, cart state |
+| `lib/persistence.ts` | envelope versi, scope key, validasi/migrasi data browser | menentukan status resmi atau menyimpan secret |
+| `styles` | token dan kelas semantik | nilai warna/spacing ad hoc pada JSX |
+
+#### 3.2.4 Ownership state
+
+- URL memiliki halaman aktif dan ID resource.
+- Server memiliki order, harga, fee, deadline, payment, antrean, progress, refund.
+- Page memiliki loading/error/filter/modal selection dan snapshot query saat ini.
+- `sessionStorage` memiliki konfirmasi meja, cart, pending request identity, dan active order IDs dalam envelope berversi.
+- Komponen hanya memiliki state visual sesaat yang tidak perlu dipulihkan.
+- Tidak ada dua sumber state resmi. Data cache selalu dapat diganti hasil server.
+
+#### 3.2.5 Alur contoh
+
+Checkout:
+
+1. `CartPage` meminta `lib/cart` memvalidasi bentuk lokal.
+2. `persistence` menyimpan `submission_id`, `order_id`, item IDs, dan payload sebelum network.
+3. `api.createOrder` mengirim DTO serta Idempotency-Key.
+4. DTO response diparse dan diubah ke view model.
+5. Page berpindah ke route payment berdasarkan ID resmi.
+6. Bila respons putus, page memanggil lookup submission/order dengan ID sama. Tidak membuat ID baru.
+7. `PaymentView` hanya merender props dan memancarkan event klaim.
+
+#### 3.2.6 Aturan review web
+
+- Tidak ada `fetch` di luar `lib/api.ts`.
+- Tidak ada `sessionStorage` di luar `lib/persistence.ts`.
+- Tidak ada timer di komponen presentasional.
+- Tidak ada raw enum backend di JSX.
+- Tidak ada nominal/fee/deadline resmi yang dihitung dari konstanta UI.
+- Page lebih dari kira-kira 300 baris atau JSX kompleks wajib dipecah berdasarkan komponen nyata, bukan wrapper kosong.
+- Test component memakai props/fixture view model. Contract test memakai payload endpoint aktual.
+
+### 3.3 Android Kotlin
+
+#### 3.3.1 Bentuk arsitektur
+
+Android memakai presentation, application, domain, data. Satu shell Activity bukan berarti satu kelas besar. Setiap destination memiliki controller dan immutable screen state sendiri.
+
+```text
+Activity/XML View
+      │ UI event
+      ▼
+Screen controller / application use case
+      │
+      ├────────► domain rules
+      │
+      ▼
+Repository port
+      ▲
+      │ implemented by
+Room + API + Keystore + Bluetooth adapters
+```
+
+#### 3.3.2 Struktur package target
+
+```text
+com.thekujie.pos/
+  ui/
+    login/
+      LoginActivity.kt
+      LoginRenderer.kt
+    shell/
+      MainActivity.kt
+      ShellState.kt
+      Destination.kt
+    pos/
+      PosController.kt
+      PosState.kt
+      PosRenderer.kt
+    queue/
+      QueueController.kt
+      QueueState.kt
+      QueueRenderer.kt
+    catalog/
+      CatalogController.kt
+      CatalogState.kt
+      CatalogRenderer.kt
+    cash/
+      CashController.kt
+      CashState.kt
+      CashRenderer.kt
+    history/
+      HistoryController.kt
+      HistoryState.kt
+      HistoryRenderer.kt
+    settings/
+      SettingsController.kt
+      SettingsState.kt
+      SettingsRenderer.kt
+    common/
+      DialogHost.kt
+      UiText.kt
+      TicketBuilder.kt
+  application/
+    auth/
+    session/
+    order/
+    payment/
+    fulfillment/
+    cash/
+    catalog/
+    print/
+    sync/
+  domain/
+    auth/
+    session/
+    order/
+    payment/
+    fulfillment/
+    cash/
+    catalog/
+    print/
+    sync/
+  data/
+    api/
+      ApiClient.kt
+      dto/
+      parser/
+    room/
+      PosDatabase.kt
+      entity/
+      dao/
+      migration/
+    repository/
+    sync/
+    auth/
+      SecureTokenStore.kt
+    printer/
+      BluetoothPrinter.kt
+      EscPosEncoder.kt
+```
+
+Folder hanya dibuat saat file pertamanya dibutuhkan. Pemecahan package mengikuti fitur nyata, bukan satu package `util` atau `common` besar.
+
+#### 3.3.3 Tanggung jawab layer
+
+| Layer | Boleh | Dilarang |
+|---|---|---|
+| `ui` | bind View, event listener, render immutable state, navigation/modal, format presentasi | HTTP, DAO, JSON, keputusan uang/status, membuat action ID saat retry |
+| `application` | use case, controller, koordinasi repository, request identity, state reduction | Android View, SQL, `JSONObject`, Bluetooth socket |
+| `domain` | data type dan aturan murni, transition, validasi, money calculation | `android.*`, Room annotation, network, waktu global langsung |
+| `data/api` | HTTP, DTO, parser, auth header, timeout, error mapping | mengubah View atau menentukan label UI |
+| `data/room` | entity, DAO, migration, transaksi lokal | aturan role atau transition bisnis |
+| `data/repository` | menggabungkan API, Room, cache sesuai kontrak application | menghidupkan sesi cache ketika server resmi menyatakan null |
+| `data/sync` | outbox claim/push/ACK/pull/cursor/epoch | menghapus conflict/rejected/unknown diam-diam |
+| `data/printer` | Bluetooth, ESC/POS, attempt result | menandai order selesai atau pembayaran sah |
+
+#### 3.3.4 Ownership state
+
+- Server memiliki fakta resmi dan permission.
+- Room memiliki draf, cache berlabel, outbox, cursor, conflict, print queue, dan data resmi terakhir yang tersinkron.
+- Controller memiliki `ScreenState` untuk loading, selection, filter, modal, validation, dan hasil operasi.
+- Activity shell memiliki destination aktif, user display, connection/sync summary, serta modal host.
+- View tidak menjadi state store. Nilai input penting dipindah ke controller/draf sebelum navigasi atau process death.
+- Token hanya di `SecureTokenStore`, bukan Room atau state UI.
+
+#### 3.3.5 Alur contoh
+
+POS tunai/offline:
+
+1. `PosRenderer` memancarkan event Simpan.
+2. `PosController` meminta domain memvalidasi cart, pembulatan, tender, dan kembalian.
+3. Application membuat `client_object_id` serta `action_id` sekali.
+4. Repository menjalankan satu Room transaction untuk draf/order lokal dan outbox.
+5. Setelah commit lokal berhasil, state berubah menjadi Tersimpan lokal dan cart boleh dibersihkan.
+6. Sync engine mengirim action ID yang sama.
+7. ACK accepted/duplicate mengubah state resmi lokal; conflict/rejected/unknown dipertahankan untuk review.
+8. Renderer menampilkan makna state tanpa menyatakan lunas sebelum server mengesahkan.
+
+Cetak:
+
+1. Application membuat PrintJob deterministik dari snapshot ticket.
+2. Room menyimpan job sebelum Bluetooth I/O.
+3. Printer adapter membuat attempt dan mengirim byte.
+4. Result success/failed/unknown disimpan. Unknown tidak diulang otomatis.
+5. Server menerima audit result melalui outbox terpisah. Printer tidak mengubah state order langsung.
+
+#### 3.3.6 Aturan review Android
+
+- Activity tidak mengimpor DAO, `JSONObject`, `HttpURLConnection`, atau `BluetoothSocket`.
+- Renderer/controller tidak mengakses singleton database secara langsung.
+- Repository tidak mengembalikan DTO/JSON ke UI.
+- Semua write lokal penting memakai `@Transaction`.
+- Semua retry memakai ID awal yang sama.
+- Tidak ada `GlobalScope`, network main thread, `URL.readText`, destructive migration, atau cleartext release.
+- File sekitar 300 baris ditinjau untuk dipisah berdasarkan tanggung jawab. Bukan dipotong mekanis.
+- Domain test berjalan sebagai JVM test tanpa Android runtime.
+
+### 3.4 Kontrak lintas platform dan ownership akhir
+
+| Fakta | Pemilik resmi | Cache/presentasi |
+|---|---|---|
+| user, role, sesi staf | server access | Keystore + display state Android |
+| meja dan customer session | server | cookie browser; token QR bukan credential order |
+| katalog, harga, fee | server catalog | web session state; Room cache |
+| cart/draf belum dikirim | browser atau Room sesuai platform | bukan fakta server |
+| order dan snapshot | server order | web query state; Room cache |
+| payment dan refund | server payment/refund | view model web/Android |
+| antrean dan progress | server order/fulfillment | Room cache, UI ringkas web |
+| kas dan closing | server cash/session | Room cache |
+| outbox Android | Room | server processed action setelah push |
+| print queue fisik | Room Android | server hanya intent/audit result |
+| backup, ekspor, alert | server operations | tidak mengubah transaksi utama |
+
+Satu fitur tidak boleh memiliki implementasi aturan yang berbeda di web, Android, dan server. Klien boleh melakukan validasi cepat untuk UX, tetapi server menjalankan validasi yang sama secara otoritatif. Perhitungan tampilan yang berisiko berbeda, seperti total, fee, deadline, payment state, dan queue assignment, selalu memakai hasil server.
+
+### 3.5 Enforcement arsitektur saat implementasi
+
+Setiap task dan review wajib menyebut:
+
+1. fitur dan layer yang berubah;
+2. sumber state resmi;
+3. port/kontrak yang dipakai;
+4. transaction boundary dan idempotency identity bila mutasi;
+5. migration serta rollback bila penyimpanan berubah;
+6. test pada domain, application, adapter, dan acceptance sesuai dampaknya.
+
+Perubahan ditolak bila:
+
+- handler, page, Activity, atau renderer berisi aturan bisnis;
+- domain mengimpor layer luar;
+- UI mengakses DB/network langsung;
+- adapter menentukan permission atau transition bisnis;
+- modul membaca storage internal modul lain tanpa use case/port;
+- satu fakta memiliki dua sumber resmi;
+- file dinamai fase/task atau menjadi penampung lintas fitur;
+- abstraction dibuat tanpa boundary nyata atau implementasi kedua yang dibutuhkan.
+
+Aturan ini juga wajib diselaraskan ke `docs/development-standard.md` saat tech spec disetujui, sebelum implementasi dimulai.
+
+## 4. Model state dan invariant
+
+### 4.1 Dimensi state
+
+| Dimensi | Nilai utama |
+|---|---|
+| Sesi operasional | `active_accepting`, `stopped_accepting`, `pending_close`, `closed` |
+| Siklus order | `awaiting_payment`, `awaiting_verification`, `queued`, `completed`, `expired`, `cancelled` |
+| Pembayaran | `unpaid`, `partial`, `not_found`, `late_arrival`, `verified`, `partially_refunded`, `refunded` |
+| Pengerjaan ringkas | `not_queued`, `queued`, `in_progress`, `ready_partial`, `completed` |
+| Cetak | `not_requested`, `pending`, `succeeded`, `failed`, `unknown`, `manual` |
+| Sync | `pending`, `sending`, `accepted`, `duplicate`, `blocked_dependency`, `conflict`, `rejected`, `quarantined`, `unknown` |
+
+Enum klien memiliki fallback `Unknown(raw)` agar server dapat berkembang tanpa crash. Klien tidak menggabungkan dimensi menjadi enum order baru.
+
+### 4.2 Invariant database dan domain
+
+- Maksimal satu sesi operasional belum closed.
+- Customer session acak unik per browser. `table_id` bukan identitas sesi.
+- Maksimal satu order belum lunas aktif per customer session sesuai kebijakan produk.
+- Harga, nama, opsi, work group, biaya, dan pembulatan disalin sebagai snapshot order.
+- Klaim bayar bukan pembayaran sah.
+- Referensi QRIS unik dalam konteks akun penerima. Satu referensi tidak melunasi dua order.
+- Nomor antrean dibuat sekali setelah pembayaran sah, unik per sesi operasional.
+- Pembayaran partial tidak mendapat antrean.
+- `produced <= required`; `delivered <= produced`; completed hanya jika semua grup diserahkan.
+- Transfer kas membuat dua ledger entry seimbang dalam satu transaksi.
+- Refund kumulatif tidak melebihi hak dari alokasi pembayaran.
+- Closing memakai cash count laci milik sesi dan ledger cutoff yang sah.
+- Semua mutasi memiliki identitas, scope, actor, canonical request hash, outcome, serta result tersimpan.
+
+## 5. PostgreSQL dan migrasi runtime JSON
+
+### 5.1 Database target
+
+PostgreSQL adalah database pusat sesuai keputusan system design. JSON `STATE_FILE` hanya jembatan development dan sumber migrasi awal, bukan target produksi.
+
+Kelompok tabel:
+
+- akses: `staff_users`, `staff_sessions`, `registered_devices`
+- sesi: `operational_sessions`, `cash_counts`
+- pelanggan/meja: `customer_sessions`, `cafe_tables`
+- katalog: `categories`, `work_groups`, `menu_items`, `option_groups`, `options`, `menu_option_groups`
+- media: `media_objects`, `menu_media`
+- pesanan: `orders`, `order_items`, `order_item_options`, `checkout_windows`, `queue_tickets`
+- pembayaran: `payment_claims`, `payments`, `payment_verifications`, `payment_allocations`
+- pengerjaan: `work_requirements`, `work_progress_events`
+- refund/koreksi: `refunds`, `refund_disbursements`, `corrections`
+- kas: `cash_accounts`, `cash_ledger_entries`, `cash_transfers`
+- cetak: `print_jobs`, `print_attempts`
+- sync/audit: `processed_actions`, `sync_conflicts`, `audit_events`, `publication_state`, `change_log`
+- pekerjaan pendukung: `outbox_jobs`, `export_manifests`
+
+JSONB hanya untuk payload action, metadata aman, atau snapshot ekstensi. State utama memakai kolom relasional.
+
+### 5.2 Constraint dan indeks
+
+- Partial unique untuk satu sesi aktif.
+- Partial unique untuk order unpaid/partial aktif per customer session.
+- Unique `(receiving_account_id, provider_reference)`.
+- Unique `(operational_session_id, queue_number)`.
+- Unique `(scope_type, scope_id, action_id)`.
+- FK historis memakai RESTRICT; master dinonaktifkan, bukan cascade delete.
+- Ledger append-only; koreksi memakai reversal/reference entry.
+- Indeks awal mengikuti pola sesi/status/waktu/id, kode order, antrean, QRIS, action ID, publication position, job availability, dan account/time.
+
+Target algoritmik query terindeks: pencarian O(log N), pembacaan halaman O(K), memori aplikasi O(K). K maksimum 100.
+
+### 5.3 Tahap migrasi
+
+1. Bekukan BackupBundle v1, backup, checksum, dan uji restore.
+2. Tambah schema PostgreSQL, constraint, indeks, serta `migration_version`.
+3. Import state JSON dalam satu transaksi sambil mempertahankan ID, kode, antrean, nominal, dan audit.
+4. Jalankan shadow read dan laporan rekonsiliasi. Tidak melakukan dual-write jangka panjang.
+5. Maintenance singkat: stop write, final import, alihkan `DATABASE_URL`.
+6. Verifikasi count, checksum uang, sesi aktif, referensi QRIS, antrean, saldo, dan audit sebelum membuka write.
+7. Pertahankan bundle pra-cutover read-only sampai satu siklus backup/restore PostgreSQL lulus.
+8. Hapus fallback JSON pada rilis terpisah.
+
+Down migration tidak menghapus fakta transaksi. Rollback binary hanya jika schema tetap kompatibel.
+
+## 6. Transaksi, konkurensi, dan idempotensi
+
+- `processed_actions` menyimpan scope, action ID, canonical request hash server, actor, outcome, response, dan waktu.
+- Duplicate diperiksa sebelum version/deadline agar retry sukses lama tetap mendapat hasil lama.
+- ID sama dengan payload berbeda menghasilkan `IDEMPOTENCY_KEY_REUSED` tanpa efek baru.
+- Satu action adalah satu transaksi DB.
+- Aggregate dikunci `SELECT ... FOR UPDATE` dengan urutan konsisten: publication state, session, order/payment, cash account.
+- `expected_versions` wajib untuk master, session, work progress, serta koreksi sensitif uang.
+- Constraint DB menjadi pertahanan terakhir untuk sesi, referensi QRIS, antrean, action, payment, refund, dan transfer.
+- Posisi `change_log` dinaikkan dalam transaksi yang sama. SSE dikirim setelah commit.
+- Sync batch maksimal awal 25 action, pull maksimal 100 perubahan, request maksimal 256 KiB. Action independen boleh lanjut; dependency gagal menjadi blocked.
+- Hasil tidak pasti diperiksa melalui submission/action ID lalu retry ID sama.
+- Refund fisik, uang fisik, dan print unknown tidak diulang otomatis.
+
+## 7. Kontrak API
+
+### 7.1 Konvensi
+
+- Base `/api/v1`, HTTPS produksi.
+- JSON sukses: `data` dan `meta.server_time`, `request_id`.
+- Daftar: `items`, `next_cursor`, `has_more`.
+- Error `application/problem+json` RFC 9457 dengan `code`, `retryable`, `required_action`, dan field detail aman.
+- Uang integer rupiah. Waktu RFC 3339 UTC, ditampilkan WIB.
+- Body maksimum 1 MiB serta batas domain eksplisit.
+- Mutasi pelanggan cookie wajib Origin/CSRF. Mutasi staf memakai action envelope.
+
+### 7.2 Perubahan kontrak pelanggan
+
+- `POST /customer/sessions`: membuat/melanjutkan sesi cookie browser, tidak mencari sesi berdasarkan meja.
+- `POST /customer/orders`: wajib Idempotency-Key/submission ID tetap.
+- `GET /customer/submissions/{id}`: memastikan hasil kiriman tidak pasti.
+- `POST /customer/orders/{id}/payment-claims`: idempotent.
+- `GET /customer/orders` dan detail menambah payment state, fulfillment summary, refund summary, antrean, deadline, receipt metadata.
+- `GET /customer/orders/{id}/receipt`: bukti transaksi setelah pembayaran sah.
+- Katalog menambah description, image variants, display order, fee/config revision.
+- Checkout menambah konfigurasi QRIS resmi, merchant, payload/image, serta server time.
+
+### 7.3 Perubahan kontrak staf/admin
+
+- Semua mutasi lama diarahkan ke `POST /staff/actions` atau use case action yang sama.
+- Tambah action `order.create_qris_sale` untuk POS QRIS online tanpa sesi meja.
+- Tambah sesi historis dan history terfilter/keyset untuk kasir serta admin sesuai role.
+- Tambah CRUD/deaktivasi/reset akses user melalui action admin.
+- Tambah katalog admin, media menu, settings, refund umum, correction, print job/result/manual/reprint.
+- Tambah `GET /sync/actions/{action_id}` dan `/sync/conflicts`.
+- Endpoint list order, history, kas, print memakai keyset cursor bertanda tangan, default 50, maksimum 100, urutan stabil `(created_at,id)`.
+
+### 7.4 POS QRIS
+
+`order.create_qris_sale` membuat dalam satu transaksi:
+
+- order `source=counter`
+- item dan snapshot
+- checkout QRIS 15 menit
+- status awaiting payment
+- processed action dan change log
+
+Wajib online karena deadline, harga, konfigurasi QRIS, serta deduplikasi berasal dari server. Saat offline Android hanya menyimpan draf. Verifikasi tetap manual tanpa payment gateway.
+
+## 8. Media menu
+
+- Admin mengunggah multipart JPEG, PNG, atau WebP. Batas awal 2 MiB, keputusan final dicatat pada tasks sebelum implementasi.
+- Server mendecode dan memeriksa MIME, dimensi, pixel bomb, lalu membuang metadata.
+- Nama file dibuat server. File ditulis temp, fsync, lalu atomic rename.
+- Object memakai SHA-256 content address. DB menyimpan MIME, byte, width, height, hash, dan status.
+- URL immutable menyediakan thumb/card variant dengan cache immutable.
+- Penggantian foto tidak mengubah snapshot transaksi.
+- Detach menandai orphan; garbage collection berjalan setelah retensi.
+- Web memakai width/height, aspect ratio, lazy loading, async decode, dan fallback lokal.
+
+## 9. Web
+
+### 9.1 State dan persistence
+
+- `sessionStorage`, bukan `localStorage`, memakai envelope versi per customer session/table scope.
+- Simpan konfirmasi meja, cart, service type, pending checkout payload, active order IDs, dan filter opsional.
+- Persist order ID serta item ID sebelum POST pertama. Hapus pending hanya setelah server mengakui atau lookup memastikan status.
+- Data rusak/versi lama dibuang aman atau dimigrasi fungsi murni.
+- `BroadcastChannel` native mencegah checkout ganda lintas tab.
+- Snapshot lokal hanya fallback berlabel; detail resmi selalu fetch berdasarkan rute.
+
+### 9.2 Typed boundary
+
+- DTO terpisah dari view model.
+- Parser runtime ringan dibuat manual pada `lib/api.ts`; dependency schema baru tidak ditambah.
+- Mapping status memakai discriminated union dan exhaustive mapping.
+- Nominal, deadline, fee, antrean, QRIS, dan status selalu server-authoritative.
+
+### 9.3 Design system
+
+Token CSS `:root`:
+
+- leaf `#327A32`, ink `#203C2C`, cream `#F6F8EF`, paper `#FFFFFF`
+- soft `#E4F3D4`, line `#D8E5CE`, muted `#586E50`
+- info `#2468B5`, attention `#8B5A14`, error `#A33E32`, success `#356231`
+- spacing 4, 8, 12, 16, 24, 32
+- radius 10, 14, 18, 22
+- touch minimum 44 CSS px
+
+Nunito self-hosted WOFF2 dengan fallback `ui-rounded, system-ui`. Tidak memakai import font runtime, library ikon, atau CSS mockup utuh.
+
+Shell mobile-first maksimum 412 px. Layar lebar hanya memberi frame/background. Gunakan `100dvh`, safe-area inset, internal scroll, sticky action, dan breakpoint tinggi pendek. Tidak ada overflow viewport horizontal pada 320 sampai 412 px.
+
+### 9.4 Aksesibilitas
+
+- Dialog native bila cukup; initial focus, focus trap, Escape, restore focus.
+- `aria-pressed` untuk kategori dan layanan.
+- `aria-live` untuk jumlah/status, alert untuk kegagalan.
+- `focus-visible`, reduced motion, teks+ikon+bentuk untuk status.
+- Keyboard tidak menutup aksi utama.
+
+### 9.5 Polling
+
+- Deadline dihitung dari `server_time` dan `deadline_at`.
+- Awaiting payment/verification: 3 detik.
+- Queued/in progress: 5 detik.
+- Hentikan pada completed/cancelled/refunded/expired atau tab hidden.
+- Saat visible/online, fetch segera.
+- Abort request lama; tidak overlap; failure backoff sampai 15 detik dengan jitter.
+- Verified bukan terminal.
+
+## 10. Android
+
+### 10.1 Layout dan resources
+
+- `layout-land/activity_main.xml`: shell.
+- `layout-port/activity_main.xml`: hanya logo, status penyimpanan aman, dan arahan memutar perangkat.
+- Hapus `screenOrientation=landscape` agar portrait gate dapat tampil.
+- `sw600dp` untuk tablet. Default landscape HP memakai sidebar 64 dp dan layout adaptif.
+- Tablet: header 68 dp, sidebar 82 dp, panel scroll internal.
+- POS dua panel. HP landscape mempertahankan fungsi dengan proporsi 55/45 atau pane switch pada Antrean.
+- Insets memakai API platform. Target sentuh minimum 48 dp.
+
+Resources wajib: `colors.xml`, `dimens.xml`, `styles.xml`, `strings.xml`, shape drawable, serta font lokal bila lisensi tersedia. Tidak ada warna, spacing, radius, string pengguna, atau ukuran teks ad hoc di Kotlin/layout.
+
+### 10.2 Network dan typing
+
+- Pertahankan `HttpURLConnection` dan `org.json` platform.
+- Satu `ApiClient` menangani timeout, auth, JSON, URL encoding, request ID, refresh terserialisasi, serta error mapping.
+- Data class dan parser ketat per endpoint. Uang `Long`, waktu ISO-8601, ID opaque, enum unknown-safe.
+- Result: Success, HttpError, NetworkError, ParseError, Unauthorized, Conflict, UnknownCommit.
+- Katalog tidak lagi memakai `URL.readText()` langsung.
+
+### 10.3 Auth dan cache
+
+- Login wajib online.
+- Access/refresh token disimpan AES-GCM memakai Android Keystore; SharedPreferences hanya ciphertext, IV, metadata.
+- Token tidak masuk Room, log, URL, Bundle, atau crash text.
+- Satu refresh terserialisasi untuk 401. Gagal, dicabut, atau user nonaktif menghapus token dan kembali login.
+- `currentSession=null` dari server menimpa cache. Cache memiliki `lastConfirmedAt` dan label offline; tidak boleh menghidupkan sesi lama.
+- `allowBackup=false` untuk data aplikasi.
+
+### 10.4 Room dan outbox
+
+- Aktifkan `exportSchema=true`, commit schema JSON, sediakan Migration eksplisit dari v3, larang destructive migration.
+- Draf bisnis dan outbox ditulis satu `@Transaction` sebelum UI menyatakan tersimpan.
+- `client_object_id` dan `action_id` dibuat sekali sebelum I/O serta tidak berubah saat fallback/retry.
+- Sequence memakai counter persisten per device, bukan timestamp.
+- Rejected, conflict, quarantined, dan unknown tidak dihapus otomatis.
+- Claim batch serta ACK dilakukan atomik. Pull cursor, epoch, changes disimpan satu transaksi.
+- Epoch berubah memicu bootstrap ulang tanpa menghapus outbox/print queue.
+- UI membersihkan input hanya setelah write lokal atau server terbukti berhasil.
+- Worker sync satu thread saat aplikasi operasional aktif. WorkManager belum ditambah karena kebutuhan background di luar sesi belum terbukti.
+
+### 10.5 Printer ECO80BT
+
+- Native Bluetooth RFCOMM SPP dan encoder ESC/POS, tanpa SDK baru.
+- Utamakan perangkat paired. Permission runtime mengikuti API 26 sampai 35.
+- Room menyimpan PrintJob dan attempts: source, kind, payload snapshot, printer address, state, timestamps, error, original job untuk reprint.
+- Success hanya setelah semua byte ditulis/flush dan socket ditutup tanpa error.
+- Putus saat write menjadi unknown, tidak auto-reprint.
+- Retry/reprint membuat attempt baru; reprint memakai nomor sama dan label CETAK ULANG.
+- Manual mencatat alasan, pelaku, penerima, waktu, dan rekonsiliasi.
+- Test print tidak terkait transaksi.
+
+## 11. Keamanan
+
+### 11.1 Trust boundary
+
+Semua input browser, Android, waktu perangkat, role payload, nominal, QR token, order ID, dan hasil offline tidak tepercaya. Server mengambil actor/role dari autentikasi dan memvalidasi seluruh state transition.
+
+### 11.2 Staf
+
+- Opaque token acak 256-bit, expiry absolut 8 jam, idle timeout 30 menit, revocation per user/device.
+- Login lockout tetap 5 kegagalan/5 menit per username, ditambah bucket per IP/perangkat.
+- Menonaktifkan/reset user mencabut seluruh sesi aktif.
+- Pesan login tidak membedakan akun tidak ada dan nonaktif.
+
+### 11.3 Pelanggan dan CSRF
+
+- Cookie opaque, HttpOnly, SameSite=Lax, Path customer API, Secure produksi, expiry sesuai akses.
+- Mutasi cookie memeriksa Origin dan Sec-Fetch-Site serta CSRF synchronizer token.
+- QR token hanya mengidentifikasi meja. Kode order dan antrean bukan credential.
+- Foto bukti pembayaran tidak diterima.
+
+### 11.4 Transport dan secret
+
+- Ubuntu production, backend bind loopback, Caddy menyediakan HTTPS TLS 1.2+, HSTS, redirect HTTP, security headers, serta static web same-origin.
+- Server memiliki read, write, idle timeout dan max header bytes.
+- Android release `usesCleartextTraffic=false`; cleartext hanya debug manifest/network config.
+- Secret dari environment/file mode 0600 atau secret store OS, tidak ada di repo, unit file, log, URL, atau crash report.
+- `DEV_SEED=1` membuat startup produksi gagal.
+- Log meredaksi Authorization, Cookie, password, token, QR token, webhook, dan data pembayaran sensitif.
+
+Rate limit awal konfigurabel:
+
+- login: 5/5 menit per username, 20/5 menit per IP
+- customer create/claim: 10/menit per customer session
+- staff default: 60/menit per token
+- sync: 12 batch/menit per device, maksimum 25 action
+- SSE: satu koneksi aktif per device
+
+## 12. Performa dan kapasitas
+
+### 12.1 Server
+
+Target satu toko:
+
+- read p95 <=150 ms, p99 <=400 ms
+- mutation p95 <=500 ms, p99 <=1 detik
+- 50 order hampir bersamaan terlihat <=2 detik
+- 100 sync action selesai <=30 detik
+- server error <1% selama 5 menit
+
+Order validation O(I x O), dengan batas awal 50 item/order dan 20 opsi/item. Lookup katalog O(1). List/history memakai keyset dan indeks, bukan scan/offset.
+
+PostgreSQL pool dibatasi setelah pengukuran pada Ubuntu 2 vCPU/RAM 2 GB. Rekomendasi awal untuk uji: maksimum 20 koneksi API+worker, worker integrasi 2 concurrent. Nilai produksi dipilih dari load/soak, bukan dikunci tanpa bukti.
+
+### 12.2 Web
+
+- LCP p75 <=2,5 detik
+- INP p75 <=200 ms
+- CLS p75 <=0,1
+- JS gzip <=60 KiB
+- CSS gzip <=25 KiB
+- gambar kartu <=100 KiB, detail <=500 KiB
+
+Filter O(N) diterima sampai 500 item; debounce 150 ms bila dataset melampaui itu.
+
+### 12.3 Android
+
+- cold start p95 <=2 detik
+- simpan lokal p95 <=200 ms
+- aksi online aman <=2 detik
+- sync 100 action <=30 detik
+- ANR 0 pada acceptance run
+- crash-free session target >=99,9%
+- alert bila outbox >100 atau oldest pending >5 menit
+
+Network, Room, parsing, dan printer selalu di thread background. Respons async memakai request ID agar hasil lama tidak menimpa state baru.
+
+## 13. Observability
+
+### 13.1 Log
+
+JSON terstruktur: UTC time, level, service/version, request ID, route template, method, status, duration, actor ID bila sah, action ID, device hash, error code. Raw URL bertoken tidak dicatat.
+
+Audit append-only untuk login, user/role, opening/closing, verifikasi, refund, koreksi, kas, ekspor, backup, restore, dan print. Audit menyimpan actor, role, objek, action, waktu server, hasil, tanpa secret.
+
+### 13.2 Metrics
+
+- HTTP count/duration/status/route, active request, panic, rejection, rate limit
+- login, lockout, auth denial, CSRF/origin rejection
+- order, claim, verify, idempotency duplicate/conflict, payment/refund/cash failure
+- DB pool/query/transaction/lock duration
+- sync outcome/lag, SSE connection
+- job/integration outcome, disk/RSS/CPU
+- backup age/duration/result dan restore result
+- web RUM Core Web Vitals tanpa PII
+- Android crash/ANR/startup/sync lag/outbox/print state melalui endpoint telemetry minimal yang disetujui
+
+`/metrics` hanya loopback/admin network.
+
+### 13.3 Health dan alert
+
+- `/healthz`: proses hidup.
+- `/readyz`: DB reachable, migration compatible, storage/media writable, worker heartbeat sehat. Integrasi eksternal tidak memengaruhi readiness.
+- `/version`: commit dan build time tanpa detail OS/secret.
+
+Monitor eksternal berjalan tiap menit. Alert transisi dan recovery dideduplikasi.
+
+- P1: readiness gagal dua kali, transaction persistence gagal, disk <10%, restore gagal, error transaksi >5%/5 menit.
+- P2: backup >26 jam, backup gagal, mutation p99 >1 detik/10 menit, sync oldest >5 menit, TLS <14 hari.
+- P3: Sheets/Telegram gagal >30 menit atau CWV melampaui budget dua hari.
+
+## 14. Backup dan restore
+
+- Backup PostgreSQL konsisten harian 00.00 WIB.
+- Retensi lokal dan offsite 30 hari, offsite terenkripsi.
+- Manifest berisi checksum SHA-256, ukuran, schema version, app version, timestamp.
+- Backup sukses hanya bila dapat dibaca ulang, checksum cocok, dan salinan offsite terverifikasi.
+- Restore drill bulanan pada DB terisolasi: checksum, restore, migration compatibility, readyz, rekonsiliasi count/uang, login ulang, smoke nonproduksi.
+- RPO offsite <=24 jam, RTO <=30 menit.
+- Data Android belum sync tidak diklaim sudah dibackup server.
+- Restore mengganti sync epoch. Klien bootstrap ulang tanpa menghapus outbox/print queue.
+- Payment, refund fisik, work dispatch, dan print tidak direplay otomatis setelah restore.
+
+## 15. Deployment Ubuntu langsung OS
+
+Target: Ubuntu, 2 vCPU, RAM 2 GB, SSD 50 GB.
+
+- systemd untuk Go API dan worker dari kode aplikasi yang sama.
+- PostgreSQL lokal dengan backup terjadwal.
+- Caddy untuk HTTPS, static web, reverse proxy API.
+- Build di lingkungan development/CI, bukan production host.
+- Artifact immutable per commit: server, worker, web, checksum, SBOM.
+- Symlink `current` diganti atomik.
+- Service memakai akun non-login khusus, `WorkingDirectory`, restart policy, resource limits, umask 077, stdout/stderr journal.
+- Secret tidak berada pada unit file world-readable.
+- Caddy config divalidasi sebelum reload.
+- API N dan N-1 dipertahankan minimal satu siklus Android. Android mengirim versi client/API; server memberi error upgrade aman bila terlalu lama.
+
+Manifest systemd, Caddyfile, backup timer, monitor timer, dan prosedur instalasi harus menjadi artefak reproducible tanpa secret sebelum rilis.
+
+## 16. Pengujian dan quality gates
+
+### 16.1 Setiap perubahan
+
+Server:
+
+```bash
+gofmt -w <changed-go-files>
+go vet ./...
+go test -count=1 ./...
+go test -race -count=1 ./internal/...
+```
+
+Web:
+
+```bash
+pnpm typecheck
+pnpm test
+pnpm build
+```
+
+Android:
+
+```bash
+./gradlew clean :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+```
+
+Tambahan: secret scan, dependency vulnerability scan, license check, `git diff --check`, migration test.
+
+### 16.2 Server kandidat rilis
+
+- PostgreSQL integration, migration, rollback-compatible binary.
+- Restart pada setiap transisi kritis.
+- Idempotency, race, auth revoke, CSRF/origin, rate limit, slowloris, body boundary.
+- 50 order, 100 sync, dataset 10.000 order, soak 8 jam.
+- Backup/restore/reconciliation.
+
+### 16.3 Web kandidat rilis
+
+- Unit aturan cart, opsi, status, persistence, countdown, idempotency.
+- Component seluruh state mockup, dialog focus, image fallback, 320/360/390/412 px.
+- Integration reload, back/forward, dua tab, ACK hilang, reprice, sold-out, expiry, refund, completed.
+- Safari iPhone dan Chrome Android nyata, keyboard, safe area, slow network, offline, Web Vitals.
+
+### 16.4 Android kandidat rilis
+
+- JVM: uang, state, parser, outbox, ESC/POS.
+- Instrumented: Room migration/restart, Keystore, layout target, process death, IME, focus, offline.
+- HP fisik landscape dan tablet landscape nyata atau perangkat target yang disetujui.
+- API 26 dan 35, termasuk permission Bluetooth API 31+.
+- ECO80BT nyata: success, fail, unknown, reprint, manual.
+- UAT login, opening, POS tunai/QRIS, verifikasi, antrean, Menu, Kas, Riwayat, Setting, stop orders, closing.
+
+Bukti aktual masuk `apps/*/REPORT.md`. Test lama tidak membuktikan perubahan baru.
+
+## 17. Rollout dan rollback
+
+### 17.1 Rollout
+
+1. Seluruh gate hijau, backup+restore drill lulus, disk cukup, secret/HTTPS/manifest siap.
+2. Deploy staging menyerupai production, E2E dan soak.
+3. Maintenance: stop orders, selesaikan transaksi aktif, backup terverifikasi.
+4. Migrasi PostgreSQL dan deploy server dengan fitur baru default off.
+5. Smoke read-only, lalu admin internal, satu kasir selama satu sesi.
+6. Web UI v2: 10% sesi baru 30 menit, 50% dua jam, lalu 100%; assignment sticky.
+7. Android: satu perangkat satu sesi, 25% perangkat satu hari, lalu seluruh perangkat.
+8. Observasi 24 jam sebelum menghapus feature flag atau artifact sebelumnya.
+
+Feature/capability flags hanya untuk mematikan pembacaan/UI baru. Tidak membuat jalur mutasi bisnis ganda.
+
+### 17.2 Stop criteria
+
+Hentikan rollout bila ada:
+
+- kehilangan/duplikasi order, payment, antrean, kas, refund, atau print
+- selisih rekonsiliasi yang tidak dapat dijelaskan
+- migration, persistence, backup, atau restore gagal
+- auth bypass, order leakage, CSRF, secret exposure, cleartext production
+- readiness gagal >2 menit atau 5xx >1% selama 5 menit
+- mutation p99 >1 detik selama 10 menit
+- sync oldest >5 menit atau conflict/rejected tidak terduga >1%
+- crash/ANR canary atau print unknown tanpa recovery
+- CWV melampaui budget >20%
+
+### 17.3 Rollback
+
+1. Stop orders. Jangan menghapus atau mengubah transaksi agar rollback terlihat berhasil.
+2. Bila schema kompatibel, alihkan symlink ke binary/web sebelumnya lalu verifikasi readyz, version, count, login, order read, dan total kas.
+3. Bila binary lama tidak membaca schema baru, jangan downgrade. Lakukan forward fix.
+4. Restore backup hanya sebagai keputusan bencana karena dapat membuang transaksi setelah RPO.
+5. Android dihentikan distribusinya dan fitur dimatikan server-side. Downgrade APK hanya bila database dan outbox aman.
+6. Setelah rollback, rekonsiliasi order/payment/cash, simpan audit, timeline, root cause, serta bukti tidak ada data hilang.
+
+## 18. Urutan implementasi rekomendasi
+
+1. PostgreSQL foundation, migration, universal idempotency, customer-session isolation, auth/CSRF/HTTPS.
+2. Kontrak additive untuk media, customer progress/refund, POS QRIS, user, history, audit, print.
+3. Web typed adapter, persistence/routing, design tokens, lalu parity layar per alur.
+4. Android Room migration, auth aman, ID retry tetap, typed repositories.
+5. Android shell/tokens, POS, Antrean, Menu, Kas, Riwayat, Setting.
+6. Printer nyata, observability, deployment, backup/restore, load, UAT.
+7. Hapus compatibility adapter, Activity lama, dan runtime JSON setelah seluruh bukti lulus.
+
+Urutan ini mendahulukan risiko data dan keamanan sebelum visual karena UI baru tidak boleh memperluas jalur transaksi yang dapat bocor atau menggandakan efek.
+
+## 19. Pilihan teknis yang dikunci bila dokumen disetujui
+
+- PostgreSQL menjadi runtime produksi; JSON hanya sumber migrasi sementara.
+- Preact tanpa router/global-state/schema library baru.
+- Android XML View dalam satu shell Activity, tanpa Fragment/Compose/Retrofit/DI.
+- `HttpURLConnection`, parser manual typed, Room, Android Keystore, Bluetooth RFCOMM native.
+- Worker sync aktif saat aplikasi operasional; WorkManager ditunda sampai kebutuhan background terbukti.
+- Caddy + systemd pada Ubuntu direct OS.
+- Keyset pagination, universal processed action ledger, SSE signal-only.
+- Media filesystem content-addressed dengan metadata PostgreSQL.
+- Printer fisik dikelola Android; server menyimpan intent dan audit result.
+
+## 20. Gerbang berikutnya
+
+Setelah tech spec disetujui, `tasks.md` ditulis ulang menjadi task implementasi kecil dengan dependency, file/layer tujuan, acceptance criteria, migration/rollback, dan verification command. Implementasi UI mockup belum dimulai sampai tasks disetujui.
+
+## Riwayat perubahan
+
+- 6 November 2026: arsitektur backend, web, dan Android diperjelas dengan diagram alur, struktur folder target, tanggung jawab layer, ownership state, alur use case, batas dependensi, pengujian, serta aturan review.
+- 6 November 2026: draf pertama dari product spec, features, keputusan system design/database/API vault, audit kode backend, web, Android, serta operasi aktual.

@@ -1,0 +1,232 @@
+package application
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/thekujie/server/internal/domain"
+)
+
+var (
+	ErrPaymentReferenceUsed = errors.New("payment reference already used")
+	ErrNotLatePayment       = errors.New("order is not in a late-payment state")
+	ErrInvalidPayment       = errors.New("invalid payment")
+)
+
+type PaymentRepository interface {
+	LockOrder(context.Context, string) (*domain.Order, error)
+	ReferenceOwner(context.Context, string, string) (string, error)
+	NextQueueNumber(context.Context, string) (int64, error)
+	SavePayment(context.Context, domain.Payment) error
+	SaveRefund(context.Context, domain.Refund) error
+	SaveWorkRequirements(context.Context, []domain.WorkRequirement) error
+	SaveOrder(context.Context, domain.Order) error
+}
+
+type VerifyQRISCommand struct {
+	PaymentID           string
+	RefundID            string
+	OrderID             string
+	ActorID             string
+	ProviderReference   string
+	ReceivingAccountKey string
+	AmountRp            int64
+	ReceivedAt          time.Time
+	VerifiedAt          time.Time
+}
+
+type VerifyQRISResult struct {
+	Order   domain.Order
+	Refunds []domain.Refund
+}
+
+type PaymentService struct {
+	transactions TransactionRunner
+	repository   PaymentRepository
+}
+
+func NewPaymentService(transactions TransactionRunner, repository PaymentRepository) *PaymentService {
+	return &PaymentService{transactions: transactions, repository: repository}
+}
+
+func (s *PaymentService) VerifyQRIS(ctx context.Context, command VerifyQRISCommand) (result VerifyQRISResult, err error) {
+	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
+		order, err := s.repository.LockOrder(ctx, command.OrderID)
+		if err != nil {
+			return err
+		}
+		owner, err := s.repository.ReferenceOwner(ctx, command.ReceivingAccountKey, command.ProviderReference)
+		if err != nil {
+			return err
+		}
+		if owner != "" && owner != command.OrderID {
+			return ErrPaymentReferenceUsed
+		}
+		queueNumber := int64(0)
+		if order.PaidRp+command.AmountRp >= order.TotalRp {
+			queueNumber, err = s.repository.NextQueueNumber(ctx, order.OperationalSessionID)
+			if err != nil {
+				return err
+			}
+		}
+		refundRp, err := order.ApplyVerifiedPayment(command.AmountRp, queueNumber, command.VerifiedAt)
+		if err != nil {
+			return err
+		}
+		payment := domain.Payment{
+			ID: command.PaymentID, OrderID: order.ID, Method: "qris", AmountRp: command.AmountRp,
+			ProviderReference: command.ProviderReference, ReceivingAccountKey: command.ReceivingAccountKey, ReceivedAt: command.ReceivedAt,
+			VerifiedByID: command.ActorID, VerifiedAt: command.VerifiedAt,
+		}
+		if err := s.repository.SavePayment(ctx, payment); err != nil {
+			return err
+		}
+		if order.Status == domain.OrderQueued {
+			quantities := map[string]int64{}
+			for _, item := range order.Items {
+				quantities[item.WorkGroupID] += int64(item.Quantity)
+			}
+			requirements := make([]domain.WorkRequirement, 0, len(quantities))
+			for groupID, quantity := range quantities {
+				requirements = append(requirements, domain.WorkRequirement{
+					ID: order.ID + "/" + groupID, OrderID: order.ID, GroupID: groupID,
+					Status: "pending", RequiredQuantity: quantity, Version: 1,
+				})
+			}
+			if err := s.repository.SaveWorkRequirements(ctx, requirements); err != nil {
+				return err
+			}
+		}
+		result.Refunds = []domain.Refund{}
+		if refundRp > 0 {
+			refund := domain.Refund{ID: command.RefundID, OrderID: order.ID, AmountRp: refundRp, Reason: "kelebihan pembayaran QRIS", Status: "pending_return", CreatedBy: command.ActorID}
+			if err := s.repository.SaveRefund(ctx, refund); err != nil {
+				return err
+			}
+			result.Refunds = append(result.Refunds, refund)
+		}
+		if err := s.repository.SaveOrder(ctx, *order); err != nil {
+			return err
+		}
+		result.Order = *order
+		return nil
+	})
+	return result, err
+}
+
+type LatePaymentCommand struct {
+	PaymentID         string
+	RefundID          string
+	OrderID           string
+	ActorID           string
+	ProviderReference string
+	AmountRp          int64
+	ReceivedAt        time.Time
+	At                time.Time
+}
+
+// HandleLatePayment covers money that arrives after the order was already
+// expired or written off as not found. The payment is recorded rather than
+// returned silently, and anything above the bill becomes a refund the guest is
+// owed instead of a gain the cafe keeps.
+func (s *PaymentService) HandleLatePayment(ctx context.Context, command LatePaymentCommand) (result VerifyQRISResult, err error) {
+	if command.AmountRp <= 0 || command.ProviderReference == "" {
+		return VerifyQRISResult{}, ErrInvalidPayment
+	}
+	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
+		order, err := s.repository.LockOrder(ctx, command.OrderID)
+		if err != nil {
+			return err
+		}
+		if order.Status != domain.OrderExpired && order.Payment != domain.PaymentNotFound {
+			return ErrNotLatePayment
+		}
+		owner, err := s.repository.ReferenceOwner(ctx, "", command.ProviderReference)
+		if err != nil {
+			return err
+		}
+		if owner != "" && owner != command.OrderID {
+			return ErrPaymentReferenceUsed
+		}
+		payment := domain.Payment{
+			ID: command.PaymentID, OrderID: order.ID, Method: "qris", AmountRp: command.AmountRp,
+			ProviderReference: command.ProviderReference, ReceivedAt: command.ReceivedAt,
+			VerifiedByID: command.ActorID, VerifiedAt: command.At,
+		}
+		if err := s.repository.SavePayment(ctx, payment); err != nil {
+			return err
+		}
+		order.PaidRp += command.AmountRp
+		order.Payment = domain.PaymentLateArrival
+		result.Refunds = []domain.Refund{}
+		if order.PaidRp > 0 {
+			refund := domain.Refund{
+				ID: command.RefundID, OrderID: order.ID, AmountRp: order.PaidRp,
+				Reason: "pembayaran diterima setelah pesanan berakhir", Status: "pending_return",
+				CreatedBy: command.ActorID,
+			}
+			if err := s.repository.SaveRefund(ctx, refund); err != nil {
+				return err
+			}
+			result.Refunds = append(result.Refunds, refund)
+		}
+		if err := s.repository.SaveOrder(ctx, *order); err != nil {
+			return err
+		}
+		result.Order = *order
+		return nil
+	})
+	return result, err
+}
+
+type DoublePaymentCommand struct {
+	PaymentID         string
+	RefundID          string
+	OrderID           string
+	ActorID           string
+	ProviderReference string
+	AmountRp          int64
+	At                time.Time
+}
+
+// LinkDoublePayment attaches a second transfer for an order that is already
+// settled. The whole second transfer is owed back, so it is recorded as a
+// refund with the reference attached rather than left floating unexplained.
+func (s *PaymentService) LinkDoublePayment(ctx context.Context, command DoublePaymentCommand) (result VerifyQRISResult, err error) {
+	if command.AmountRp <= 0 || command.ProviderReference == "" {
+		return VerifyQRISResult{}, ErrInvalidPayment
+	}
+	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
+		order, err := s.repository.LockOrder(ctx, command.OrderID)
+		if err != nil {
+			return err
+		}
+		owner, err := s.repository.ReferenceOwner(ctx, "", command.ProviderReference)
+		if err != nil {
+			return err
+		}
+		if owner != "" && owner != command.OrderID {
+			return ErrPaymentReferenceUsed
+		}
+		payment := domain.Payment{
+			ID: command.PaymentID, OrderID: order.ID, Method: "qris", AmountRp: command.AmountRp,
+			ProviderReference: command.ProviderReference, ReceivedAt: command.At,
+			VerifiedByID: command.ActorID, VerifiedAt: command.At,
+		}
+		if err := s.repository.SavePayment(ctx, payment); err != nil {
+			return err
+		}
+		refund := domain.Refund{
+			ID: command.RefundID, OrderID: order.ID, AmountRp: command.AmountRp,
+			Reason: "pembayaran ganda", Status: "pending_return", CreatedBy: command.ActorID,
+		}
+		if err := s.repository.SaveRefund(ctx, refund); err != nil {
+			return err
+		}
+		result.Order = *order
+		result.Refunds = []domain.Refund{refund}
+		return nil
+	})
+	return result, err
+}

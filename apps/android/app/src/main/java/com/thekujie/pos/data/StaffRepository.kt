@@ -1,6 +1,7 @@
 package com.thekujie.pos.data
 
 import com.thekujie.pos.domain.ActionEnvelope
+import com.thekujie.pos.BuildConfig
 import com.thekujie.pos.domain.LoginCredentials
 import com.thekujie.pos.domain.OpeningSummary
 import java.net.HttpURLConnection
@@ -18,7 +19,7 @@ sealed interface ActionResult {
 
 class StaffRemoteDataSource {
     companion object {
-        private const val BASE_URL = "http://10.0.2.2:8080/api/v1/staff"
+        private val BASE_URL = BuildConfig.API_BASE_URL + "/api/v1/staff"
     }
 
     private var token: String? = null
@@ -102,7 +103,7 @@ class StaffRemoteDataSource {
         )
     }
 
-    private fun request(method: String, path: String, body: JSONObject? = null): JSONObject {
+    fun request(method: String, path: String, body: JSONObject? = null): JSONObject {
         val connection = (URL(BASE_URL + path).openConnection() as HttpURLConnection)
         try {
             connection.requestMethod = method

@@ -8,8 +8,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/thekujie/server/internal/application"
 	"github.com/thekujie/server/internal/domain"
-	"github.com/thekujie/server/internal/store"
 )
 
 func (a *API) mountSync(mux *http.ServeMux) {
@@ -29,13 +29,6 @@ type syncEnvelope struct {
 	ExpectedVer map[string]int64 `json:"expected_versions"`
 }
 
-func (a *API) feed() *store.SyncFeed {
-	if a.cust == nil {
-		a.customer()
-	}
-	return a.cust.customers.Feed
-}
-
 func (a *API) syncPush(w http.ResponseWriter, r *http.Request) {
 	u, _, ok := a.auth(w, r)
 	if !ok {
@@ -48,13 +41,13 @@ func (a *API) syncPush(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Batch kosong atau format salah.")
 		return
 	}
-	if len(batch.Actions) > store.MaxPushBatch {
-		problem(w, 413, "BATCH_TOO_LARGE", "Batch terlalu besar", fmt.Sprintf("Maksimal %d aksi per batch.", store.MaxPushBatch))
+	if len(batch.Actions) > application.MaxPushBatch {
+		problem(w, 413, "BATCH_TOO_LARGE", "Batch terlalu besar", fmt.Sprintf("Maksimal %d aksi per batch.", application.MaxPushBatch))
 		return
 	}
-	allow := store.SyncPushTypes()
+	allow := application.SyncPushTypes()
 	done := map[string]bool{}
-	results := make([]store.SyncOutcome, 0, len(batch.Actions))
+	results := make([]application.SyncOutcome, 0, len(batch.Actions))
 	for _, env := range batch.Actions {
 		outcome := a.applySyncEnvelope(r.Context(), u, env, allow, done)
 		results = append(results, outcome)
@@ -65,23 +58,22 @@ func (a *API) syncPush(w http.ResponseWriter, r *http.Request) {
 	respond(w, r, 200, map[string]any{"results": results})
 }
 
-func (a *API) applySyncEnvelope(ctx context.Context, u domain.StaffUser, env syncEnvelope, allow map[string]bool, done map[string]bool) store.SyncOutcome {
-	blocked := false
+// applySyncEnvelope runs one offline action. Every branch goes through a use
+// case so a replayed phone batch obeys the same locking and idempotency rules
+// as a live request from the counter.
+func (a *API) applySyncEnvelope(ctx context.Context, u domain.StaffUser, env syncEnvelope, allow map[string]bool, done map[string]bool) application.SyncOutcome {
 	for _, dep := range env.DependsOn {
 		if !done[dep] {
-			blocked = true
-			break
+			return application.SyncOutcome{ActionID: env.ActionID, Outcome: "blocked_dependency"}
 		}
 	}
-	if blocked {
-		return store.SyncOutcome{ActionID: env.ActionID, Outcome: "blocked_dependency", BusinessApplied: false, DurablyArchived: false}
-	}
 	if env.ActionID == "" || env.Type == "" || len(env.Payload) == 0 || env.OccurredAt.IsZero() {
-		return store.SyncOutcome{ActionID: env.ActionID, Outcome: "rejected", BusinessApplied: false, DurablyArchived: true, Code: "INVALID_INPUT"}
+		return application.SyncOutcome{ActionID: env.ActionID, Outcome: "rejected", DurablyArchived: true, Code: "INVALID_INPUT"}
 	}
 	if !allow[env.Type] {
-		return store.SyncOutcome{ActionID: env.ActionID, Outcome: "rejected", BusinessApplied: false, DurablyArchived: true, Code: "ACTION_NOT_OFFLINE"}
+		return application.SyncOutcome{ActionID: env.ActionID, Outcome: "rejected", DurablyArchived: true, Code: "ACTION_NOT_OFFLINE"}
 	}
+	now := time.Now().UTC()
 	var err error
 	switch env.Type {
 	case "work.record_production":
@@ -92,7 +84,10 @@ func (a *API) applySyncEnvelope(ctx context.Context, u domain.StaffUser, env syn
 			ExpectedVersion int64  `json:"expected_version"`
 		}
 		if err = json.Unmarshal(env.Payload, &p); err == nil {
-			_, err = a.cust.customers.RecordProduction(ctx, p.OrderID, p.GroupID, p.QuantityDelta, p.ExpectedVersion, time.Now().UTC())
+			_, err = a.services.Fulfillment.RecordProduction(ctx, application.RecordProductionCommand{
+				RecordID: env.ActionID, OrderID: p.OrderID, GroupID: p.GroupID, ActorID: u.ID,
+				Quantity: p.QuantityDelta, ExpectedVersion: p.ExpectedVersion, At: now,
+			})
 		}
 	case "work.record_dispatch":
 		var p struct {
@@ -101,7 +96,10 @@ func (a *API) applySyncEnvelope(ctx context.Context, u domain.StaffUser, env syn
 			Method  string `json:"method"`
 		}
 		if err = json.Unmarshal(env.Payload, &p); err == nil {
-			_, err = a.cust.customers.RecordDispatch(ctx, p.OrderID, p.GroupID, p.Method, time.Now().UTC())
+			_, err = a.services.Dispatch.Record(ctx, application.DispatchCommand{
+				DispatchID: env.ActionID, OrderID: p.OrderID, GroupID: p.GroupID,
+				Method: p.Method, ActorID: u.ID, At: now,
+			})
 		}
 	case "work.record_delivery":
 		var p struct {
@@ -110,52 +108,65 @@ func (a *API) applySyncEnvelope(ctx context.Context, u domain.StaffUser, env syn
 			ExpectedVersion int64  `json:"expected_version"`
 		}
 		if err = json.Unmarshal(env.Payload, &p); err == nil {
-			_, _, err = a.cust.customers.RecordDelivery(ctx, p.OrderID, p.GroupID, p.ExpectedVersion, time.Now().UTC())
+			_, err = a.services.Fulfillment.RecordDelivery(ctx, application.RecordDeliveryCommand{
+				RecordID: env.ActionID, OrderID: p.OrderID, GroupID: p.GroupID,
+				ActorID: u.ID, ExpectedVersion: p.ExpectedVersion, At: now,
+			})
 		}
 	case "emergency.match_note":
 		var p domain.EmergencyNote
 		if err = json.Unmarshal(env.Payload, &p); err == nil {
+			p.ID = env.ActionID
 			p.CreatedBy = u.ID
-			_, err = a.cust.customers.AddEmergencyNote(ctx, p)
+			_, err = a.services.Dispatch.AddNote(ctx, p)
 		}
 	case "menu.set_availability":
-		cmd := store.Action{ID: env.ActionID, Type: env.Type, Payload: env.Payload, OccurredAt: env.OccurredAt}
-		_, err = a.store.ApplyAction(ctx, u, cmd)
-	case "order.record_issue":
 		var p struct {
-			OrderID string `json:"order_id"`
-			ItemID  string `json:"item_id"`
-			Reason  string `json:"reason"`
-		}
-		if err = json.Unmarshal(env.Payload, &p); err == nil && (p.OrderID == "" || p.Reason == "") {
-			err = store.ErrInvalid
-		}
-		if err == nil {
-			a.feed().Append("order.issue", p.OrderID, 1, json.RawMessage(env.Payload))
-		}
-		// ponytail: issue lands in changelog only; review UI lands in P6.
-	case "order.record_cash_sale":
-		var p struct {
-			OrderID         string               `json:"order_id"`
-			TableID         string               `json:"table_id"`
-			ServiceType     domain.ServiceType   `json:"service_type"`
-			Items           []store.NewOrderItem `json:"items"`
-			AcceptedTotalRp int64                `json:"accepted_total_rp"`
-			CashTenderedRp  int64                `json:"cash_tendered_rp"`
-			PolicyRevision  int64                `json:"policy_revision"`
+			MenuID          string `json:"menu_id"`
+			Available       *bool  `json:"available"`
+			SoldOut         *bool  `json:"sold_out"`
+			ExpectedVersion int64  `json:"expected_version"`
 		}
 		if err = json.Unmarshal(env.Payload, &p); err == nil {
-			var sess domain.OperationalSession
-			sess, err = a.store.CurrentSession(ctx)
-			if err == nil {
-				_, err = a.customer().customers.RecordCashSale(ctx, store.CounterCashSale{
-					ActionID: env.ActionID, Actor: u, Session: sess,
-					Catalog: a.store.CatalogSnapshot(ctx), Ledger: a.ledger(),
-					OrderID: p.OrderID, TableID: p.TableID, ServiceType: p.ServiceType,
-					Items: p.Items, AcceptedTotalRp: p.AcceptedTotalRp,
-					CashTenderedRp: p.CashTenderedRp, PolicyRevision: p.PolicyRevision,
+			if p.Available == nil && p.SoldOut == nil {
+				err = application.ErrInvalidAction
+			} else {
+				available := p.Available != nil && *p.Available
+				if p.Available == nil {
+					available = !*p.SoldOut
+				}
+				_, err = a.services.CatalogAdmin.SetAvailability(ctx, p.MenuID, available, p.ExpectedVersion)
+			}
+		}
+	case "order.record_cash_sale":
+		var p struct {
+			OrderID         string             `json:"order_id"`
+			TableID         string             `json:"table_id"`
+			ServiceType     domain.ServiceType `json:"service_type"`
+			AcceptedTotalRp int64              `json:"accepted_total_rp"`
+			CashTenderedRp  int64              `json:"cash_tendered_rp"`
+			PolicyRevision  int64              `json:"policy_revision"`
+			Items           []struct {
+				MenuID    string   `json:"menu_id"`
+				Quantity  int      `json:"quantity"`
+				OptionIDs []string `json:"option_ids"`
+				Notes     string   `json:"notes"`
+			} `json:"items"`
+		}
+		if err = json.Unmarshal(env.Payload, &p); err == nil {
+			command := application.CashSaleCommand{
+				OrderID: p.OrderID, PaymentID: env.ActionID + "-payment", MovementID: env.ActionID + "-movement",
+				TableID: p.TableID, ServiceType: p.ServiceType, AcceptedTotalRp: p.AcceptedTotalRp,
+				CashTenderedRp: p.CashTenderedRp, PolicyRevision: p.PolicyRevision,
+				ActorID: u.ID, ActorRole: string(u.Role), At: now,
+			}
+			for index, item := range p.Items {
+				command.Items = append(command.Items, application.CashSaleItem{
+					ItemID: fmt.Sprintf("%s-%d", p.OrderID, index+1), MenuID: item.MenuID,
+					Quantity: item.Quantity, OptionIDs: item.OptionIDs, Notes: item.Notes,
 				})
 			}
+			_, err = a.services.CashSale.RecordSale(ctx, command)
 		}
 	case "payment.record_cash":
 		var p struct {
@@ -163,7 +174,10 @@ func (a *API) applySyncEnvelope(ctx context.Context, u domain.StaffUser, env syn
 			CashTenderedRp int64  `json:"cash_tendered_rp"`
 		}
 		if err = json.Unmarshal(env.Payload, &p); err == nil {
-			_, err = a.customer().customers.RecordCashPayment(ctx, u, p.OrderID, p.CashTenderedRp, a.ledger(), time.Now().UTC())
+			_, err = a.services.CashSale.RecordPayment(ctx, application.CashPaymentCommand{
+				OrderID: p.OrderID, PaymentID: env.ActionID + "-payment", MovementID: env.ActionID + "-movement",
+				CashTenderedRp: p.CashTenderedRp, ActorID: u.ID, ActorRole: string(u.Role), At: now,
+			})
 		}
 	case "cash.record_movement":
 		var p struct {
@@ -174,25 +188,40 @@ func (a *API) applySyncEnvelope(ctx context.Context, u domain.StaffUser, env syn
 			OccurredAt time.Time `json:"occurred_at"`
 		}
 		if err = json.Unmarshal(env.Payload, &p); err == nil {
-			_, err = a.ledger().RecordManualMovement(ctx, domain.CashMovement{
-				AccountID: p.AccountID, Direction: p.Direction,
-				AmountRp: p.AmountRp, Kind: map[bool]string{true: "manual_out", false: "manual_in"}[p.Direction == "out"],
-				Reason: p.Reason, RecordedBy: u.ID, Role: string(u.Role), OccurredAt: p.OccurredAt,
-			})
+			var session *domain.OperationalSession
+			if session, err = a.services.OperationalSession.Current(ctx); err == nil && session != nil {
+				_, err = a.services.Cash.RecordManualMovement(ctx, application.ManualCashMovementCommand{
+					MovementID: env.ActionID, AccountID: p.AccountID, SessionID: session.ID,
+					Direction: p.Direction, AmountRp: p.AmountRp, Reason: p.Reason,
+					ActorID: u.ID, ActorRole: string(u.Role), At: p.OccurredAt,
+				})
+			} else if err == nil {
+				err = application.ErrNoOpenSession
+			}
 		}
 	default:
-		err = store.ErrInvalid
+		err = application.ErrInvalidAction
 	}
-	if err != nil && errors.Is(err, store.ErrIdempotency) {
-		// same action id, different content: rejected, not conflict
-		return store.SyncOutcome{ActionID: env.ActionID, Outcome: "rejected", BusinessApplied: false, DurablyArchived: true, Code: "IDEMPOTENCY_KEY_REUSED"}
-	}
-	out := store.OutcomesFor(err)
-	out.ActionID = env.ActionID
-	return out
+	return syncOutcomeFor(env.ActionID, err)
 }
 
-var _ = domain.Admin
+// syncOutcomeFor decides whether the phone should retry. A conflict means the
+// device is behind and must refresh; a rejection is final, so retrying it
+// forever would only keep a broken action in the queue.
+func syncOutcomeFor(actionID string, err error) application.SyncOutcome {
+	switch {
+	case err == nil:
+		return application.SyncOutcome{ActionID: actionID, Outcome: "accepted", BusinessApplied: true, DurablyArchived: true}
+	case errors.Is(err, application.ErrDuplicateCashSale), errors.Is(err, application.ErrActionIDReused):
+		return application.SyncOutcome{ActionID: actionID, Outcome: "duplicate", BusinessApplied: true, DurablyArchived: true}
+	case errors.Is(err, application.ErrFulfillmentConflict), errors.Is(err, application.ErrNotQueued),
+		errors.Is(err, application.ErrOrderingClosed), errors.Is(err, application.ErrNoOpenSession),
+		errors.Is(err, application.ErrVersionConflict):
+		return application.SyncOutcome{ActionID: actionID, Outcome: "conflict", DurablyArchived: true, Code: "VERSION_CONFLICT"}
+	default:
+		return application.SyncOutcome{ActionID: actionID, Outcome: "rejected", DurablyArchived: true, Code: "INVALID_INPUT"}
+	}
+}
 
 func (a *API) syncChanges(w http.ResponseWriter, r *http.Request) {
 	if _, _, ok := a.auth(w, r); !ok {
@@ -200,49 +229,52 @@ func (a *API) syncChanges(w http.ResponseWriter, r *http.Request) {
 	}
 	limit := 0
 	fmt.Sscanf(r.URL.Query().Get("limit"), "%d", &limit)
-	changes, next, hasMore, err := a.feed().Since(r.URL.Query().Get("cursor"), limit)
+	page, err := a.services.Sync.Since(r.Context(), r.URL.Query().Get("cursor"), limit)
 	if err != nil {
 		problem(w, 409, "CURSOR_EXPIRED", "Cursor tidak berlaku", "Epoch berubah; lakukan bootstrap ulang.")
 		return
 	}
-	respond(w, r, 200, map[string]any{"epoch": a.feed().Epoch(), "changes": changes, "next_cursor": next, "has_more": hasMore})
+	respond(w, r, 200, map[string]any{"epoch": page.Epoch, "changes": page.Changes, "next_cursor": page.Cursor, "has_more": page.HasMore})
 }
 
 func (a *API) staffEvents(w http.ResponseWriter, r *http.Request) {
 	if _, _, ok := a.auth(w, r); !ok {
 		return
 	}
-	fl, cancel := a.feed().Subscribe()
-	if fl == nil {
-		problem(w, 503, "TOO_MANY_STREAMS", "Sibuk", "Terlalu banyak koneksi notifikasi.")
-		return
-	}
-	defer cancel()
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	heartbeats := time.NewTicker(15 * time.Second)
-	defer heartbeats.Stop()
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		problem(w, 500, "INTERNAL_ERROR", "Kesalahan server", "Streaming tidak didukung.")
 		return
 	}
-	cursor := a.feed().Cursor()
-	fmt.Fprintf(w, "event: ready\ndata: {\"epoch\":%q,\"cursor\":%q}\n\n", a.feed().Epoch(), cursor)
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	// ponytail: tablets poll the change feed on this tick instead of being
+	// pushed to. Swap for LISTEN/NOTIFY when the poll cost shows up.
+	ticker := time.NewTicker(3 * time.Second)
+	defer ticker.Stop()
+	page, err := a.services.Sync.Since(r.Context(), "", 1)
+	if err != nil {
+		problem(w, 500, "INTERNAL_ERROR", "Kesalahan server", "Umpan perubahan tidak dapat dibaca.")
+		return
+	}
+	cursor := page.Cursor
+	fmt.Fprintf(w, "event: ready\ndata: {\"epoch\":%q,\"cursor\":%q}\n\n", page.Epoch, cursor)
 	flusher.Flush()
+	heartbeat := time.NewTicker(15 * time.Second)
+	defer heartbeat.Stop()
 	for {
 		select {
 		case <-r.Context().Done():
 			return
-		case <-heartbeats.C:
+		case <-heartbeat.C:
 			fmt.Fprintf(w, ": ping\n\n")
 			flusher.Flush()
-		case <-fl:
-			next := a.feed().Cursor()
-			if next == cursor {
+		case <-ticker.C:
+			next, err := a.services.Sync.Since(r.Context(), cursor, 1)
+			if err != nil || len(next.Changes) == 0 {
 				continue
 			}
-			cursor = next
+			cursor = next.Cursor
 			fmt.Fprintf(w, "event: changes_available\ndata: {\"cursor\":%q}\n\n", cursor)
 			flusher.Flush()
 		}
@@ -253,9 +285,10 @@ func (a *API) orderProgress(w http.ResponseWriter, r *http.Request) {
 	if _, _, ok := a.auth(w, r); !ok {
 		return
 	}
-	items := a.cust.customers.ProgressFor(r.Context(), r.PathValue("id"))
-	if items == nil {
-		items = []domain.WorkProgress{}
+	items, err := a.services.Query.Progress(r.Context(), r.PathValue("id"))
+	if err != nil {
+		problem(w, 500, "INTERNAL_ERROR", "Kesalahan server", "Progres tidak dapat dibaca.")
+		return
 	}
 	respond(w, r, 200, map[string]any{"items": items})
 }

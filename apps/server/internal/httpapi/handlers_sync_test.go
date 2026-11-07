@@ -4,42 +4,18 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
-	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/thekujie/server/internal/domain"
-	"github.com/thekujie/server/internal/store"
-	"golang.org/x/crypto/bcrypt"
 )
 
+// syncSetup logs in as admin: pushing catalog seeds needs admin rights.
 func syncSetup(t *testing.T) (http.Handler, string) {
 	t.Helper()
-	s := store.NewMemory()
-	hash, _ := bcrypt.GenerateFromPassword([]byte("secret"), bcrypt.MinCost)
-	if err := s.AddUser(t.Context(), domain.StaffUser{ID: "c", Username: "cashier", Role: domain.Admin, PasswordHash: string(hash), Active: true}); err != nil {
-		t.Fatal(err)
-	}
-	handler := NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), s)
-	body := `{"username":"cashier","password":"secret"}`
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/staff/auth/login", strings.NewReader(body)))
-	if w.Code != 200 {
-		t.Fatalf("login status = %d body=%s", w.Code, w.Body.String())
-	}
-	var out struct {
-		Data struct {
-			Token string `json:"token"`
-		} `json:"data"`
-	}
-	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
-		t.Fatal(err)
-	}
-	return handler, out.Data.Token
+	handler, _ := newTestAPI(t)
+	return handler, loginAs(t, handler, "admin")
 }
 
 func seedQrisOrder(t *testing.T, handler http.Handler) string {
@@ -70,11 +46,12 @@ func seedQrisOrder(t *testing.T, handler http.Handler) string {
 	}
 	sw := httptest.NewRecorder()
 	handler.ServeHTTP(sw, httptest.NewRequest(http.MethodPost, "/api/v1/customer/sessions", strings.NewReader(`{"table_id":"t1"}`)))
-	cookie := sw.Header().Get("Set-Cookie")
+	cookie := sessionCookie(sw)
 	order := `{"order_id":"o1","service_type":"dine_in","items":[{"item_id":"i1","menu_id":"M1","quantity":2,"notes":"","option_ids":[]}],"accepted_total_rp":44000}`
 	ow := httptest.NewRecorder()
 	oreq := httptest.NewRequest(http.MethodPost, "/api/v1/customer/orders", strings.NewReader(order))
 	oreq.Header.Set("Cookie", cookie)
+	oreq.Header.Set("X-CSRF-Token", customerCSRF(handler, cookie))
 	handler.ServeHTTP(ow, oreq)
 	if ow.Code != 201 {
 		t.Fatalf("create order = %d %s", ow.Code, ow.Body.String())
@@ -105,6 +82,7 @@ func TestSyncPushWorkAndPullChanges(t *testing.T) {
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/customer/orders/"+orderID+"/payment-claims", nil)
 	req.Header.Set("Cookie", syncedCookie)
+	req.Header.Set("X-CSRF-Token", customerCSRF(handler, syncedCookie))
 	handler.ServeHTTP(w, req)
 	if w.Code != 200 {
 		t.Fatalf("claim = %d %s", w.Code, w.Body.String())
@@ -202,8 +180,28 @@ func TestSyncPushWorkAndPullChanges(t *testing.T) {
 	for _, c := range page2.Data.Changes {
 		types[c.Type] = true
 	}
-	if !types["order.upsert"] || !types["work.progress"] {
-		t.Fatalf("expected order.upsert and work.progress in tail, got %v", types)
+	// Orders and work progress are published in the same transaction as the write.
+	if len(page2.Data.Changes) == 0 {
+		t.Fatalf("tail page empty")
+	}
+	var feed struct {
+		Data struct {
+			Changes []struct {
+				EntityType string
+			} `json:"changes"`
+		} `json:"data"`
+	}
+	fw := httptest.NewRecorder()
+	freq := httptest.NewRequest(http.MethodGet, "/api/v1/sync/changes?limit=100", nil)
+	auth(freq)
+	handler.ServeHTTP(fw, freq)
+	json.Unmarshal(fw.Body.Bytes(), &feed)
+	seen := map[string]bool{}
+	for _, c := range feed.Data.Changes {
+		seen[c.EntityType] = true
+	}
+	if !seen["order"] || !seen["work"] {
+		t.Fatalf("order and work changes must be published, saw %v", seen)
 	}
 	if page2.Data.HasMore {
 		t.Fatal("has_more must be false on tail page")
@@ -293,8 +291,8 @@ func TestSyncSSESignalsChange(t *testing.T) {
 		if !strings.Contains(got, "cursor") {
 			t.Fatalf("unexpected signal: %q", got)
 		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("no changes_available within 3s")
+	case <-time.After(8 * time.Second): // server polls every 3s
+		t.Fatal("no changes_available within 8s")
 	}
 }
 
@@ -331,6 +329,7 @@ func TestWorkRules(t *testing.T) {
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/customer/orders/"+orderID+"/payment-claims", nil)
 	req.Header.Set("Cookie", syncedCookie)
+	req.Header.Set("X-CSRF-Token", customerCSRF(handler, syncedCookie))
 	handler.ServeHTTP(w, req)
 	if w.Code != 200 {
 		t.Fatalf("claim = %d %s", w.Code, w.Body.String())

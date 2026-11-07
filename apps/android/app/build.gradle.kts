@@ -14,7 +14,12 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+        val apiBaseUrl = providers.gradleProperty("THEKUJIE_API_BASE_URL").orElse("http://127.0.0.1:8080").get()
+        buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
+    }
 
+    buildFeatures {
+        buildConfig = true
     }
 
     compileOptions {

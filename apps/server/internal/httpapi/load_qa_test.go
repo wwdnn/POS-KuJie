@@ -127,3 +127,94 @@ func TestLoad100SyncIn30Seconds(t *testing.T) {
 	}
 	t.Logf("100 sync selesai dalam %v", elapsed)
 }
+
+// NFR: customer orders and staff actions run together at the counter. Order
+// writes take the publication lock last while staff actions take it first, so
+// this guards against a lock-order deadlock and a gap in the change feed.
+func TestLoadOrdersAndStaffActionsTogether(t *testing.T) {
+	h, admin, _ := qaFixture(t)
+	menuID := qaMenuItem(t, h)
+	price := qaPrice(t, h)
+	for i := 0; i < 30; i++ {
+		if code, body := qaAction(t, h, admin, "table.upsert", map[string]any{"table_id": fmt.Sprintf("MX%d", i), "name": fmt.Sprintf("Meja Campur %d", i), "code": fmt.Sprintf("MIX%d", i), "active": true}); code != 200 {
+			t.Fatalf("seed meja %d: %d %s", i, code, body)
+		}
+	}
+	start := time.Now()
+	var wg sync.WaitGroup
+	errs := make(chan error, 60)
+	for i := 0; i < 30; i++ {
+		wg.Add(2)
+		go func(i int) {
+			defer wg.Done()
+			orderID, cust := qaCustomerOrderAt(t, h, fmt.Sprintf("MX%d", i), price, menuID)
+			if orderID == "" {
+				errs <- fmt.Errorf("order %d gagal dibuat", i)
+				return
+			}
+			if code := qaClaim(t, h, cust, orderID); code != 200 {
+				errs <- fmt.Errorf("claim %d: %d", i, code)
+			}
+		}(i)
+		go func(i int) {
+			defer wg.Done()
+			code, body := qaAction(t, h, admin, "catalog.upsert_category", map[string]any{"category_id": fmt.Sprintf("CX%d", i), "name": fmt.Sprintf("Campur %d", i), "active": true, "version": 0})
+			if code != 200 {
+				errs <- fmt.Errorf("aksi staff %d: %d %s", i, code, body)
+			}
+		}(i)
+	}
+	done := make(chan struct{})
+	go func() { wg.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("deadlock: order dan aksi staff berbarengan tidak selesai dalam 10 detik")
+	}
+	close(errs)
+	for e := range errs {
+		t.Error(e)
+	}
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Fatalf("60 operasi campur: %v > 5s", elapsed)
+	}
+
+	// The feed must be gapless and carry both kinds of change.
+	seen, last := map[string]int{}, int64(0)
+	cursor := ""
+	for {
+		path := "/api/v1/sync/changes?limit=100"
+		if cursor != "" {
+			path += "&cursor=" + cursor
+		}
+		w := doRequest(t, h, "GET", path, admin, "")
+		var page struct {
+			Data struct {
+				Changes []struct {
+					Position   int64
+					EntityType string
+				} `json:"changes"`
+				NextCursor string `json:"next_cursor"`
+				HasMore    bool   `json:"has_more"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range page.Data.Changes {
+			if c.Position != last+1 {
+				t.Fatalf("celah feed: posisi %d setelah %d", c.Position, last)
+			}
+			last = c.Position
+			seen[c.EntityType]++
+		}
+		if !page.Data.HasMore {
+			break
+		}
+		cursor = page.Data.NextCursor
+	}
+	if seen["order"] < 30 || seen["catalog"] < 30 {
+		t.Fatalf("feed kurang lengkap: %v", seen)
+	}
+	t.Logf("60 operasi campur selesai dalam %v, feed %v", time.Since(start), seen)
+}

@@ -1,0 +1,60 @@
+package application
+
+import (
+	"context"
+
+	"github.com/thekujie/server/internal/domain"
+)
+
+type CatalogRepository interface {
+	Catalog(context.Context) ([]domain.MenuCategory, []domain.MenuItem, []domain.OptionGroup, error)
+	TableByToken(ctx context.Context, token string) (*domain.Table, error)
+}
+
+type CatalogResult struct {
+	Categories   []domain.MenuCategory
+	Items        []domain.MenuItem
+	OptionGroups []domain.OptionGroup
+}
+
+type CatalogQuery struct {
+	repository CatalogRepository
+}
+
+func NewCatalogQuery(repository CatalogRepository) *CatalogQuery {
+	return &CatalogQuery{repository: repository}
+}
+
+func (q *CatalogQuery) List(ctx context.Context) (CatalogResult, error) {
+	categories, items, groups, err := q.repository.Catalog(ctx)
+	if err != nil {
+		return CatalogResult{}, err
+	}
+	if categories == nil {
+		categories = []domain.MenuCategory{}
+	}
+	if items == nil {
+		items = []domain.MenuItem{}
+	}
+	if groups == nil {
+		groups = []domain.OptionGroup{}
+	}
+	return CatalogResult{Categories: categories, Items: items, OptionGroups: groups}, nil
+}
+
+// TableByToken resolves the QR a guest scanned. The token is matched by
+// fingerprint, never stored or compared in the clear, and an inactive table is
+// reported as missing so a retired QR stops working immediately.
+func (q *CatalogQuery) TableByToken(ctx context.Context, token string) (domain.Table, error) {
+	if token == "" {
+		return domain.Table{}, ErrTableNotFound
+	}
+	table, err := q.repository.TableByToken(ctx, token)
+	if err != nil {
+		return domain.Table{}, err
+	}
+	if table == nil || !table.Active {
+		return domain.Table{}, ErrTableNotFound
+	}
+	return *table, nil
+}

@@ -1,13 +1,12 @@
 package httpapi
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"time"
 
+	"github.com/thekujie/server/internal/application"
 	"github.com/thekujie/server/internal/domain"
-	"github.com/thekujie/server/internal/store"
 )
 
 // mountCash wires cashier POS (cash), cash ledger, settings and closing.
@@ -23,25 +22,38 @@ func (a *API) mountCash(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/staff/operational-sessions/{session_id}/close", a.sessionClose)
 }
 
-func (a *API) ledger() *store.CashLedger {
-	if a.cash == nil {
-		a.cash = store.NewCashLedger()
-	}
-	return a.cash
-}
-
 func (a *API) cashAccounts(w http.ResponseWriter, r *http.Request) {
 	if _, _, ok := a.auth(w, r); !ok {
 		return
 	}
-	respond(w, r, 200, a.ledger().AccountsList())
+	accounts, err := a.services.Cash.Accounts(r.Context())
+	if err != nil {
+		a.cashProblem(w, err)
+		return
+	}
+	respond(w, r, 200, accounts)
 }
 
 func (a *API) cashMovements(w http.ResponseWriter, r *http.Request) {
 	if _, _, ok := a.auth(w, r); !ok {
 		return
 	}
-	respond(w, r, 200, a.ledger().MovementsList(r.URL.Query().Get("account_id")))
+	movements, err := a.services.Cash.Movements(r.Context(), r.URL.Query().Get("account_id"))
+	if err != nil {
+		a.cashProblem(w, err)
+		return
+	}
+	respond(w, r, 200, movements)
+}
+
+// currentSessionID answers empty when no shift is open. Cash recorded outside
+// a shift still has to land in the ledger; it simply belongs to no session.
+func (a *API) currentSessionID(r *http.Request) string {
+	session, err := a.services.OperationalSession.Current(r.Context())
+	if err != nil || session == nil {
+		return ""
+	}
+	return session.ID
 }
 
 func (a *API) cashMovementCreate(w http.ResponseWriter, r *http.Request) {
@@ -50,25 +62,29 @@ func (a *API) cashMovementCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var p struct {
-		AccountID string `json:"account_id"`
-		Direction string `json:"direction"`
-		AmountRp  int64  `json:"amount_rp"`
-		Reason    string `json:"reason"`
+		MovementID string `json:"movement_id"`
+		AccountID  string `json:"account_id"`
+		Direction  string `json:"direction"`
+		AmountRp   int64  `json:"amount_rp"`
+		Reason     string `json:"reason"`
 	}
 	if decode(r, &p) != nil || p.Reason == "" {
 		problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Periksa isi catatan kas.")
 		return
 	}
-	m, err := a.ledger().RecordManualMovement(r.Context(), domain.CashMovement{
-		AccountID: p.AccountID, SessionID: a.currentSessionID(r), Direction: p.Direction,
-		AmountRp: p.AmountRp, Kind: map[bool]string{true: "manual_out", false: "manual_in"}[p.Direction == "out"],
-		Reason: p.Reason, RecordedBy: u.ID, Role: string(u.Role), OccurredAt: time.Now().UTC(),
+	if p.MovementID == "" {
+		p.MovementID = randomToken()
+	}
+	movement, err := a.services.Cash.RecordManualMovement(r.Context(), application.ManualCashMovementCommand{
+		MovementID: p.MovementID, AccountID: p.AccountID, SessionID: a.currentSessionID(r),
+		Direction: p.Direction, AmountRp: p.AmountRp, Reason: p.Reason,
+		ActorID: u.ID, ActorRole: string(u.Role), At: time.Now().UTC(),
 	})
 	if err != nil {
 		a.cashProblem(w, err)
 		return
 	}
-	respond(w, r, 201, m)
+	respond(w, r, 201, movement)
 }
 
 func (a *API) cashTransferCreate(w http.ResponseWriter, r *http.Request) {
@@ -87,12 +103,19 @@ func (a *API) cashTransferCreate(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Periksa isi transfer.")
 		return
 	}
-	t, err := a.ledger().RecordTransfer(r.Context(), p.TransferID, p.SourceID, p.DestID, p.AmountRp, p.Reason, u, time.Now().UTC())
+	if p.TransferID == "" {
+		p.TransferID = randomToken()
+	}
+	transfer, err := a.services.Cash.RecordTransfer(r.Context(), application.CashTransferCommand{
+		TransferID: p.TransferID, OutMovementID: p.TransferID + "-out", InMovementID: p.TransferID + "-in",
+		SourceAccountID: p.SourceID, DestinationAccountID: p.DestID, SessionID: a.currentSessionID(r),
+		AmountRp: p.AmountRp, Reason: p.Reason, ActorID: u.ID, ActorRole: string(u.Role), At: time.Now().UTC(),
+	})
 	if err != nil {
 		a.cashProblem(w, err)
 		return
 	}
-	respond(w, r, 201, t)
+	respond(w, r, 201, transfer)
 }
 
 func (a *API) cashCountCreate(w http.ResponseWriter, r *http.Request) {
@@ -101,8 +124,10 @@ func (a *API) cashCountCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var p struct {
+		CountID    string `json:"count_id"`
 		AccountID  string `json:"account_id"`
 		PhysicalRp int64  `json:"physical_amount_rp"`
+		CountType  string `json:"count_type"`
 		Reason     string `json:"difference_reason"`
 	}
 	if decode(r, &p) != nil {
@@ -113,19 +138,34 @@ func (a *API) cashCountCreate(w http.ResponseWriter, r *http.Request) {
 		problem(w, 403, "FORBIDDEN", "Akses ditolak", "Hanya admin yang menghitung kas kafe.")
 		return
 	}
-	c, err := a.ledger().RecordCount(r.Context(), p.AccountID, p.PhysicalRp, p.Reason, a.currentSessionID(r), u.ID, time.Now().UTC())
+	if p.CountID == "" {
+		p.CountID = randomToken()
+	}
+	if p.CountType == "" {
+		p.CountType = "spot"
+	}
+	count, err := a.services.Cash.RecordCount(r.Context(), application.CashCountCommand{
+		CountID: p.CountID, AccountID: p.AccountID, SessionID: a.currentSessionID(r),
+		PhysicalRp: p.PhysicalRp, CountType: p.CountType, Reason: p.Reason,
+		ActorID: u.ID, ActorRole: string(u.Role), At: time.Now().UTC(),
+	})
 	if err != nil {
 		a.cashProblem(w, err)
 		return
 	}
-	respond(w, r, 201, c)
+	respond(w, r, 201, count)
 }
 
 func (a *API) settingsGet(w http.ResponseWriter, r *http.Request) {
 	if _, _, ok := a.auth(w, r); !ok {
 		return
 	}
-	respond(w, r, 200, a.ledger().SettingsSnapshot())
+	settings, err := a.services.Settings.Current(r.Context())
+	if err != nil {
+		problem(w, 500, "INTERNAL_ERROR", "Kesalahan server", "Pengaturan tidak dapat dibaca.")
+		return
+	}
+	respond(w, r, 200, settings)
 }
 
 func (a *API) settingsUpdate(w http.ResponseWriter, r *http.Request) {
@@ -142,46 +182,41 @@ func (a *API) settingsUpdate(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Periksa isi pengaturan.")
 		return
 	}
-	s, err := a.ledger().UpdateSettings(p)
+	settings, err := a.services.Settings.Update(r.Context(), p)
 	if err != nil {
-		a.cashProblem(w, err)
+		problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Periksa isi pengaturan.")
 		return
 	}
-	respond(w, r, 200, s)
+	respond(w, r, 200, settings)
 }
 
-func (a *API) currentSessionID(r *http.Request) string {
-	s, err := a.store.CurrentSession(r.Context())
-	if err != nil {
-		return ""
-	}
-	return s.ID
-}
-
-// ClosingBarrier lists what still blocks closing (FR73, FR119): active orders.
-// Refund belum dibayar dan kertas belum diinput bukan penghalang otomatis di
-// fase ini; kertas manual di luar sistem tidak dapat diketahui server.
+// closingCheck lists what still blocks closing (FR73, FR119): orders whose
+// money has not settled. Unpaid refunds and paper slips are not automatic
+// barriers; the server cannot know about paper handled outside the system.
 func (a *API) closingCheck(w http.ResponseWriter, r *http.Request) {
 	if _, _, ok := a.auth(w, r); !ok {
 		return
 	}
-	sess, err := a.store.CurrentSession(r.Context())
-	if err != nil || sess.ID != r.PathValue("session_id") {
+	session, err := a.services.OperationalSession.Current(r.Context())
+	if err != nil || session == nil || session.ID != r.PathValue("session_id") {
 		problem(w, 404, "NOT_FOUND", "Sesi tidak ditemukan", "Sesi aktif tidak cocok.")
 		return
 	}
-	barriers := a.customer().customers.ActiveOrders(r.Context(), sess.ID)
+	barriers, err := a.services.Query.UnsettledOrders(r.Context(), session.ID)
+	if err != nil {
+		problem(w, 500, "INTERNAL_ERROR", "Kesalahan server", "Penghalang closing tidak dapat dibaca.")
+		return
+	}
 	respond(w, r, 200, map[string]any{
-		"session_id": sess.ID,
-		"status":     sess.Status,
+		"session_id": session.ID,
+		"status":     session.Status,
 		"can_close":  len(barriers) == 0,
 		"barriers":   barriers,
 	})
 }
 
 func (a *API) sessionClose(w http.ResponseWriter, r *http.Request) {
-	u, _, ok := a.auth(w, r)
-	if !ok {
+	if _, _, ok := a.auth(w, r); !ok {
 		return
 	}
 	var p struct {
@@ -192,12 +227,16 @@ func (a *API) sessionClose(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Periksa isi closing.")
 		return
 	}
-	sess, err := a.store.CurrentSession(r.Context())
-	if err != nil || sess.ID != r.PathValue("session_id") {
+	session, err := a.services.OperationalSession.Current(r.Context())
+	if err != nil || session == nil || session.ID != r.PathValue("session_id") {
 		problem(w, 404, "NOT_FOUND", "Sesi tidak ditemukan", "Sesi aktif tidak cocok.")
 		return
 	}
-	barriers := a.customer().customers.ActiveOrders(r.Context(), sess.ID)
+	barriers, err := a.services.Query.UnsettledOrders(r.Context(), session.ID)
+	if err != nil {
+		problem(w, 500, "INTERNAL_ERROR", "Kesalahan server", "Penghalang closing tidak dapat dibaca.")
+		return
+	}
 	if len(barriers) > 0 {
 		respond(w, r, 409, map[string]any{"can_close": false, "barriers": barriers})
 		return
@@ -206,16 +245,12 @@ func (a *API) sessionClose(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "INVALID_INPUT", "Hitung fisik wajib", "Closing membutuhkan hitung fisik laci (FR77).")
 		return
 	}
-	closed, err := a.store.ApplyAction(r.Context(), u, store.Action{
-		ID: "close-" + sess.ID, Type: "session.close",
-		Payload:    mustJSON(map[string]any{"session_id": sess.ID, "final_count_id": p.FinalCountID, "declared_paper_entries_complete": p.DeclaredPaperComplete}),
-		OccurredAt: time.Now().UTC(),
-	})
+	closed, err := a.services.OperationalSession.Close(r.Context(), session.ID, session.Version, time.Now().UTC())
 	if err != nil {
 		switch {
-		case errors.Is(err, store.ErrConflict):
+		case errors.Is(err, application.ErrInvalidSession):
 			problem(w, 409, "CLOSING_BLOCKED", "Closing ditolak", "Masih ada penghalang closing.")
-		case errors.Is(err, store.ErrNotFound):
+		case errors.Is(err, application.ErrNoOpenSession):
 			problem(w, 404, "NOT_FOUND", "Sesi tidak ditemukan", "Sesi aktif tidak cocok.")
 		default:
 			problem(w, 400, "INVALID_INPUT", "Closing gagal", "Periksa isi closing.")
@@ -225,20 +260,13 @@ func (a *API) sessionClose(w http.ResponseWriter, r *http.Request) {
 	respond(w, r, 200, closed)
 }
 
-func mustJSON(v any) []byte {
-	b, _ := json.Marshal(v)
-	return b
-}
-
 func (a *API) cashProblem(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, store.ErrNotFound):
-		problem(w, 404, "NOT_FOUND", "Data tidak ditemukan", "Akun kas tidak tersedia.")
-	case errors.Is(err, store.ErrInvalid):
-		problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Periksa nominal dan arah gerak kas.")
-	case errors.Is(err, store.ErrSameAccount):
-		problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Akun asal dan tujuan harus berbeda.")
-	default:
+	case errors.Is(err, application.ErrInsufficientCash):
 		problem(w, 409, "CASH_INSUFFICIENT", "Kas tidak cukup", "Saldo akun tidak mencukupi.")
+	case errors.Is(err, application.ErrInvalidCash):
+		problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Periksa nominal, arah gerak kas, dan akun.")
+	default:
+		problem(w, 404, "NOT_FOUND", "Data tidak ditemukan", "Akun kas tidak tersedia.")
 	}
 }

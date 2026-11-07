@@ -6,6 +6,7 @@ import (
 )
 
 type Config struct {
+	Environment string
 	Port        string
 	DatabaseURL string
 	StoreDriver string
@@ -13,12 +14,21 @@ type Config struct {
 
 func Load() (Config, error) {
 	cfg := Config{
+		Environment: valueOrDefault("APP_ENV", "development"),
 		Port:        valueOrDefault("PORT", "8080"),
 		DatabaseURL: os.Getenv("DATABASE_URL"),
 		StoreDriver: valueOrDefault("STORE_DRIVER", "memory"),
 	}
 	if cfg.StoreDriver != "memory" {
 		return Config{}, fmt.Errorf("unsupported STORE_DRIVER %q", cfg.StoreDriver)
+	}
+	if cfg.Environment == "production" {
+		if cfg.DatabaseURL == "" {
+			return Config{}, fmt.Errorf("DATABASE_URL is required in production")
+		}
+		if os.Getenv("DEV_SEED") == "1" {
+			return Config{}, fmt.Errorf("DEV_SEED is forbidden in production")
+		}
 	}
 	return cfg, nil
 }

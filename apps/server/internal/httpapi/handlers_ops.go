@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"net/http"
-	"time"
 
 	"github.com/thekujie/server/internal/domain"
 )
@@ -16,7 +15,7 @@ func (a *API) mountOps(mux *http.ServeMux) {
 }
 
 func (a *API) readyz(w http.ResponseWriter, r *http.Request) {
-	if err := a.store.Ping(r.Context()); err != nil {
+	if err := a.readiness.Ping(r.Context()); err != nil {
 		problem(w, 503, "NOT_READY", "Layanan belum siap", "Penyimpanan tidak tersedia.")
 		return
 	}
@@ -39,23 +38,35 @@ func (a *API) history(w http.ResponseWriter, r *http.Request) {
 		problem(w, 403, "FORBIDDEN", "Akses ditolak", "Riwayat keuangan hanya untuk admin.")
 		return
 	}
-	sess, err := a.memory.SessionByID(r.Context(), sessionID)
+	report, err := a.sessionReport(r, sessionID)
 	if err != nil {
 		problem(w, 404, "NOT_FOUND", "Sesi tidak ditemukan", "Riwayat sesi tidak tersedia.")
 		return
 	}
-	report := a.sessionReport(r, sess)
 	respond(w, r, 200, report)
 }
 
-func (a *API) sessionReport(r *http.Request, sess domain.OperationalSession) map[string]any {
-	return map[string]any{
-		"session":        sess,
-		"orders":         a.customer().customers.OrdersBySession(r.Context(), sess.ID),
-		"payments":       a.customer().customers.PaymentsForSession(r.Context(), sess.ID),
-		"refunds":        a.customer().customers.RefundsForSession(r.Context(), sess.ID),
-		"cash_movements": a.ledger().MovementsForSession(sess.ID),
+// sessionReport is the one shape both the history screen and the export use,
+// so what an admin reads on screen is exactly what leaves the building.
+func (a *API) sessionReport(r *http.Request, sessionID string) (map[string]any, error) {
+	session, err := a.services.OperationalSession.ByID(r.Context(), sessionID)
+	if err != nil {
+		return nil, err
 	}
+	payments, refunds, err := a.services.Query.SessionMoney(r.Context(), sessionID)
+	if err != nil {
+		return nil, err
+	}
+	movements, err := a.services.Cash.MovementsForSession(r.Context(), sessionID)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"session":        session,
+		"payments":       payments,
+		"refunds":        refunds,
+		"cash_movements": movements,
+	}, nil
 }
 
 func (a *API) exportSession(w http.ResponseWriter, r *http.Request) {
@@ -67,21 +78,27 @@ func (a *API) exportSession(w http.ResponseWriter, r *http.Request) {
 		problem(w, 403, "FORBIDDEN", "Akses ditolak", "Hanya admin dapat mengekspor sesi.")
 		return
 	}
-	sess, err := a.memory.SessionByID(r.Context(), r.PathValue("session_id"))
+	sessionID := r.PathValue("session_id")
+	session, err := a.services.OperationalSession.ByID(r.Context(), sessionID)
 	if err != nil {
 		problem(w, 404, "NOT_FOUND", "Sesi tidak ditemukan", "Sesi tidak tersedia.")
 		return
 	}
-	if sess.Status != domain.Closed {
+	if session.Status != domain.Closed {
 		problem(w, 409, "SESSION_NOT_CLOSED", "Sesi belum ditutup", "Ekspor hanya setelah closing final.")
 		return
 	}
-	if err := a.integrations.ExportSession(r.Context(), sess.ID, a.sessionReport(r, sess)); err != nil {
+	report, err := a.sessionReport(r, sessionID)
+	if err != nil {
+		problem(w, 404, "NOT_FOUND", "Sesi tidak ditemukan", "Sesi tidak tersedia.")
+		return
+	}
+	if err := a.integrations.ExportSession(r.Context(), sessionID, report); err != nil {
 		// supporting integration failure never changes session/transaction state.
 		problem(w, 502, "SHEETS_FAILED", "Ekspor gagal", "Sesi tetap aman. Periksa tujuan Sheets lalu coba ulang.")
 		return
 	}
-	respond(w, r, 200, map[string]any{"session_id": sess.ID, "exported": true})
+	respond(w, r, 200, map[string]any{"session_id": sessionID, "exported": true})
 }
 
 func (a *API) runBackup(w http.ResponseWriter, r *http.Request) {
@@ -93,18 +110,10 @@ func (a *API) runBackup(w http.ResponseWriter, r *http.Request) {
 		problem(w, 403, "FORBIDDEN", "Akses ditolak", "Hanya admin dapat menjalankan backup.")
 		return
 	}
-	if a.memory == nil {
-		problem(w, 501, "BACKUP_UNSUPPORTED", "Backup tidak tersedia", "Driver penyimpanan ini tidak didukung.")
-		return
-	}
-	err := a.backup.Run(a.memory, a.customer().customers, a.ledger(), time.Now().UTC())
-	if err != nil {
-		_ = a.integrations.Alert(r.Context(), "backup", err.Error(), true)
-		problem(w, 500, "BACKUP_FAILED", "Backup gagal", "Data transaksi tetap berjalan. Periksa penyimpanan backup.")
-		return
-	}
-	_ = a.integrations.Alert(r.Context(), "backup", "backup berhasil kembali", false)
-	respond(w, r, 201, map[string]any{"backed_up": true})
+	// ponytail: on PostgreSQL the database is the backup surface (pg_dump,
+	// WAL archiving), run by the operator outside this process. Wire this to
+	// a pg_dump job once the deployment manifests exist.
+	problem(w, 501, "BACKUP_UNSUPPORTED", "Backup tidak tersedia", "Backup basis data dijalankan di luar aplikasi.")
 }
 
 func (a *API) operationsStatus(w http.ResponseWriter, r *http.Request) {
@@ -116,10 +125,10 @@ func (a *API) operationsStatus(w http.ResponseWriter, r *http.Request) {
 		problem(w, 403, "FORBIDDEN", "Akses ditolak", "Hanya admin dapat melihat rincian operasi.")
 		return
 	}
-	lastAt, lastErr := a.backup.Status()
-	backup := map[string]any{"last_at": lastAt, "ok": lastErr == nil && !lastAt.IsZero()}
-	if lastErr != nil {
-		backup["error"] = lastErr.Error()
-	}
-	respond(w, r, 200, map[string]any{"backup": backup, "integrations": a.integrations.Status()})
+	// ponytail: backup health lives with the operator's pg_dump job, not here.
+	// Surface it once that job reports status somewhere this process can read.
+	respond(w, r, 200, map[string]any{
+		"backup":       map[string]any{"managed_externally": true},
+		"integrations": a.integrations.Status(),
+	})
 }

@@ -1,60 +1,53 @@
 package httpapi
 
 import (
-	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/thekujie/server/internal/application"
 	"github.com/thekujie/server/internal/domain"
 	"github.com/thekujie/server/internal/ops"
-	"github.com/thekujie/server/internal/store"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
 
-type API struct {
-	store        store.Store
-	memory       *store.MemoryStore
-	logger       *slog.Logger
-	cust         *customerAPI
-	cash         *store.CashLedger
-	integrations *ops.Integrations
-	backup       *store.BackupManager
-	stateFile    string
-	persistMu    sync.Mutex
+type readinessChecker interface {
+	Ping(context.Context) error
 }
 
-func NewRouter(logger *slog.Logger, stores ...store.Store) http.Handler {
-	var s store.Store
-	if len(stores) > 0 {
-		s = stores[0]
-	} else {
-		s = store.NewMemory()
+type API struct {
+	services     *application.Services
+	readiness    readinessChecker
+	logger       *slog.Logger
+	cust         *customerAPI
+	integrations *ops.Integrations
+	logins       *loginLimiter
+}
+
+// NewRouterWithServices is the only entry point: every handler reaches storage
+// through use cases, so the HTTP layer holds no persistence of its own.
+func NewRouterWithServices(logger *slog.Logger, services *application.Services, readiness readinessChecker) http.Handler {
+	a := &API{
+		services:     services,
+		readiness:    readiness,
+		logger:       logger,
+		integrations: ops.NewIntegrations(os.Getenv("SHEETS_WEBHOOK_URL"), os.Getenv("TELEGRAM_BOT_URL"), os.Getenv("TELEGRAM_CHAT_ID")),
+		logins:       newLoginLimiter(),
 	}
-	memory, _ := s.(*store.MemoryStore)
-	integrations := ops.NewIntegrations(os.Getenv("SHEETS_WEBHOOK_URL"), os.Getenv("TELEGRAM_BOT_URL"), os.Getenv("TELEGRAM_CHAT_ID"))
-	backupDir := os.Getenv("BACKUP_DIR")
-	if backupDir == "" {
-		backupDir = "data/backups"
-	}
-	cash := store.NewCashLedger()
-	a := &API{store: s, memory: memory, logger: logger, cash: cash, integrations: integrations, backup: store.NewBackupManager(backupDir, nil), stateFile: os.Getenv("STATE_FILE")}
-	a.cust = &customerAPI{API: a, customers: store.NewCustomerStore()}
-	if a.stateFile != "" && memory != nil {
-		if bundle, err := store.LoadBundle(a.stateFile); err == nil {
-			if err := store.Restore(memory, a.cust.customers, cash, bundle); err != nil {
-				logger.Error("state restore failed", "error", err)
-			}
-		} else if !os.IsNotExist(err) {
-			logger.Error("state load failed", "error", err)
-		}
-	}
+	a.cust = &customerAPI{API: a}
+	return a.routes(logger)
+}
+
+func (a *API) routes(logger *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -73,77 +66,10 @@ func NewRouter(logger *slog.Logger, stores ...store.Store) http.Handler {
 	a.mountCash(mux)
 	a.mountOps(mux)
 	var h http.Handler = mux
-	if a.stateFile != "" && a.memory != nil {
-		h = a.persistenceMiddleware(mux)
-	}
 	return recoverMiddleware(logger, loggingMiddleware(logger, h))
 }
 
-// persistenceMiddleware acknowledges a mutation only after its state is on
-// disk (fsync via temp+rename): a client that saw success never loses data
-// to a crash. Failures surface as 507 so staff retry instead of assuming.
-func (a *API) persistenceMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
-		default:
-			next.ServeHTTP(w, r)
-			return
-		}
-		buf := &bufferedResponse{header: http.Header{}, body: &bytes.Buffer{}}
-		next.ServeHTTP(buf, r)
-		if buf.status == 0 || buf.status < 200 || buf.status >= 300 {
-			copyHeader(w, buf.header)
-			w.WriteHeader(buf.status)
-			_, _ = w.Write(buf.body.Bytes())
-			return
-		}
-		a.persistMu.Lock()
-		err := store.SaveBundle(a.stateFile, store.Snapshot(a.memory, a.customer().customers, a.ledger()))
-		a.persistMu.Unlock()
-		if err != nil {
-			a.logger.Error("state persist failed", "error", err, "path", r.URL.Path)
-			problem(w, 507, "PERSIST_FAILED", "Penyimpanan gagal", "Perubahan belum tersimpan. Coba ulang.")
-			return
-		}
-		for k, vv := range buf.header {
-			for _, v := range vv {
-				w.Header().Add(k, v)
-			}
-		}
-		w.WriteHeader(buf.status)
-		_, _ = w.Write(buf.body.Bytes())
-	})
-}
-
-func copyHeader(dst http.ResponseWriter, src http.Header) {
-	for k, vv := range src {
-		for _, v := range vv {
-			dst.Header().Add(k, v)
-		}
-	}
-}
-
-type bufferedResponse struct {
-	header http.Header
-	body   *bytes.Buffer
-	status int
-}
-
-func (b *bufferedResponse) Header() http.Header { return b.header }
-func (b *bufferedResponse) WriteHeader(code int) {
-	if b.status == 0 {
-		b.status = code
-	}
-}
-func (b *bufferedResponse) Write(p []byte) (int, error) {
-	if b.status == 0 {
-		b.status = http.StatusOK
-	}
-	return b.body.Write(p)
-}
-func (b *bufferedResponse) Flush() {}
-func requestID() string            { b := make([]byte, 16); _, _ = rand.Read(b); return hex.EncodeToString(b) }
+func requestID() string { b := make([]byte, 16); _, _ = rand.Read(b); return hex.EncodeToString(b) }
 func respond(w http.ResponseWriter, r *http.Request, status int, data any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
@@ -163,7 +89,7 @@ func decode(r *http.Request, v any) error {
 	}
 	var trailing any
 	if err := d.Decode(&trailing); err != io.EOF {
-		return store.ErrInvalid
+		return application.ErrInvalidAction
 	}
 	return nil
 }
@@ -174,13 +100,64 @@ func (a *API) auth(w http.ResponseWriter, r *http.Request) (domain.StaffUser, st
 		return domain.StaffUser{}, "", false
 	}
 	token := strings.TrimPrefix(header, "Bearer ")
-	u, err := a.store.UserByToken(r.Context(), token)
+	u, err := a.services.Auth.Authenticate(r.Context(), token, time.Now().UTC())
 	if err != nil {
 		problem(w, 401, "UNAUTHORIZED", "Akses ditolak", "Token tidak valid.")
 		return domain.StaffUser{}, "", false
 	}
 	return u, token, true
 }
+
+// loginLimiter throttles password guessing per client address: username
+// lockout alone lets an attacker rotate usernames from the same machine.
+type loginLimiter struct {
+	mu      sync.Mutex
+	window  time.Duration
+	max     int
+	buckets map[string]loginBucket
+}
+
+type loginBucket struct {
+	count int
+	start time.Time
+}
+
+func newLoginLimiter() *loginLimiter {
+	return &loginLimiter{window: 5 * time.Minute, max: 20, buckets: map[string]loginBucket{}}
+}
+
+// allow reports whether the attempt may proceed, and how long to wait if not.
+func (l *loginLimiter) allow(client string, now time.Time) (bool, time.Duration) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	b := l.buckets[client]
+	if b.start.IsZero() || now.Sub(b.start) >= l.window {
+		b = loginBucket{start: now}
+	}
+	b.count++
+	l.buckets[client] = b
+	if b.count > l.max {
+		return false, l.window - now.Sub(b.start)
+	}
+	return true, 0
+}
+
+func clientAddr(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+func retryAfter(w http.ResponseWriter, d time.Duration) {
+	seconds := int(d.Seconds())
+	if seconds < 1 {
+		seconds = 1
+	}
+	w.Header().Set("Retry-After", strconv.Itoa(seconds))
+}
+
 func (a *API) login(w http.ResponseWriter, r *http.Request) {
 	var p struct {
 		Username string `json:"username"`
@@ -190,12 +167,25 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Username dan kata sandi wajib diisi.")
 		return
 	}
-	u, token, err := a.store.Login(r.Context(), p.Username, p.Password, time.Now().UTC())
-	if errors.Is(err, store.ErrLocked) {
-		problem(w, 429, "ACCOUNT_LOCKED", "Akun dijeda", "Coba lagi dalam lima menit.")
+	now := time.Now().UTC()
+	if ok, wait := a.logins.allow(clientAddr(r), now); !ok {
+		retryAfter(w, wait)
+		problem(w, 429, "RATE_LIMITED", "Terlalu banyak percobaan", "Coba lagi beberapa saat lagi.")
+		return
+	}
+	token := randomToken()
+	u, err := a.services.Auth.Login(r.Context(), application.LoginCommand{
+		SessionID: randomToken(), Username: p.Username, Password: p.Password,
+		Token: token, DeviceID: r.Header.Get("X-Device-Id"), At: now,
+	})
+	if errors.Is(err, application.ErrAccountLocked) {
+		retryAfter(w, 5*time.Minute)
+		problem(w, 429, "RATE_LIMITED", "Terlalu banyak percobaan", "Coba lagi beberapa saat lagi.")
 		return
 	}
 	if err != nil {
+		// identical for unknown, wrong password, and deactivated accounts so
+		// the response cannot be used to enumerate staff usernames
 		problem(w, 401, "INVALID_CREDENTIALS", "Login gagal", "Username atau kata sandi salah.")
 		return
 	}
@@ -206,7 +196,7 @@ func (a *API) logout(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	_ = a.store.Logout(r.Context(), token)
+	_ = a.services.Auth.Logout(r.Context(), token, time.Now().UTC())
 	respond(w, r, 200, map[string]bool{"logged_out": true})
 }
 func (a *API) me(w http.ResponseWriter, r *http.Request) {
@@ -220,20 +210,25 @@ func (a *API) current(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	s, err := a.store.CurrentSession(r.Context())
+	session, err := a.services.OperationalSession.Current(r.Context())
 	if err != nil {
 		problem(w, 500, "INTERNAL_ERROR", "Kesalahan server", "Sesi tidak dapat dibaca.")
 		return
 	}
-	respond(w, r, 200, s)
+	respond(w, r, 200, session)
 }
 func (a *API) action(w http.ResponseWriter, r *http.Request) {
 	u, _, ok := a.auth(w, r)
 	if !ok {
 		return
 	}
-	var cmd store.Action
-	if decode(r, &cmd) != nil {
+	var cmd struct {
+		ID         string          `json:"action_id"`
+		Type       string          `json:"type"`
+		Payload    json.RawMessage `json:"payload"`
+		OccurredAt time.Time       `json:"occurred_at"`
+	}
+	if decode(r, &cmd) != nil || cmd.ID == "" || cmd.Type == "" || len(cmd.Payload) == 0 {
 		problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Format aksi tidak valid.")
 		return
 	}
@@ -243,48 +238,146 @@ func (a *API) action(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	result, err := a.store.ApplyAction(r.Context(), u, cmd)
+	// Every action is funnelled through one idempotent envelope so a tablet
+	// that resends after a dropped reply gets the first answer back instead
+	// of opening a second shift or applying a price change twice.
+	result, err := a.services.Action.Execute(r.Context(), application.ActionCommand{
+		ScopeType: "staff", ScopeID: u.ID, ActionID: cmd.ID, Type: cmd.Type,
+		ActorID: u.ID, ActorRole: string(u.Role), Request: cmd.Payload,
+		EntityType: entityTypeOf(cmd.Type), EntityID: cmd.ID,
+	}, func(ctx context.Context) (json.RawMessage, error) {
+		return a.applyStaffAction(ctx, u, cmd.Type, cmd.Payload)
+	})
 	if err != nil {
 		switch {
-		case errors.Is(err, store.ErrIdempotency):
+		case errors.Is(err, application.ErrActionIDReused):
 			problem(w, 409, "IDEMPOTENCY_KEY_REUSED", "Aksi sudah dipakai", "ID aksi telah digunakan untuk isi yang berbeda.")
-		case errors.Is(err, store.ErrConflict):
+		case errors.Is(err, application.ErrVersionConflict), errors.Is(err, application.ErrInvalidSession), errors.Is(err, application.ErrSessionAlreadyOpen):
 			problem(w, 409, "VERSION_CONFLICT", "Data berubah", "Muat data terbaru lalu ulangi dengan ID aksi baru.")
-		case errors.Is(err, store.ErrNotFound):
-			problem(w, 404, "NOT_FOUND", "Data tidak ditemukan", "Data yang diminta tidak tersedia.")
-		case errors.Is(err, store.ErrInvalid):
+		case errors.Is(err, application.ErrInvalidCatalog), errors.Is(err, application.ErrInvalidAction):
 			problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Periksa isi aksi.")
 		default:
 			problem(w, 500, "INTERNAL_ERROR", "Kesalahan server", "Aksi tidak dapat diproses.")
 		}
 		return
 	}
-	if cmd.Type == "session.open" {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_ = json.NewEncoder(w).Encode(map[string]any{"data": json.RawMessage(result.Response), "meta": map[string]any{"server_time": time.Now().UTC().Format(time.RFC3339), "request_id": requestID()}})
+}
+
+func entityTypeOf(actionType string) string {
+	if i := strings.Index(actionType, "."); i > 0 {
+		return actionType[:i]
+	}
+	return "staff"
+}
+
+// applyStaffAction holds the per-type branch. It returns the JSON the client
+// sees, which the action envelope also stores, so a replay answers with the
+// exact bytes of the first attempt.
+func (a *API) applyStaffAction(ctx context.Context, u domain.StaffUser, actionType string, payload json.RawMessage) (json.RawMessage, error) {
+	switch actionType {
+	case "session.open":
 		var p struct {
+			SessionID        string `json:"session_id"`
 			CashAccountID    string `json:"cash_account_id"`
 			PhysicalAmountRp int64  `json:"physical_amount_rp"`
 			DifferenceReason string `json:"difference_reason"`
 		}
-		if json.Unmarshal(cmd.Payload, &p) == nil && p.CashAccountID != "" {
-			if _, err := a.ledger().OpenSessionDrawer(r.Context(), p.CashAccountID, p.PhysicalAmountRp, sessionIDOf(result), u.ID, time.Now().UTC()); err == nil && p.DifferenceReason != "" {
-				// opening difference reason is kept on the count record for admin review
-				n := len(a.ledger().Counts)
-				if n > 0 {
-					a.ledger().Counts[n-1].Reason = p.DifferenceReason
-				}
-			}
+		if err := json.Unmarshal(payload, &p); err != nil {
+			return nil, application.ErrInvalidAction
 		}
+		session, err := a.services.OperationalSession.Open(ctx, application.OpenSessionCommand{
+			SessionID: p.SessionID, MovementID: p.SessionID + "-opening", CashAccountID: p.CashAccountID,
+			PhysicalAmountRp: p.PhysicalAmountRp, DifferenceReason: p.DifferenceReason,
+			ActorID: u.ID, ActorRole: string(u.Role), At: time.Now().UTC(),
+		})
+		return marshalResult(session, err)
+	case "session.stop_orders":
+		var p struct {
+			SessionID       string `json:"session_id"`
+			ExpectedVersion int64  `json:"expected_version"`
+		}
+		if err := json.Unmarshal(payload, &p); err != nil {
+			return nil, application.ErrInvalidAction
+		}
+		session, err := a.services.OperationalSession.StopAccepting(ctx, p.SessionID, p.ExpectedVersion, time.Now().UTC())
+		return marshalResult(session, err)
+	case "session.close":
+		var p struct {
+			SessionID       string `json:"session_id"`
+			ExpectedVersion int64  `json:"expected_version"`
+			FinalCountID    string `json:"final_count_id"`
+		}
+		if err := json.Unmarshal(payload, &p); err != nil || p.FinalCountID == "" {
+			return nil, application.ErrInvalidAction
+		}
+		session, err := a.services.OperationalSession.Close(ctx, p.SessionID, p.ExpectedVersion, time.Now().UTC())
+		return marshalResult(session, err)
+	case "catalog.upsert_category":
+		var p domain.MenuCategory
+		if err := json.Unmarshal(payload, &p); err != nil {
+			return nil, application.ErrInvalidAction
+		}
+		return marshalResult(a.services.CatalogAdmin.UpsertCategory(ctx, p))
+	case "catalog.upsert_work_group":
+		var p domain.WorkGroup
+		if err := json.Unmarshal(payload, &p); err != nil {
+			return nil, application.ErrInvalidAction
+		}
+		return marshalResult(a.services.CatalogAdmin.UpsertWorkGroup(ctx, p))
+	case "catalog.upsert_menu":
+		var p domain.MenuItem
+		if err := json.Unmarshal(payload, &p); err != nil {
+			return nil, application.ErrInvalidAction
+		}
+		return marshalResult(a.services.CatalogAdmin.UpsertMenuItem(ctx, p))
+	case "catalog.upsert_option_group":
+		var p domain.OptionGroup
+		if err := json.Unmarshal(payload, &p); err != nil {
+			return nil, application.ErrInvalidAction
+		}
+		return marshalResult(a.services.CatalogAdmin.UpsertOptionGroup(ctx, p))
+	case "table.upsert":
+		var p domain.Table
+		if err := json.Unmarshal(payload, &p); err != nil {
+			return nil, application.ErrInvalidAction
+		}
+		return marshalResult(a.services.CatalogAdmin.UpsertTable(ctx, p))
+	case "menu.set_availability":
+		var p struct {
+			MenuID          string `json:"menu_id"`
+			Available       *bool  `json:"available"`
+			SoldOut         *bool  `json:"sold_out"`
+			ExpectedVersion int64  `json:"expected_version"`
+		}
+		if err := json.Unmarshal(payload, &p); err != nil || (p.Available == nil && p.SoldOut == nil) {
+			return nil, application.ErrInvalidAction
+		}
+		available := p.Available != nil && *p.Available
+		if p.Available == nil {
+			available = !*p.SoldOut
+		}
+		return marshalResult(a.services.CatalogAdmin.SetAvailability(ctx, p.MenuID, available, p.ExpectedVersion))
+	case "settings.update_rounding":
+		var p domain.RoundingSettings
+		if err := json.Unmarshal(payload, &p); err != nil {
+			return nil, application.ErrInvalidAction
+		}
+		return marshalResult(a.services.Settings.Update(ctx, p))
+	default:
+		return nil, application.ErrInvalidAction
 	}
-	a.feed().Append(cmd.Type, cmd.ID, 0, result)
-	respond(w, r, 200, result)
 }
 
-func sessionIDOf(result any) string {
-	if s, ok := result.(domain.OperationalSession); ok {
-		return s.ID
+func marshalResult[T any](value T, err error) (json.RawMessage, error) {
+	if err != nil {
+		return nil, err
 	}
-	return ""
+	return json.Marshal(value)
 }
+
 func loggingMiddleware(logger *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()

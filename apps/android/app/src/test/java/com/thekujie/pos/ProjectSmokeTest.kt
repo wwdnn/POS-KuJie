@@ -1,5 +1,6 @@
 package com.thekujie.pos
 
+import com.thekujie.pos.ui.PosTitle
 import kotlin.test.Test
 import kotlin.test.assertEquals
 

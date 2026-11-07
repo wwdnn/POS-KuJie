@@ -1,6 +1,6 @@
 # Acuan produk kasir — The Kujie
 
-Status: **draf untuk review Wildan**, 2 November 2026. Pendamping product-spec web pelanggan, bukan pengganti atau persetujuan dokumen tersebut. Belum ada implementasi produksi yang diperiksa di folder ini.
+Status: **pendamping product spec induk dalam review**, revisi 6 November 2026. Detail kasir/admin ini menjelaskan `product-spec.md`, bukan gerbang persetujuan terpisah. Implementasi yang sudah ada tetap harus diaudit terhadap cakupan dan mockup sebelum dinyatakan sesuai.
 
 ## Tujuan
 
@@ -29,7 +29,7 @@ Login, opening, closing dan popover user adalah alur pendukung, bukan tambahan n
 4. Hentikan penerimaan pesanan baru pada semua jalur. Tagihan yang sudah masuk tetap menggunakan sisa 15 menitnya; klaim tepat waktu tetap diperiksa. Reserve belum disetujui dapur tidak ditagih (FR73, FR79–82, FR118).
 5. Tampilkan penghalang closing beserta tindakan: pesanan aktif, verifikasi, reserve, penyerahan, sinkronisasi, konflik dan catatan darurat. Jangan membatalkan pesanan meja/kasir otomatis agar lolos closing (FR60, FR63–65, FR73–74, FR98).
 6. Hitung kas fisik, bandingkan dengan kas seharusnya. Selisih boleh ada dengan alasan wajib; bukan dipaksa nol atau ditutup dengan mutasi buatan. Saat offline simpan hitungan sebagai draf, final menunggu rekonsiliasi. Gangguan Drive/Sheets bukan penghalang closing (FR76–77, FR98, FR119).
-7. Closing final tetap tersimpan; sesi berikutnya dibuka manual. Kewenangan admin menggantikan opening/closing kasir **belum diputuskan**.
+7. Closing final tetap tersimpan; sesi berikutnya dibuka manual. Admin boleh menggantikan kasir untuk opening/closing; pelaku dan role admin wajib tercatat.
 
 ## Aturan transaksi lintas halaman
 
@@ -63,8 +63,7 @@ Tidak ada klaim target performa sudah tercapai hanya berdasarkan mockup.
 
 | Hal | Kapan diperlukan |
 |---|---|
-| Hak admin membuka/menutup menggantikan kasir | Sebelum merinci fitur sesi admin. |
-| Siapa memasukkan konfirmasi dapur untuk reserve | Sebelum fitur reserve; jangan menciptakan role/aplikasi dapur tanpa persetujuan. |
+| Siapa memasukkan konfirmasi dapur untuk reserve | Sebelum fitur reserve; reserve ditunda dan tidak boleh menciptakan role/aplikasi dapur tanpa persetujuan. |
 | Hak menambah tempat uang dan sumber pencocokan saldo QRIS | Sebelum fitur master kas dan saldo aktual. Transfer kasir/admin sudah disetujui. |
 | Tarif takeaway, menu/harga/foto, daftar meja, domain, QRIS penerima, data kas awal pertama | Sebelum konfigurasi operasional/rilis; nilai contoh bukan kebijakan. |
 | Batas unggah/jumlah, penghapusan master, format Sheets | Dirinci pada dokumen fitur/teknis sesuai tahap persetujuan. |
@@ -84,6 +83,6 @@ Dokumen ini ditinjau sebagai pendamping tahap product-spec. Setelah cakupan prod
 
 ## Metadata standar lintas platform
 
-Status: Usulan untuk review Wildan. Revisi: 2 November 2026. Platform: AND — kasir/admin; dependensi WEB, SRV dan OPS. Pemilik persetujuan: Wildan.
+Status: Pendamping product spec induk dalam review. Revisi: 6 November 2026. Platform: AND, kasir/admin; dependensi WEB, SRV dan OPS. Pemilik persetujuan: Wildan.
 
 Struktur, istilah, sumber utama dan cara pembuktian mengikuti [standar dokumentasi](documentation-standard.md). Cakupan dokumen ini tetap sesuai judul/subjek di atas, bukan spesifikasi lengkap seluruh produk. [Roadmap keseluruhan](implementation-roadmap-draft.md) menghubungkan web, Android, server dan operasi; statusnya usulan perencanaan. Keputusan terbuka pada dokumen ini tetap belum disetujui.

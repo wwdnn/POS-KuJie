@@ -1,0 +1,24 @@
+package application
+
+// Services is the single handle the HTTP layer holds. Handlers reach use cases
+// through it instead of each one carrying its own dependency list, so adding a
+// use case does not ripple through every handler constructor.
+type Services struct {
+	Auth               *AuthService
+	Action             *ActionService
+	Cash               *CashService
+	CashSale           *CashSaleService
+	Catalog            *CatalogQuery
+	CatalogAdmin       *CatalogAdminService
+	Correction         *CorrectionService
+	CustomerSession    *CustomerSessionService
+	Dispatch           *DispatchService
+	Fulfillment        *FulfillmentService
+	OperationalSession *OperationalSessionService
+	Order              *OrderService
+	Payment            *PaymentService
+	Query              *QueryService
+	Refund             *RefundService
+	Settings           *SettingsService
+	Sync               *SyncService
+}

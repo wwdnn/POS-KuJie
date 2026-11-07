@@ -12,7 +12,7 @@ import (
 
 	"github.com/thekujie/server/internal/config"
 	"github.com/thekujie/server/internal/httpapi"
-	"github.com/thekujie/server/internal/store"
+	"github.com/thekujie/server/internal/postgres"
 )
 
 func main() {
@@ -23,23 +23,32 @@ func main() {
 		os.Exit(1)
 	}
 
-	var dataStore store.Store
-	switch cfg.StoreDriver {
-	case "memory":
-		dataStore = store.NewMemory()
+	// PostgreSQL is the only store: money, shifts and queue position have to
+	// survive a restart, and no in-process copy can promise that.
+	if cfg.DatabaseURL == "" {
+		logger.Error("DATABASE_URL is required")
+		os.Exit(1)
 	}
-	defer dataStore.Close()
-	if os.Getenv("DEV_SEED") == "1" {
-		if err := seed(context.Background(), dataStore); err != nil {
-			logger.Error("seed failed", "error", err)
-			os.Exit(1)
-		}
+	pool, err := postgres.Open(context.Background(), cfg.DatabaseURL)
+	if err != nil {
+		logger.Error("database connection failed", "error", err)
+		os.Exit(1)
 	}
+	defer pool.Close()
+	if err := postgres.Migrate(context.Background(), pool); err != nil {
+		logger.Error("database migration failed", "error", err)
+		os.Exit(1)
+	}
+	services := postgres.NewServices(pool)
 
 	server := &http.Server{
 		Addr:              ":" + cfg.Port,
-		Handler:           httpapi.NewRouter(logger, dataStore),
+		Handler:           httpapi.NewRouterWithServices(logger, services, pool),
 		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    1 << 16,
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

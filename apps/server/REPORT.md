@@ -165,3 +165,387 @@ ok  (termasuk 8 QA gate + 2 load test)
 ```
 
 Sisa T080/T082: sisi Android (verifikasi bersama kasir, printer, restart tablet) menunggu HP fisik.
+
+## Baseline arsitektur dan koneksi PostgreSQL (6 Nov 2026)
+
+- Baseline terverifikasi sebelum perubahan: server test/race/vet, web 15 test/typecheck/build, Android clean unit/lint/assemble seluruhnya lulus.
+- `docs/development-standard.md` diselaraskan dengan arsitektur final. `scripts/architecture_check.py` menolak import boundary terlarang dan masuk `make test`/`make lint`; empat self-test lulus.
+- Driver PostgreSQL dipilih pemilik: `pgx/v5`. Config produksi kini mewajibkan `DATABASE_URL` dan menolak `DEV_SEED=1`.
+- Pool memakai batas awal 20 koneksi, minimum 2, lifetime 1 jam, idle 15 menit, health check 1 menit. Startup melakukan ping 5 detik, readiness memakai pool, shutdown menutup pool.
+- Runtime bisnis tetap memory sampai repository/migration selesai; ini mencegah adapter PostgreSQL palsu atau dual mutation.
+
+Verifikasi nyata:
+
+```text
+$ go test -count=1 ./... && go test -race -count=1 ./internal/... && go vet ./...
+ok: config, httpapi, ops, postgres, store
+$ make test && make lint
+4 architecture self-tests OK; architecture boundaries: ok
+$ DATABASE_URL=postgres://<local-test>@127.0.0.1:55432/thekujie_test?sslmode=disable go test ./internal/postgres -count=1
+ok; PostgreSQL server_version_num 160003
+```
+
+Cluster PostgreSQL integration dibuat sementara di scratch, hanya loopback, auth trust lokal, lalu dihentikan dan dihapus. PostgreSQL instalasi utama tidak diubah. Composition root worker tetap menunggu persistent outbox pada task worker; daemon kosong sengaja tidak dibuat.
+
+## Schema dan migration PostgreSQL (6 Nov 2026)
+
+- Migration awal membuat 32 tabel untuk akses, sesi, katalog, pelanggan, transaksi, pembayaran, pengerjaan, kas, refund, cetak, sinkronisasi, audit, dan outbox.
+- Runner embed SQL ke binary, mencatat version dan checksum, mengunci migration paralel memakai advisory transaction lock, serta menjalankan setiap migration atomik.
+- Constraint kritis mencakup satu sesi operasional terbuka, scoped action ID unik, nominal dan kuantitas valid, FK historis, referensi QRIS unik, serta transfer antar-akun berbeda.
+- Indeks jalur panas tersedia untuk antrean order, payment pending, fulfillment, cash ledger, print, outbox, change log, audit, dan sesi akses aktif.
+
+Verifikasi nyata:
+
+```text
+fresh migrate: 32 public tables
+schema_migrations: 1:0001_initial.sql
+migrate ulang: lulus tanpa perubahan
+constraint tests: lulus
+orders_active_idx query-plan test: lulus
+```
+
+Migration dipanggil saat startup setelah pool terhubung dan sebelum readiness server dibuka.
+
+## Repository foundation (6 Nov 2026)
+
+- Application memiliki port `TransactionRunner` dan `CatalogRepository` tanpa dependensi SQL.
+- Adapter PostgreSQL menyediakan transaction runner yang mewajibkan context transaksi, commit saat sukses, rollback saat use case gagal.
+- Catalog repository membaca kategori, menu, relasi option group, dan opsi dari schema nyata. Application test memakai fake port; adapter test memakai PostgreSQL 16.
+- T012 belum selesai. Repository mutasi order, payment, fulfillment, cash, refund, sync, dan outbox belum dipindahkan dari compatibility store.
+
+Verifikasi nyata:
+
+```text
+$ go test ./internal/application ./internal/postgres -count=2
+ok application
+ok postgres
+$ go test -count=1 ./...
+ok seluruh package
+$ go test -race -count=1 ./internal/...
+ok seluruh package internal
+$ go vet ./...
+$ make test && make lint && git diff --check
+architecture self-tests dan boundaries: ok
+```
+
+## Transactional QRIS repository tracer (6 Nov 2026)
+
+- Aturan penerapan pembayaran dipindahkan ke domain murni: partial tetap menunggu verifikasi; lunas mendapat antrean; kelebihan menjadi kewajiban refund terpisah.
+- Application `PaymentService` mengoordinasikan lock order, reference ownership per akun QRIS, nomor antrean, payment, refund, dan update order dalam satu transaction boundary.
+- PostgreSQL payment repository memakai row lock order dan operational session. Dua pembayaran penuh bersamaan mendapat nomor antrean berbeda.
+- Schema order dikoreksi sebelum release untuk menyimpan `paid_rp`, `remaining_due_rp`, dan `access_until`. Unique antrean hanya berlaku ketika nomor antrean sudah diberikan, sehingga banyak order belum antre tetap sah.
+- Handler belum diarahkan ke repository baru. Compatibility store tetap satu-satunya runtime mutation path sampai repository fitur terkait siap dan cutover T017, mencegah dual write.
+
+Verifikasi nyata:
+
+```text
+$ go test ./internal/postgres -run TestPaymentRepository -count=10
+ok
+$ go test -count=1 ./internal/domain ./internal/application ./internal/postgres
+ok
+$ go test -race -count=1 ./internal/domain ./internal/application ./internal/postgres
+ok
+$ go test -count=1 ./... && go test -race -count=1 ./internal/... && go vet ./...
+ok seluruh package
+$ make test && make lint && git diff --check
+architecture self-tests dan boundaries: ok
+```
+
+## Transactional order creation tracer (6 Nov 2026)
+
+- Application `OrderService` memvalidasi sesi operasional, customer session, satu order belum lunas, menu aktif, pilihan opsi, kuantitas, catatan, dan total yang diterima client.
+- Harga, nama menu, nama grup opsi, nama opsi, meja, fee takeaway, checkout deadline, dan access deadline disnapshot dari fakta server.
+- PostgreSQL order repository menyimpan order, item, dan opsi dalam satu transaksi. Customer session dikunci sehingga dua order belum lunas bersamaan tidak dapat lolos.
+- Order code memakai sequence PostgreSQL. Gap akibat rollback diterima karena code adalah identitas unik, bukan nomor akuntansi.
+- Duplicate order ID hanya dapat dibaca ulang oleh customer session pemiliknya.
+- Handler belum dipindah. Compatibility store tetap satu-satunya runtime mutation path sampai repository fitur terkait siap dan cutover T017.
+
+Verifikasi nyata:
+
+```text
+$ go test ./internal/application -run TestCreateOrder -count=10
+ok
+$ go test ./internal/postgres -run TestOrderRepository -count=10
+ok
+$ go test -count=1 ./internal/domain ./internal/application ./internal/postgres
+ok
+$ go test -race -count=1 ./internal/domain ./internal/application ./internal/postgres
+ok
+$ go test -count=1 ./... && go test -race -count=1 ./internal/... && go vet ./...
+ok seluruh package
+$ make test && make lint && git diff --check
+architecture self-tests dan boundaries: ok
+```
+
+## Transactional fulfillment tracer (6 Nov 2026)
+
+- Pembayaran penuh membuat satu work requirement durable per grup dari snapshot item order; pembayaran partial tidak membuat pekerjaan.
+- Produksi mendukung jumlah bertahap, optimistic version, serta menolak overproduction.
+- Penyerahan hanya sah setelah seluruh jumlah grup dibuat. Setiap penyerahan mencatat actor, waktu, jenis, dan jumlah.
+- Delivery mengunci order agar penyerahan grup terakhir yang bersamaan tetap menyelesaikan order secara deterministik.
+- Order menjadi completed hanya setelah seluruh work requirement delivered.
+- Schema menyimpan completed quantity, delivered quantity, dan fulfillment record kind karena produksi dan penyerahan adalah fakta berbeda.
+- Handler belum dipindah. Compatibility store tetap runtime path sampai cutover T017.
+
+Verifikasi nyata:
+
+```text
+$ go test ./internal/application -run 'TestVerifyQRIS|TestRecordProduction|TestRecordDelivery' -count=10
+ok
+$ go test ./internal/postgres -run 'TestPaymentRepository|TestFulfillmentRepository' -count=10
+ok
+$ go test -count=2 ./internal/domain ./internal/application ./internal/postgres
+ok
+$ go test -race -count=1 ./internal/domain ./internal/application ./internal/postgres
+ok
+$ go test -count=1 ./... && go test -race -count=1 ./internal/... && go vet ./...
+ok seluruh package
+$ make test && make lint && git diff --check
+architecture self-tests dan boundaries: ok
+```
+
+## T017 batch aliran uang: pengaturan kas dan penjualan tunai di PostgreSQL (6 Nov 2026)
+
+- Pengaturan pembulatan dan biaya bungkus kini tersimpan di basis data, bukan di memori. Setiap penyimpanan menaikkan nomor revisi di bawah kunci baris, jadi dua admin yang menyimpan bersamaan tidak sama-sama mengira miliknya yang terakhir.
+- Pengaturan yang tidak masuk akal ditolak dan tidak mengubah apa pun: mode pembulatan tanpa kelipatan, kelipatan tanpa mode, mode tak dikenal, biaya negatif.
+- Penjualan tunai di kasir menulis pesanan, pembayaran, pergerakan laci, nomor antrean, dan daftar kerja dapur dalam satu simpanan. Mati listrik di tengah transaksi tidak bisa meninggalkan uang tercatat tanpa pesanan.
+- Pengiriman ulang transaksi yang sama ditolak, kas tidak terhitung dua kali.
+- Uang yang diserahkan kurang dari tagihan ditolak sebelum apa pun tersimpan.
+- Total dari perangkat kasir yang tidak cocok dengan harga server ditolak, demikian pula transaksi yang memakai revisi kebijakan lama.
+- Jejak pembulatan ikut tersimpan pada pesanan: mode, kelipatan, nilai sebelum, selisih, revisi.
+- Dua kasir yang menutup transaksi bersamaan mendapat nomor antrean berbeda.
+- Pesanan meja tetap hanya bisa dibayar QRIS; tunai hanya jalur kasir.
+- Pembayaran tunai sebagian tercatat dengan sisa tagihan dan belum mendapat nomor antrean.
+
+Dua cacat nyata ditemukan dan diperbaiki, bukan sekadar penyesuaian tes:
+
+- Catatan kas menyimpan acuan pembayaran ke kolom transfer, sehingga aturan unik "satu pembayaran hanya boleh menggerakkan laci sekali" tidak pernah aktif.
+- Pembayaran tunai menyimpan nomor acuan penyedia sebagai teks kosong, bukan kosong sungguhan, sehingga pembayaran tunai kedua bertabrakan dengan aturan unik milik QRIS.
+
+Verifikasi nyata (PostgreSQL 16 lokal sementara, dihapus setelah selesai):
+
+```text
+$ go test ./internal/postgres -count=3
+ok  github.com/thekujie/server/internal/postgres  5.248s
+$ go vet ./... && go test -race -count=1 ./internal/postgres
+ok  github.com/thekujie/server/internal/postgres  3.225s
+$ go test -count=1 ./...        # tanpa DATABASE_URL
+ok seluruh package
+$ make test && make lint && git diff --check
+architecture boundaries: ok
+```
+
+## Auth staf, revoke, rate limit, timeout server (6 Nov 2026)
+
+- Token staf punya dua batas waktu: tidak dipakai 30 menit otomatis mati, dan paling lama 8 jam sejak login walau terus dipakai. Tablet yang tertinggal atau hilang tidak bisa dipakai orang lain seharian.
+- Logout hanya mengakhiri perangkat itu, perangkat lain milik orang yang sama tetap masuk.
+- Menonaktifkan atau mereset satu orang mengakhiri seluruh sesi aktifnya sekaligus.
+- Percobaan tebak kata sandi dibatasi per perangkat penebak, bukan hanya per nama pengguna, sehingga pelaku tidak bisa berputar-putar ganti nama pengguna dari mesin sama.
+- Penolakan karena terlalu sering mencoba menyertakan keterangan kapan boleh mencoba lagi.
+- Pesan gagal login sama persis untuk akun tidak ada, kata sandi salah, dan akun nonaktif, jadi tidak bisa dipakai menebak daftar pegawai.
+- Kiriman yang terlalu besar ditolak, tidak ditelan ke memori.
+- Kata sandi dan token tidak muncul di log.
+- Server punya batas waktu baca, tulis, menganggur, dan ukuran header, supaya koneksi lambat tidak menahan layanan.
+
+Verifikasi nyata:
+
+```text
+$ go test ./internal/httpapi -run 'TestStaff|TestRevoke|TestLogin|TestOversized|TestLogs' -count=1
+ok
+$ go test -count=1 ./... && go test -race -count=1 ./internal/... && go vet ./...
+ok seluruh package
+$ make test && make lint && git diff --check
+architecture boundaries: ok
+```
+
+## Isolasi sesi pelanggan, cookie, dan CSRF (6 Nov 2026)
+
+- Sesi pelanggan sekarang milik satu browser. Sebelumnya dua pengunjung di meja sama memakai satu sesi, sehingga pesanan orang lain ikut terbaca dan aturan satu pesanan aktif salah sasaran.
+- Cookie sesi HttpOnly, SameSite=Lax, terbatas pada path API pelanggan, punya masa berlaku sesuai jendela akses, dan otomatis Secure ketika diakses lewat HTTPS.
+- Setiap perubahan data oleh pelanggan wajib menyertakan token keamanan milik sesinya, dibandingkan dengan perbandingan waktu tetap, dan permintaan yang ditandai browser sebagai lintas situs ditolak.
+- Membaca katalog atau pesanan sendiri tetap tidak memerlukan token.
+- Browser yang di-reload dapat mengambil ulang tokennya karena cookie tidak dapat dibaca JavaScript.
+- Test lama diperbarui agar ikut mengirim token; aturan keamanan tidak dilonggarkan untuk meloloskan test.
+
+Verifikasi nyata:
+
+```text
+$ go test ./internal/httpapi -count=1
+ok
+$ go test -count=1 ./... && go test -race -count=1 ./internal/... && go vet ./...
+ok seluruh package
+$ make test && make lint && git diff --check
+architecture boundaries: ok
+```
+
+## Universal processed action dan change log (6 Nov 2026)
+
+- Satu jalur generik menerima aksi tulis: cek duplikat, jalankan use case, catat perubahan, catat audit, simpan hasil, semuanya dalam satu transaksi.
+- Duplikat ditentukan dari `(scope_type, scope_id, action_id)` dengan hash request yang sudah dikanonkan, sehingga kiriman ulang dengan urutan field berbeda tetap dikenali sama dan hasil tersimpan dikembalikan tanpa menjalankan ulang efeknya.
+- Action id yang sama dengan isi request berbeda ditolak, bukan diam-diam dieksekusi.
+- Posisi perubahan diambil dari satu baris publication yang dikunci, jadi nomor urut change log selalu sesuai urutan commit dan aman dari dua permintaan bersamaan.
+- Kegagalan use case membatalkan seluruh transaksi, termasuk efek sampingnya, dan tidak meninggalkan catatan aksi.
+
+Verifikasi nyata:
+
+```text
+$ go test ./internal/application -run TestActionExecute -count=10
+ok
+$ go test ./internal/postgres -run TestActionRepository -count=10
+ok
+$ go test -count=2 ./internal/postgres
+ok
+$ go test -race -count=1 ./internal/postgres ./internal/application
+ok
+$ go test -count=1 ./... && go test -race -count=1 ./internal/... && go vet ./...
+ok seluruh package
+$ make test && make lint && git diff --check
+architecture boundaries: ok
+```
+
+## BackupBundle v1 PostgreSQL import dan rekonsiliasi (6 Nov 2026)
+
+- Import mempertahankan ID, actor, antrean, provider reference, snapshot order/options, ownership customer session, audit refund selesai, transfer, serta cash count.
+- QR dan customer token hanya masuk PostgreSQL sebagai SHA-256, bukan plaintext.
+- Import ulang fixture yang sama aman dan tidak menggandakan data.
+- Rekonsiliasi order count, payment, refund, dan saldo kas harus berselisih nol sebelum transaksi import di-commit.
+- Bundle sumber hanya dibaca. Target PostgreSQL dapat dibuang sebelum cutover T017.
+
+Verifikasi nyata:
+
+```text
+$ go test ./internal/postgres -run 'TestImportBackupBundle' -count=10
+ok
+$ go test -count=2 ./internal/postgres
+ok
+$ go test -race -count=1 ./internal/postgres
+ok
+$ go test -count=1 ./... && go test -race -count=1 ./internal/... && go vet ./...
+ok seluruh package
+$ make test && make lint && git diff --check
+architecture self-tests dan boundaries: ok
+```
+
+## Transactional refund execution tracer (6 Nov 2026)
+
+- Refund tetap pending sampai disbursement nyata dicatat.
+- Refund cash mengunci akun kas, menolak saldo kurang, lalu menyimpan disbursement, ledger keluar, dan status done dalam satu transaksi.
+- Refund QRIS wajib memiliki referensi dan tidak mengubah ledger kas fisik.
+- Refund row lock mencegah dua penyelesaian bersamaan.
+- Actor, role, metode, referensi, nominal, serta waktu tersimpan sebagai audit transaksi.
+- Handler belum dipindah. Compatibility store tetap runtime path sampai cutover T017.
+
+Verifikasi nyata:
+
+```text
+$ go test ./internal/application -run TestComplete -count=10
+ok
+$ go test ./internal/postgres -run TestRefundRepository -count=10
+ok
+$ go test -count=2 ./internal/domain ./internal/application ./internal/postgres
+ok
+$ go test -race -count=1 ./internal/domain ./internal/application ./internal/postgres
+ok
+$ go test -count=1 ./... && go test -race -count=1 ./internal/... && go vet ./...
+ok seluruh package
+$ make test && make lint && git diff --check
+architecture self-tests dan boundaries: ok
+```
+
+## Transactional cash tracer (6 Nov 2026)
+
+- Mutasi kas manual mengunci account dan menolak saldo negatif.
+- Transfer mengunci dua account dalam urutan stabil, lalu menyimpan transfer serta ledger keluar/masuk dalam satu transaksi.
+- Hitung fisik menyimpan expected, physical, difference, alasan, actor, role, session, dan waktu tanpa membuat mutasi uang palsu.
+- Saldo dihitung dari immutable ledger, bukan kolom balance yang dapat menyimpang.
+- Handler belum dipindah. Compatibility store tetap runtime path sampai cutover T017.
+
+Verifikasi nyata:
+
+```text
+$ go test ./internal/application -run 'TestRecordManualCashMovement|TestRecordCashTransfer|TestRecordCashCount' -count=10
+ok
+$ go test ./internal/postgres -run TestCashRepository -count=10
+ok
+$ go test -count=1 ./... && go test -race -count=1 ./internal/... && go vet ./...
+ok seluruh package
+$ make test && make lint && git diff --check
+architecture self-tests dan boundaries: ok
+```
+
+## T017 batch kueri baca, penyerahan tiket, catatan darurat, buka tutup shift, dan sinkronisasi (7 Nov 2026)
+
+- Pembacaan layar dipisah dari jalur yang menggerakkan uang, sehingga layar dapur yang menyegarkan tiap detik tidak bisa mengubah apa pun.
+- Pencarian pesanan lewat kode tercetak tetap bisa dilakukan kasir walau jendela akses pelanggan sudah habis.
+- Riwayat pengembalian uang ditampilkan lengkap dengan siapa yang menyerahkan dan kapan, bukan hanya janjinya.
+- Penyerahan tiket ke bagian dapur atau bar tercatat, termasuk saat diserahkan dengan tangan karena printer mati.
+- Cetak ulang tiket tersimpan sebagai peristiwa tersendiri, jadi ketahuan kalau sebuah tiket keluar dua kali.
+- Tiket hanya bisa diserahkan untuk pesanan yang sudah dibayar dan memang punya pekerjaan di bagian tersebut.
+- Catatan darurat dari HP yang sempat terputus tidak menghasilkan pesanan kembar saat terkirim ulang.
+- Membuka shift sekaligus memasukkan modal awal ke laci dalam satu simpanan.
+- Dua kasir yang membuka shift bersamaan hanya menyisakan satu shift aktif.
+- Pembukaan yang dikirim ulang tidak memasukkan modal dua kali.
+- Shift harus berhenti menerima pesanan dulu sebelum ditutup, tidak bisa langsung tutup.
+- Perubahan shift dari tablet yang gambarannya sudah usang ditolak.
+- Perangkat menarik perubahan secara bertahap, jadi yang seharian mati tidak membanjiri dirinya sendiri.
+- Perangkat yang menyimpan penanda dari basis data lama diminta menyinkronkan ulang, bukan diam-diam melewatkan perubahan.
+
+Dua tabel baru dipakai: penyerahan tiket dan catatan darurat. Catatan darurat sengaja dikunci ke kode pesanan tercetak karena saat ditulis, barisnya mungkin belum terjangkau.
+
+Handler HTTP belum dipindah. Compatibility store tetap jalur runtime.
+
+Verifikasi nyata:
+
+```text
+$ gofmt -l internal/
+(kosong)
+$ go test ./internal/postgres -count=3
+ok 18.994s
+$ go test -race -count=1 ./internal/postgres
+ok 8.722s
+$ go vet ./...
+ok
+$ go test -count=1 ./...
+ok seluruh package
+$ make test && make lint && git diff --check
+architecture self-tests dan boundaries: ok
+```
+
+## Cutover httpapi ke PostgreSQL (T017)
+
+Seluruh test `internal/httpapi` kini jalan di PostgreSQL nyata lewat `NewRouterWithServices`, tanpa `internal/store`. Test diselaraskan dengan spec, bukan dengan perilaku in-memory lama.
+
+Perbaikan produksi yang ditemukan lewat test:
+
+- Aksi staff yang memanggil use case bersarang tidak lagi deadlock: `WithinTransaction` bersarang bergabung ke transaksi yang sudah ada.
+- Semua POST pelanggan tidak lagi ditolak 403: CSRF diturunkan dari token sesi (tanpa migrasi).
+- Order pelanggan dan penjualan tunai dari tablet memakai kontrak yang sama dengan klien web/Android (`menu_id`, `notes`).
+- Membuka shift kedua menjawab 409, bukan 500.
+- Transfer kas yang dikirim ulang tidak memindahkan uang dua kali.
+- Referensi QRIS yang sama tidak bisa dipakai dua kali (kolom kunci rekening NULL membuat unique index tidak menolak; sekarang NOT NULL DEFAULT '', migrasi 0001 belum pernah di-commit).
+- Order saat shift tertutup dan produksi sebelum antre menjawab 409 yang jelas, bukan 400/ditolak.
+- Order tidak ditemukan menjawab 404, bukan 500.
+
+Test dibetulkan agar sesuai spec: pembayaran terlambat tidak mengantrekan pesanan (jadi refund), tutup shift butuh berhenti menerima dulu, modal awal tercatat sebagai gerakan kas, backup 501 eksplisit, SSE menunggu satu tick poll.
+
+`make test` memakai `go test -p 1` karena paket berbasis DB berbagi satu database test.
+
+`internal/store` dan `cmd/server/seed.go` (tak terpakai) sudah dihapus.
+
+```text
+$ go vet ./...                          ok
+$ go test -race -count=1 -p 1 ./...     ok seluruh package
+$ make test && make lint                ok
+```
+
+## T026 change feed order dan work
+
+Tablet yang menarik perubahan kini melihat order baru, perubahan status pembayaran, dan progres kerja, tidak hanya aksi staff.
+
+- Setiap tulisan order dan work requirement di repository menambah satu baris `change_log` dalam transaksi yang sama (`internal/postgres/publish.go`). Tulisan yang ditolak tidak meninggalkan baris.
+- Posisi dinaikkan oleh satu statement, jadi urutan tanpa celah.
+- Test: produksi tercatat sebagai `work.progress`, produksi berlebih ditolak tanpa jejak, feed httpapi memuat entitas `order` dan `work`.
+
+```text
+$ go test -race -p 1 -count=2 ./...     ok seluruh package
+```

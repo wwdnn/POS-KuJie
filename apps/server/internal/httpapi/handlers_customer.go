@@ -1,22 +1,25 @@
 package httpapi
 
 import (
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
+	"github.com/thekujie/server/internal/application"
 	"github.com/thekujie/server/internal/domain"
-	"github.com/thekujie/server/internal/store"
 )
 
 type customerAPI struct {
 	*API
-	customers *store.CustomerStore
 }
 
 func (a *API) customer() *customerAPI {
 	if a.cust == nil {
-		a.cust = &customerAPI{API: a, customers: store.NewCustomerStore()}
+		a.cust = &customerAPI{API: a}
 	}
 	return a.cust
 }
@@ -24,6 +27,7 @@ func (a *API) customer() *customerAPI {
 func (a *API) mountCustomer(mux *http.ServeMux) {
 	c := a.customer()
 	mux.HandleFunc("POST /api/v1/customer/sessions", c.createSession)
+	mux.HandleFunc("GET /api/v1/customer/csrf-token", c.csrfToken)
 	mux.HandleFunc("GET /api/v1/customer/catalog", c.catalog)
 	mux.HandleFunc("GET /api/v1/customer/table-contexts/{token}", c.tableContext)
 	mux.HandleFunc("GET /api/v1/customer/service-status", c.serviceStatus)
@@ -31,6 +35,12 @@ func (a *API) mountCustomer(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/customer/orders", c.listOrders)
 	mux.HandleFunc("GET /api/v1/customer/orders/{id}", c.getOrder)
 	mux.HandleFunc("POST /api/v1/customer/orders/{id}/payment-claims", c.claimPaid)
+}
+
+func randomToken() string {
+	b := make([]byte, 32)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
 }
 
 func (c *customerAPI) createSession(w http.ResponseWriter, r *http.Request) {
@@ -41,52 +51,121 @@ func (c *customerAPI) createSession(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Isi permintaan tidak sah.")
 		return
 	}
-	s, err := c.customers.CreateSession(r.Context(), p.TableID)
-	if err != nil {
+	command := application.NewCustomerSession{
+		SessionID: randomToken(), TableID: p.TableID,
+		Token: randomToken(), At: time.Now().UTC(),
+	}
+	session, err := c.services.CustomerSession.Create(r.Context(), command)
+	switch {
+	case err == nil:
+	case errors.Is(err, application.ErrTableNotFound):
+		problem(w, 404, "TABLE_NOT_FOUND", "Meja tidak ditemukan", "Meja tidak tersedia.")
+		return
+	default:
 		problem(w, 500, "INTERNAL_ERROR", "Kesalahan server", "Sesi tidak dapat dibuat.")
 		return
 	}
-	http.SetCookie(w, &http.Cookie{Name: "customer_session", Value: s.ID, Path: "/api/v1/customer", HttpOnly: true, SameSite: http.SameSiteLaxMode})
-	respond(w, r, 200, map[string]any{"session_id": s.ID})
+	// The cookie carries the raw token; only its fingerprint is stored, so a
+	// database copy cannot be turned back into a live session.
+	http.SetCookie(w, &http.Cookie{
+		Name: "customer_session", Value: session.Token, Path: "/api/v1/customer",
+		HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteLaxMode,
+		MaxAge: int(application.CustomerSessionDuration / time.Second),
+	})
+	respond(w, r, 200, map[string]any{"session_id": session.ID, "csrf_token": session.CSRFToken})
 }
 
-func (c *customerAPI) session(w http.ResponseWriter, r *http.Request) (store.CustomerSession, bool) {
+// csrfToken lets a reloaded browser recover its token: the session cookie is
+// HttpOnly, so the page cannot read it back from JavaScript.
+func (c *customerAPI) csrfToken(w http.ResponseWriter, r *http.Request) {
+	s, ok := c.session(w, r)
+	if !ok {
+		return
+	}
+	respond(w, r, 200, map[string]any{"csrf_token": s.CSRFToken})
+}
+
+// guard keeps a cookie-authenticated mutation from being driven by another
+// site: the browser must prove it holds the session's CSRF token, and any
+// request the browser itself labels cross-site is refused.
+func (c *customerAPI) guard(w http.ResponseWriter, r *http.Request, s application.CustomerSession) bool {
+	switch r.Method {
+	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+	default:
+		return true
+	}
+	switch r.Header.Get("Sec-Fetch-Site") {
+	case "", "same-origin", "same-site", "none":
+	default:
+		problem(w, 403, "FORBIDDEN", "Permintaan ditolak", "Permintaan berasal dari situs lain.")
+		return false
+	}
+	if token := r.Header.Get("X-CSRF-Token"); s.CSRFToken == "" || subtle.ConstantTimeCompare([]byte(token), []byte(s.CSRFToken)) != 1 {
+		problem(w, 403, "FORBIDDEN", "Permintaan ditolak", "Token keamanan tidak valid.")
+		return false
+	}
+	return true
+}
+
+func (c *customerAPI) session(w http.ResponseWriter, r *http.Request) (application.CustomerSession, bool) {
 	cookie, err := r.Cookie("customer_session")
 	if err != nil || cookie.Value == "" {
 		problem(w, 401, "UNAUTHORIZED", "Akses ditolak", "Sesi pelanggan tidak tersedia.")
-		return store.CustomerSession{}, false
+		return application.CustomerSession{}, false
 	}
-	s, err := c.customers.SessionByID(r.Context(), cookie.Value)
+	s, err := c.services.CustomerSession.ByToken(r.Context(), cookie.Value, time.Now().UTC())
 	if err != nil {
 		problem(w, 401, "UNAUTHORIZED", "Akses ditolak", "Sesi pelanggan tidak valid.")
-		return store.CustomerSession{}, false
+		return application.CustomerSession{}, false
+	}
+	if !c.guard(w, r, s) {
+		return application.CustomerSession{}, false
 	}
 	return s, true
 }
 
 func (c *customerAPI) tableContext(w http.ResponseWriter, r *http.Request) {
-	token := r.PathValue("token")
-	t, err := c.store.TableByToken(r.Context(), token)
-	if err != nil || !t.Active {
+	table, err := c.services.Catalog.TableByToken(r.Context(), r.PathValue("token"))
+	if err != nil {
 		problem(w, 404, "TABLE_NOT_FOUND", "Meja tidak ditemukan", "Kode QR tidak valid. Silakan hubungi staf.")
 		return
 	}
-	respond(w, r, 200, map[string]any{"table": t, "confirm_required": true})
+	respond(w, r, 200, map[string]any{"table": table, "confirm_required": true})
 }
 
 func (c *customerAPI) catalog(w http.ResponseWriter, r *http.Request) {
-	cats, menus, groups := c.store.Catalog(r.Context())
-	respond(w, r, 200, map[string]any{"categories": cats, "items": menus, "option_groups": groups})
+	result, err := c.services.Catalog.List(r.Context())
+	if err != nil {
+		problem(w, 500, "INTERNAL_ERROR", "Kesalahan server", "Katalog tidak dapat dibaca.")
+		return
+	}
+	respond(w, r, 200, map[string]any{"categories": result.Categories, "items": result.Items, "option_groups": result.OptionGroups})
 }
 
 func (c *customerAPI) serviceStatus(w http.ResponseWriter, r *http.Request) {
-	s, err := c.store.CurrentSession(r.Context())
+	session, err := c.services.OperationalSession.Current(r.Context())
 	if err != nil {
 		problem(w, 500, "INTERNAL_ERROR", "Kesalahan server", "Status tidak dapat dibaca.")
 		return
 	}
-	open := s.Status == domain.ActiveAccepting
-	respond(w, r, 200, map[string]any{"ordering_open": open, "status": s.Status})
+	if session == nil {
+		respond(w, r, 200, map[string]any{"ordering_open": false, "status": domain.Closed})
+		return
+	}
+	respond(w, r, 200, map[string]any{"ordering_open": session.Status == domain.ActiveAccepting, "status": session.Status})
+}
+
+type newOrderRequest struct {
+	OrderID         string `json:"order_id"`
+	ServiceType     string `json:"service_type"`
+	AcceptedTotalRp int64  `json:"accepted_total_rp"`
+	Items           []struct {
+		ItemID    string   `json:"item_id"` // ignored: server assigns line ids
+		MenuID    string   `json:"menu_id"`
+		Quantity  int      `json:"quantity"`
+		OptionIDs []string `json:"option_ids"`
+		Notes     string   `json:"notes"`
+	} `json:"items"`
 }
 
 func (c *customerAPI) createOrder(w http.ResponseWriter, r *http.Request) {
@@ -94,7 +173,7 @@ func (c *customerAPI) createOrder(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var req store.NewOrder
+	var req newOrderRequest
 	if decode(r, &req) != nil {
 		problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Format pesanan tidak sah.")
 		return
@@ -103,30 +182,36 @@ func (c *customerAPI) createOrder(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Identitas pesanan wajib ada.")
 		return
 	}
-	sess, err := c.store.CurrentSession(r.Context())
-	if err != nil {
-		problem(w, 500, "INTERNAL_ERROR", "Kesalahan server", "Sesi operasional tidak dapat dibaca.")
-		return
+	command := application.CreateOrderCommand{
+		OrderID: req.OrderID, CustomerSessionID: s.ID,
+		ServiceType:     domain.ServiceType(req.ServiceType),
+		AcceptedTotalRp: req.AcceptedTotalRp, Now: time.Now().UTC(),
 	}
-	snap := c.store.CatalogSnapshot(r.Context())
-	o, err := c.customers.CreateOrder(r.Context(), s, sess, snap, req)
-	switch err.(type) {
-	case nil:
-		respond(w, r, 201, o)
-	case *store.OrderingClosedError:
+	for index, item := range req.Items {
+		command.Items = append(command.Items, application.CreateOrderItem{
+			// The server owns line identity: a client that retries must not be
+			// able to collide two different lines onto one id.
+			ItemID: fmt.Sprintf("%s-%d", req.OrderID, index+1),
+			MenuID: item.MenuID, Quantity: item.Quantity,
+			OptionIDs: item.OptionIDs, Notes: item.Notes,
+		})
+	}
+	order, err := c.services.Order.Create(r.Context(), command)
+	switch {
+	case err == nil:
+		respond(w, r, 201, order)
+	case errors.Is(err, application.ErrOrderingClosed), errors.Is(err, application.ErrNoOpenSession):
 		problem(w, 409, "ORDERING_CLOSED", "Pemesanan tutup", "Saat ini kafe tidak menerima pesanan baru.")
-	case *store.RepriceError:
+	case errors.Is(err, application.ErrRepriceRequired):
 		problem(w, 409, "REPRICE_REQUIRED", "Total berubah", "Harga atau ketersediaan menu berubah. Tinjau ulang pesanan Anda.")
-	case *store.ActiveUnpaidError:
+	case errors.Is(err, application.ErrActiveUnpaidOrder):
 		problem(w, 409, "ACTIVE_UNPAID_ORDER", "Masih ada pesanan belum lunas", "Selesaikan pesanan sebelumnya sebelum memesan lagi.")
-	case *store.ExpiredError:
+	case errors.Is(err, application.ErrCheckoutExpired):
 		problem(w, 409, "PAYMENT_WINDOW_EXPIRED", "Batas waktu habis", "Buat pesanan baru.")
+	case errors.Is(err, application.ErrMenuUnavailable):
+		problem(w, 404, "NOT_FOUND", "Menu tidak tersedia", "Ada menu yang sudah habis atau tidak aktif.")
 	default:
-		if errors.Is(err, store.ErrNotFound) {
-			problem(w, 404, "NOT_FOUND", "Menu tidak tersedia", "Ada menu yang sudah habis atau tidak aktif.")
-		} else {
-			problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Pesanan tidak dapat diproses.")
-		}
+		problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Pesanan tidak dapat diproses.")
 	}
 }
 
@@ -135,11 +220,23 @@ func (c *customerAPI) listOrders(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	orders := c.customers.OrdersBySession(r.Context(), s.ID)
-	if orders == nil {
-		orders = []*domain.Order{}
+	orders, err := c.services.Query.OrdersByCustomerSession(r.Context(), s.ID)
+	if err != nil {
+		problem(w, 500, "INTERNAL_ERROR", "Kesalahan server", "Pesanan tidak dapat dibaca.")
+		return
 	}
 	respond(w, r, 200, map[string]any{"items": orders})
+}
+
+// order answers 404 for both a missing order and another session's order: a
+// guest must not be able to probe for order ids that are not theirs.
+func (c *customerAPI) order(w http.ResponseWriter, r *http.Request, s application.CustomerSession) (*domain.Order, bool) {
+	order, err := c.services.Query.Order(r.Context(), r.PathValue("id"), time.Now().UTC())
+	if err != nil || order == nil || order.CustomerSessionID != s.ID {
+		problem(w, 404, "NOT_FOUND", "Pesanan tidak ditemukan", "Pesanan tidak tersedia untuk sesi ini.")
+		return nil, false
+	}
+	return order, true
 }
 
 func (c *customerAPI) getOrder(w http.ResponseWriter, r *http.Request) {
@@ -147,12 +244,11 @@ func (c *customerAPI) getOrder(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	o, err := c.customers.Order(r.Context(), r.PathValue("id"))
-	if err != nil || o.CustomerSessionID != s.ID {
-		problem(w, 404, "NOT_FOUND", "Pesanan tidak ditemukan", "Pesanan tidak tersedia untuk sesi ini.")
+	order, ok := c.order(w, r, s)
+	if !ok {
 		return
 	}
-	respond(w, r, 200, o)
+	respond(w, r, 200, order)
 }
 
 func (c *customerAPI) claimPaid(w http.ResponseWriter, r *http.Request) {
@@ -160,18 +256,17 @@ func (c *customerAPI) claimPaid(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	o, err := c.customers.Order(r.Context(), r.PathValue("id"))
-	if err != nil || o.CustomerSessionID != s.ID {
-		problem(w, 404, "NOT_FOUND", "Pesanan tidak ditemukan", "Pesanan tidak tersedia untuk sesi ini.")
+	order, ok := c.order(w, r, s)
+	if !ok {
 		return
 	}
-	updated, err := c.customers.ClaimPaid(r.Context(), o.ID, time.Now().UTC())
-	switch err.(type) {
-	case nil:
+	updated, err := c.services.CustomerSession.ClaimPaid(r.Context(), order.ID, time.Now().UTC())
+	switch {
+	case err == nil:
 		respond(w, r, 200, updated)
-	case *store.ExpiredError:
+	case errors.Is(err, application.ErrCheckoutExpired):
 		problem(w, 409, "PAYMENT_WINDOW_EXPIRED", "Batas waktu habis", "Buat pesanan baru.")
-	case *store.ClaimError:
+	case errors.Is(err, application.ErrNotAwaitingClaim):
 		problem(w, 409, "CLAIM_INVALID", "Klaim tidak dapat diproses", "Status pesanan tidak mengizinkan klaim pembayaran.")
 	default:
 		problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Klaim tidak dapat diproses.")

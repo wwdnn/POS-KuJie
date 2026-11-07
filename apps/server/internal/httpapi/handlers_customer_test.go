@@ -2,47 +2,23 @@ package httpapi
 
 import (
 	"encoding/json"
-	"fmt"
-	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"github.com/thekujie/server/internal/domain"
-	"github.com/thekujie/server/internal/store"
-	"golang.org/x/crypto/bcrypt"
 )
 
+// newCustomerFixture returns the router plus an admin token: the catalog and
+// table setup these tests need is admin-only.
 func newCustomerFixture(t *testing.T) (http.Handler, string) {
 	t.Helper()
-	s := store.NewMemory()
-	hash, _ := bcrypt.GenerateFromPassword([]byte("secret"), bcrypt.MinCost)
-	if err := s.AddUser(t.Context(), domain.StaffUser{ID: "c", Username: "cashier", Role: domain.Admin, PasswordHash: string(hash), Active: true}); err != nil {
-		t.Fatal(err)
-	}
-	h := NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), s)
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/staff/auth/login", strings.NewReader(`{"username":"cashier","password":"secret"}`)))
-	var auth struct {
-		Data struct {
-			Token string `json:"token"`
-		}
-	}
-	if err := json.Unmarshal(w.Body.Bytes(), &auth); err != nil || auth.Data.Token == "" {
-		t.Fatalf("login failed: %d %s", w.Code, w.Body.String())
-	}
-	return h, auth.Data.Token
+	handler, _ := newTestAPI(t)
+	return handler, loginAs(t, handler, "admin")
 }
 
 func staffAction(t *testing.T, h http.Handler, token, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	r := httptest.NewRequest(http.MethodPost, "/api/v1/staff/actions", strings.NewReader(body))
-	r.Header.Set("Authorization", "Bearer "+token)
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, r)
-	return w
+	return doRequest(t, h, http.MethodPost, "/api/v1/staff/actions", token, body)
 }
 
 func TestCustomerOrderAndVerifyE2E(t *testing.T) {
@@ -51,9 +27,9 @@ func TestCustomerOrderAndVerifyE2E(t *testing.T) {
 		`{"action_id":"t1","type":"table.upsert","payload":{"table_id":"T1","name":"Meja 1","code":"TOKEN1","active":true},"occurred_at":"2026-11-04T00:00:00Z"}`,
 		`{"action_id":"c1","type":"catalog.upsert_category","payload":{"category_id":"C1","name":"Kopi","active":true,"version":0},"occurred_at":"2026-11-04T00:00:00Z"}`,
 		`{"action_id":"w1","type":"catalog.upsert_work_group","payload":{"group_id":"WG1","name":"Bar","active":true,"version":0},"occurred_at":"2026-11-04T00:00:00Z"}`,
-		`{"action_id":"g1","type":"catalog.upsert_option_group","payload":{"group_id":"G1","name":"Ukuran","active":true,"options":[{"option_id":"O1","name":"Large","price_rp":5000}],"version":0},"occurred_at":"2026-11-04T00:00:00Z"}`,
+		`{"action_id":"g1","type":"catalog.upsert_option_group","payload":{"group_id":"G1","name":"Ukuran","min":0,"max":1,"active":true,"options":[{"option_id":"O1","name":"Large","price_rp":5000}],"version":0},"occurred_at":"2026-11-04T00:00:00Z"}`,
 		`{"action_id":"m1","type":"catalog.upsert_menu","payload":{"menu_id":"M1","category_id":"C1","work_group_id":"WG1","name":"Es Kopi Susu","price_rp":22000,"active":true,"available":true,"option_group_ids":["G1"],"version":0},"occurred_at":"2026-11-04T00:00:00Z"}`,
-		`{"action_id":"op","type":"session.open","payload":{"session_id":"S1","physical_amount_rp":100000},"occurred_at":"2026-11-04T00:00:00Z"}`,
+		`{"action_id":"op","type":"session.open","payload":{"session_id":"S1","cash_account_id":"drawer","physical_amount_rp":100000},"occurred_at":"2026-11-04T00:00:00Z"}`,
 	} {
 		if w := staffAction(t, h, token, body); w.Code != 200 {
 			t.Fatalf("action failed: %d %s", w.Code, w.Body.String())
@@ -70,11 +46,12 @@ func TestCustomerOrderAndVerifyE2E(t *testing.T) {
 		}
 	}
 	json.Unmarshal(w.Body.Bytes(), &sess)
-	cookie := "customer_session=" + sess.Data.SessionID
+	cookie := sessionCookie(w)
 	post := func(path, body string, staff bool) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Cookie", cookie)
+		r.Header.Set("X-CSRF-Token", customerCSRF(h, cookie))
 		if staff {
 			r.Header.Set("Authorization", "Bearer "+token)
 		}
@@ -125,6 +102,12 @@ func TestCustomerOrderAndVerifyE2E(t *testing.T) {
 	}
 	// verification by order code (kasir types P-xxxx), not only UUID
 	w = post("/api/v1/customer/orders", `{"order_id":"ord-code","service_type":"dine_in","accepted_total_rp":27000,"items":[{"item_id":"i9","menu_id":"M1","quantity":1,"notes":"","option_ids":["O1"]}]}`, false)
+	var created struct {
+		Data struct {
+			Code string `json:"order_code"`
+		} `json:"data"`
+	}
+	json.Unmarshal(w.Body.Bytes(), &created)
 	if w.Code != 201 {
 		t.Fatalf("order2: %d %s", w.Code, w.Body.String())
 	}
@@ -132,7 +115,7 @@ func TestCustomerOrderAndVerifyE2E(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatalf("claim2: %d %s", w.Code, w.Body.String())
 	}
-	w = post("/api/v1/staff/orders/P-00002/verify-qris", `{"provider_reference":"QRIS-CODE","amount_rp":27000}`, true)
+	w = post("/api/v1/staff/orders/"+created.Data.Code+"/verify-qris", `{"provider_reference":"QRIS-CODE","amount_rp":27000}`, true)
 	if w.Code != 200 {
 		t.Fatalf("verify by code: %d %s", w.Code, w.Body.String())
 	}
@@ -141,27 +124,29 @@ func TestCustomerOrderAndVerifyE2E(t *testing.T) {
 func TestTakeawayFeeAndPartialThenFull(t *testing.T) {
 	h, token := newCustomerFixture(t)
 	for _, body := range []string{
+		`{"action_id":"t1","type":"table.upsert","payload":{"table_id":"T1","name":"Meja 1","code":"TOKEN1","active":true},"occurred_at":"2026-11-04T00:00:00Z"}`,
 		`{"action_id":"c1","type":"catalog.upsert_category","payload":{"category_id":"C1","name":"Kopi","active":true,"version":0},"occurred_at":"2026-11-04T00:00:00Z"}`,
 		`{"action_id":"w1","type":"catalog.upsert_work_group","payload":{"group_id":"WG1","name":"Bar","active":true,"version":0},"occurred_at":"2026-11-04T00:00:00Z"}`,
 		`{"action_id":"m1","type":"catalog.upsert_menu","payload":{"menu_id":"M1","category_id":"C1","work_group_id":"WG1","name":"Americano","price_rp":20000,"active":true,"available":true,"version":0},"occurred_at":"2026-11-04T00:00:00Z"}`,
-		`{"action_id":"op","type":"session.open","payload":{"session_id":"S1","physical_amount_rp":100000},"occurred_at":"2026-11-04T00:00:00Z"}`,
+		`{"action_id":"op","type":"session.open","payload":{"session_id":"S1","cash_account_id":"drawer","physical_amount_rp":100000},"occurred_at":"2026-11-04T00:00:00Z"}`,
 	} {
 		if w := staffAction(t, h, token, body); w.Code != 200 {
 			t.Fatalf("setup action: %d %s", w.Code, w.Body.String())
 		}
 	}
 	w := httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/customer/sessions", strings.NewReader(`{}`)))
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/customer/sessions", strings.NewReader(`{"table_id":"T1"}`)))
 	var sess struct {
 		Data struct {
 			SessionID string `json:"session_id"`
 		}
 	}
 	json.Unmarshal(w.Body.Bytes(), &sess)
-	cookie := "customer_session=" + sess.Data.SessionID
+	cookie := sessionCookie(w)
 	post := func(path, body string, staff bool) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
 		r.Header.Set("Cookie", cookie)
+		r.Header.Set("X-CSRF-Token", customerCSRF(h, cookie))
 		if staff {
 			r.Header.Set("Authorization", "Bearer "+token)
 		}
@@ -209,26 +194,28 @@ func TestTakeawayFeeAndPartialThenFull(t *testing.T) {
 func TestRepriceAndClosed(t *testing.T) {
 	h, token := newCustomerFixture(t)
 	for _, body := range []string{
+		`{"action_id":"t1","type":"table.upsert","payload":{"table_id":"T1","name":"Meja 1","code":"TOKEN1","active":true},"occurred_at":"2026-11-04T00:00:00Z"}`,
 		`{"action_id":"c1","type":"catalog.upsert_category","payload":{"category_id":"C1","name":"Kopi","active":true,"version":0},"occurred_at":"2026-11-04T00:00:00Z"}`,
 		`{"action_id":"w1","type":"catalog.upsert_work_group","payload":{"group_id":"WG1","name":"Bar","active":true,"version":0},"occurred_at":"2026-11-04T00:00:00Z"}`,
 		`{"action_id":"m1","type":"catalog.upsert_menu","payload":{"menu_id":"M1","category_id":"C1","work_group_id":"WG1","name":"Americano","price_rp":20000,"active":true,"available":true,"version":0},"occurred_at":"2026-11-04T00:00:00Z"}`,
-		`{"action_id":"op","type":"session.open","payload":{"session_id":"S1","physical_amount_rp":100000},"occurred_at":"2026-11-04T00:00:00Z"}`,
+		`{"action_id":"op","type":"session.open","payload":{"session_id":"S1","cash_account_id":"drawer","physical_amount_rp":100000},"occurred_at":"2026-11-04T00:00:00Z"}`,
 	} {
 		if w := staffAction(t, h, token, body); w.Code != 200 {
 			t.Fatalf("setup: %d %s", w.Code, w.Body.String())
 		}
 	}
 	w := httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/customer/sessions", strings.NewReader(`{}`)))
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/customer/sessions", strings.NewReader(`{"table_id":"T1"}`)))
 	var sess struct {
 		Data struct {
 			SessionID string `json:"session_id"`
 		}
 	}
 	json.Unmarshal(w.Body.Bytes(), &sess)
-	cookie := "customer_session=" + sess.Data.SessionID
+	cookie := sessionCookie(w)
 	r := httptest.NewRequest(http.MethodPost, "/api/v1/customer/orders", strings.NewReader(`{"order_id":"ord-r","service_type":"dine_in","accepted_total_rp":999999,"items":[{"item_id":"i1","menu_id":"M1","quantity":1}]}`))
 	r.Header.Set("Cookie", cookie)
+	r.Header.Set("X-CSRF-Token", customerCSRF(h, cookie))
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	var p struct {
@@ -243,11 +230,10 @@ func TestRepriceAndClosed(t *testing.T) {
 	}
 	r = httptest.NewRequest(http.MethodPost, "/api/v1/customer/orders", strings.NewReader(`{"order_id":"ord-r2","service_type":"dine_in","accepted_total_rp":20000,"items":[{"item_id":"i1","menu_id":"M1","quantity":1}]}`))
 	r.Header.Set("Cookie", cookie)
+	r.Header.Set("X-CSRF-Token", customerCSRF(h, cookie))
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	if w.Code != 409 {
 		t.Fatalf("closed: %d %s", w.Code, w.Body.String())
 	}
 }
-
-var _ = fmt.Sprintf

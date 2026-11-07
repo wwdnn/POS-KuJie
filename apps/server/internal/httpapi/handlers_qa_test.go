@@ -11,12 +11,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/thekujie/server/internal/domain"
-	"github.com/thekujie/server/internal/store"
-	"golang.org/x/crypto/bcrypt"
-	"io"
-	"log/slog"
 )
 
 // QA gate T080: uji uang/status/konkurensi/keamanan sesuai kriteria tasks.md.
@@ -25,17 +19,7 @@ import (
 
 func qaFixture(t *testing.T) (h http.Handler, admin, cashier string) {
 	t.Helper()
-	s := store.NewMemory()
-	hash, _ := bcrypt.GenerateFromPassword([]byte("secret"), bcrypt.MinCost)
-	for _, u := range []domain.StaffUser{
-		{ID: "admin", Username: "admin", Role: domain.Admin, PasswordHash: string(hash), Active: true},
-		{ID: "cashier", Username: "cashier", Role: domain.Cashier, PasswordHash: string(hash), Active: true},
-	} {
-		s.AddUser(t.Context(), u)
-	}
-	h = NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), s)
-	admin = qaLogin(t, h, "admin", "secret")
-	cashier = qaLogin(t, h, "cashier", "secret")
+	h, admin, cashier = newTestAPILoggedIn(t)
 	for _, a := range []struct {
 		id, typ string
 		payload map[string]any
@@ -44,7 +28,7 @@ func qaFixture(t *testing.T) (h http.Handler, admin, cashier string) {
 		{"c1", "catalog.upsert_category", map[string]any{"category_id": "C1", "name": "Kopi", "active": true, "version": 0}},
 		{"w1", "catalog.upsert_work_group", map[string]any{"group_id": "WG1", "name": "Bar", "active": true, "version": 0}},
 		{"m1", "catalog.upsert_menu", map[string]any{"menu_id": "M1", "category_id": "C1", "work_group_id": "WG1", "name": "Es Kopi Susu", "price_rp": 22000, "active": true, "available": true, "version": 0}},
-		{"op", "session.open", map[string]any{"session_id": "qa-gate", "physical_amount_rp": 100000}},
+		{"op", "session.open", map[string]any{"session_id": "qa-gate", "cash_account_id": "drawer", "physical_amount_rp": 100000}},
 	} {
 		if code, body := qaAction(t, h, admin, a.typ, a.payload); code != 200 {
 			t.Fatalf("seed %s: %d %s", a.typ, code, body)
@@ -101,6 +85,7 @@ func qaCustomerOrder(t *testing.T, h http.Handler, amount int64, itemID string) 
 	req = httptest.NewRequest("POST", "/api/v1/customer/orders", bytes.NewReader(raw))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Cookie", customerCookies)
+	req.Header.Set("X-CSRF-Token", customerCSRF(h, customerCookies))
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != 200 && rec.Code != 201 {
@@ -134,6 +119,7 @@ func qaCustomerOrderAt(t *testing.T, h http.Handler, tableID string, amount int6
 	req = httptest.NewRequest("POST", "/api/v1/customer/orders", bytes.NewReader(raw))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Cookie", cookie)
+	req.Header.Set("X-CSRF-Token", customerCSRF(h, cookie))
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != 200 && rec.Code != 201 {
@@ -160,6 +146,7 @@ func qaClaim(t *testing.T, h http.Handler, cookie, orderID string) int {
 	t.Helper()
 	req := httptest.NewRequest("POST", "/api/v1/customer/orders/"+orderID+"/payment-claims", nil)
 	req.Header.Set("Cookie", cookie)
+	req.Header.Set("X-CSRF-Token", customerCSRF(h, cookie))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	return rec.Code
@@ -266,7 +253,7 @@ func TestQARefundFlowAndComplete(t *testing.T) {
 		t.Fatalf("verify 1: %d %s", code, body)
 	}
 	// pembayaran ganda: uang masuk kedua dikaitkan, refund otomatis untuk kelebihan
-	body, _ := json.Marshal(map[string]any{"provider_reference": "QRIS-RF2"})
+	body, _ := json.Marshal(map[string]any{"provider_reference": "QRIS-RF2", "amount_rp": qaMenuPrice})
 	req := httptest.NewRequest("POST", "/api/v1/staff/orders/"+orderID+"/link-double-payment", bytes.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+cashier)
 	rec := httptest.NewRecorder()
@@ -288,7 +275,7 @@ func TestQARefundFlowAndComplete(t *testing.T) {
 	}
 	// refund belum selesai otomatis: kasir menuntaskan manual
 	rid := linked.Data.Refunds[0].ID
-	body, _ = json.Marshal(map[string]any{"method": "tunai", "ref": "STRUK-QA"})
+	body, _ = json.Marshal(map[string]any{"method": "cash", "cash_account_id": "drawer"})
 	req = httptest.NewRequest("POST", "/api/v1/staff/refunds/"+rid+"/complete", bytes.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+cashier)
 	rec = httptest.NewRecorder()
@@ -321,13 +308,9 @@ func TestQAClosingBlocksNewButKeepsRunning(t *testing.T) {
 }
 
 func TestQARevokedAccountRejected(t *testing.T) {
-	s := store.NewMemory()
-	hash, _ := bcrypt.GenerateFromPassword([]byte("secret"), bcrypt.MinCost)
-	s.AddUser(t.Context(), domain.StaffUser{ID: "cashier3", Username: "cashier3", Role: domain.Cashier, PasswordHash: string(hash), Active: true})
-	h := NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), s)
-	token := qaLogin(t, h, "cashier3", "secret")
-	// nonaktifkan akun langsung di store (jalur admin: user management via state)
-	s.AddUser(t.Context(), domain.StaffUser{ID: "cashier3", Username: "cashier3", Role: domain.Cashier, PasswordHash: string(hash), Active: false})
+	h, pool := newTestAPI(t)
+	token := qaLogin(t, h, "cashier", testPassword)
+	deactivate(t, pool, "cashier")
 	req := httptest.NewRequest("GET", "/api/v1/staff/cash-accounts", nil)
 	req.Header.Set("Authorization", "Bearer "+token)
 	rec := httptest.NewRecorder()
@@ -336,7 +319,7 @@ func TestQARevokedAccountRejected(t *testing.T) {
 		t.Fatalf("token akun nonaktif masih hidup: %d", rec.Code)
 	}
 	// login akun nonaktif ditolak
-	if code := qaLoginExpect(t, h, "cashier3", "secret"); code == 200 {
+	if code := qaLoginExpect(t, h, "cashier", testPassword); code == 200 {
 		t.Fatal("login akun nonaktif diterima")
 	}
 }
@@ -352,7 +335,7 @@ func TestQAForeignOrderAccessDenied(t *testing.T) {
 		t.Fatalf("akses pesanan asing: %d (ingin 401/404)", rec.Code)
 	}
 	// sesi lain (bukan pemilik) juga tidak boleh
-	req2 := httptest.NewRequest("POST", "/api/v1/customer/sessions", strings.NewReader(`{"table_id":""}`))
+	req2 := httptest.NewRequest("POST", "/api/v1/customer/sessions", strings.NewReader(`{"table_id":"T1"}`))
 	rec2 := httptest.NewRecorder()
 	h.ServeHTTP(rec2, req2)
 	req3 := httptest.NewRequest("GET", "/api/v1/customer/orders/"+orderID, nil)
@@ -372,7 +355,7 @@ func TestQARateLimitFiveFails(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		qaLoginExpect(t, h, "cashier", "salah")
 	}
-	body, _ := json.Marshal(map[string]string{"username": "cashier", "password": "secret"})
+	body, _ := json.Marshal(map[string]string{"username": "cashier", "password": testPassword})
 	req := httptest.NewRequest("POST", "/api/v1/staff/auth/login", bytes.NewReader(body))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)

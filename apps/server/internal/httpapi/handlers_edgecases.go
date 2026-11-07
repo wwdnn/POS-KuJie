@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/thekujie/server/internal/application"
 	"github.com/thekujie/server/internal/domain"
-	"github.com/thekujie/server/internal/store"
 )
 
 func (a *API) mountP4Staff(mux *http.ServeMux) {
@@ -21,20 +21,21 @@ func (a *API) mountP4Staff(mux *http.ServeMux) {
 }
 
 func (a *API) markNotFound(w http.ResponseWriter, r *http.Request) {
-	u, _, ok := a.auth(w, r)
-	if !ok {
+	if _, _, ok := a.auth(w, r); !ok {
 		return
 	}
-	o, err := a.cust.customers.MarkNotFound(r.Context(), r.PathValue("id"), time.Now().UTC())
+	order, err := a.services.Correction.MarkPaymentNotFound(r.Context(), r.PathValue("id"), time.Now().UTC())
 	if err != nil {
 		a.p4Problem(w, err, "Pesanan tidak dapat ditandai")
 		return
 	}
-	respond(w, r, 200, o)
-	_ = u
+	respond(w, r, 200, order)
 }
 
 func (a *API) cancelNotFound(w http.ResponseWriter, r *http.Request) {
+	if _, _, ok := a.auth(w, r); !ok {
+		return
+	}
 	var p struct {
 		Reason string `json:"reason"`
 	}
@@ -42,12 +43,12 @@ func (a *API) cancelNotFound(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Alasan pembatalan wajib diisi.")
 		return
 	}
-	o, err := a.cust.customers.CancelNotFound(r.Context(), r.PathValue("id"), p.Reason, time.Now().UTC())
+	order, err := a.services.Correction.Cancel(r.Context(), r.PathValue("id"), p.Reason, time.Now().UTC())
 	if err != nil {
 		a.p4Problem(w, err, "Pesanan tidak dapat dibatalkan")
 		return
 	}
-	respond(w, r, 200, o)
+	respond(w, r, 200, order)
 }
 
 func (a *API) latePayment(w http.ResponseWriter, r *http.Request) {
@@ -64,15 +65,19 @@ func (a *API) latePayment(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Referensi dan nominal wajib diisi.")
 		return
 	}
+	now := time.Now().UTC()
 	if p.ReceivedAt.IsZero() {
-		p.ReceivedAt = time.Now().UTC()
+		p.ReceivedAt = now
 	}
-	o, refunds, err := a.cust.customers.HandleLatePayment(r.Context(), u.ID, r.PathValue("id"), p.ProviderReference, p.AmountRp, p.ReceivedAt, time.Now().UTC())
+	result, err := a.services.Payment.HandleLatePayment(r.Context(), application.LatePaymentCommand{
+		PaymentID: randomToken(), RefundID: randomToken(), OrderID: r.PathValue("id"), ActorID: u.ID,
+		ProviderReference: p.ProviderReference, AmountRp: p.AmountRp, ReceivedAt: p.ReceivedAt, At: now,
+	})
 	if err != nil {
 		a.p4Problem(w, err, "Pembayaran terlambat tidak dapat diproses")
 		return
 	}
-	respond(w, r, 200, map[string]any{"order": o, "refunds": refunds})
+	respond(w, r, 200, map[string]any{"order": result.Order, "refunds": result.Refunds})
 }
 
 func (a *API) linkDoublePayment(w http.ResponseWriter, r *http.Request) {
@@ -82,17 +87,21 @@ func (a *API) linkDoublePayment(w http.ResponseWriter, r *http.Request) {
 	}
 	var p struct {
 		ProviderReference string `json:"provider_reference"`
+		AmountRp          int64  `json:"amount_rp"`
 	}
 	if decode(r, &p) != nil || p.ProviderReference == "" {
 		problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Referensi wajib diisi.")
 		return
 	}
-	o, refunds, err := a.cust.customers.LinkDoublePayment(r.Context(), u.ID, r.PathValue("id"), p.ProviderReference, time.Now().UTC())
+	result, err := a.services.Payment.LinkDoublePayment(r.Context(), application.DoublePaymentCommand{
+		PaymentID: randomToken(), RefundID: randomToken(), OrderID: r.PathValue("id"), ActorID: u.ID,
+		ProviderReference: p.ProviderReference, AmountRp: p.AmountRp, At: time.Now().UTC(),
+	})
 	if err != nil {
 		a.p4Problem(w, err, "Pembayaran ganda tidak dapat dikaitkan")
 		return
 	}
-	respond(w, r, 200, map[string]any{"order": o, "refunds": refunds})
+	respond(w, r, 200, map[string]any{"order": result.Order, "refunds": result.Refunds})
 }
 
 func (a *API) completeRefund(w http.ResponseWriter, r *http.Request) {
@@ -101,14 +110,24 @@ func (a *API) completeRefund(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var p struct {
-		Method string `json:"method"`
-		Ref    string `json:"ref"`
+		Method        string `json:"method"`
+		Ref           string `json:"ref"`
+		CashAccountID string `json:"cash_account_id"`
 	}
 	if decode(r, &p) != nil || p.Method == "" {
 		problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Metode pengembalian wajib diisi.")
 		return
 	}
-	refund, err := a.cust.customers.CompleteRefund(r.Context(), u.ID, r.PathValue("refund_id"), p.Method, p.Ref, time.Now().UTC())
+	session, err := a.services.OperationalSession.Current(r.Context())
+	if err != nil || session == nil {
+		problem(w, 409, "NO_OPEN_SESSION", "Belum ada shift", "Buka shift sebelum menyelesaikan pengembalian.")
+		return
+	}
+	refund, err := a.services.Refund.Complete(r.Context(), application.CompleteRefundCommand{
+		DisbursementID: randomToken(), MovementID: randomToken(), RefundID: r.PathValue("refund_id"),
+		Method: p.Method, CashAccountID: p.CashAccountID, SessionID: session.ID, Reference: p.Ref,
+		ActorID: u.ID, ActorRole: string(u.Role), At: time.Now().UTC(),
+	})
 	if err != nil {
 		a.p4Problem(w, err, "Refund tidak dapat diselesaikan")
 		return
@@ -120,9 +139,10 @@ func (a *API) orderRefunds(w http.ResponseWriter, r *http.Request) {
 	if _, _, ok := a.auth(w, r); !ok {
 		return
 	}
-	refunds := a.cust.customers.RefundsFor(r.Context(), r.PathValue("id"))
-	if refunds == nil {
-		refunds = []domain.Refund{}
+	refunds, err := a.services.Query.RefundsForOrder(r.Context(), r.PathValue("id"))
+	if err != nil {
+		a.p4Problem(w, err, "Refund tidak dapat dibaca")
+		return
 	}
 	respond(w, r, 200, map[string]any{"items": refunds})
 }
@@ -146,39 +166,44 @@ func (a *API) addCorrection(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Alasan dan jenis koreksi wajib diisi.")
 		return
 	}
-	o, err := a.cust.customers.AddCorrection(r.Context(), u.ID, r.PathValue("id"), p.Reason, p.Kind, p.AmountRp, p.ItemLines, time.Now().UTC())
+	correction, err := a.services.Correction.Add(r.Context(), application.CorrectionCommand{
+		CorrectionID: randomToken(), RefundID: randomToken(), OrderID: r.PathValue("id"), ActorID: u.ID,
+		Kind: p.Kind, Reason: p.Reason, AmountRp: p.AmountRp, ItemLines: p.ItemLines, At: time.Now().UTC(),
+	})
 	if err != nil {
 		a.p4Problem(w, err, "Koreksi tidak dapat dibuat")
 		return
 	}
-	respond(w, r, 201, o)
+	respond(w, r, 201, correction)
 }
 
 func (a *API) listCorrections(w http.ResponseWriter, r *http.Request) {
 	if _, _, ok := a.auth(w, r); !ok {
 		return
 	}
-	o, err := a.cust.customers.Order(r.Context(), r.PathValue("id"))
+	corrections, err := a.services.Correction.ForOrder(r.Context(), r.PathValue("id"))
 	if err != nil {
-		a.p4Problem(w, err, "Pesanan tidak ditemukan")
+		a.p4Problem(w, err, "Koreksi tidak dapat dibaca")
 		return
 	}
-	cors := o.Corrections
-	if cors == nil {
-		cors = []domain.Correction{}
-	}
-	respond(w, r, 200, map[string]any{"items": cors})
+	respond(w, r, 200, map[string]any{"items": corrections})
 }
 
+// p4Problem keeps one translation point from use-case errors to HTTP: a state
+// the staff can fix by reloading is a conflict, a missing row is a 404, and
+// anything else is a bad request rather than a server fault.
 func (a *API) p4Problem(w http.ResponseWriter, err error, title string) {
-	switch e := err.(type) {
-	case *store.OrderingClosedError, *store.ClaimError, *store.VerificationError:
-		problem(w, 409, "STATE_CONFLICT", title, e.Error())
+	switch {
+	case errors.Is(err, application.ErrOrderNotFound):
+		problem(w, 404, "NOT_FOUND", "Tidak ditemukan", "Data tidak tersedia.")
+	case errors.Is(err, application.ErrNotAwaitingVerification),
+		errors.Is(err, application.ErrNotMarkedNotFound),
+		errors.Is(err, application.ErrOrderNotPaid),
+		errors.Is(err, application.ErrNotLatePayment),
+		errors.Is(err, application.ErrPaymentReferenceUsed),
+		errors.Is(err, application.ErrInvalidRefund):
+		problem(w, 409, "STATE_CONFLICT", title, "Status saat ini tidak mengizinkan tindakan ini.")
 	default:
-		if errors.Is(err, store.ErrNotFound) {
-			problem(w, 404, "NOT_FOUND", "Tidak ditemukan", "Data tidak tersedia.")
-		} else {
-			problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Permintaan tidak dapat diproses.")
-		}
+		problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Permintaan tidak dapat diproses.")
 	}
 }
