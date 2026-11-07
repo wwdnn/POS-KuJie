@@ -55,7 +55,7 @@ func main() {
 	})
 
 	server := &http.Server{
-		Addr:              ":" + cfg.Port,
+		Addr:              cfg.BindHost + ":" + cfg.Port,
 		Handler:           tm.Middleware(httpapi.NewRouterWithServices(logger, services, pool)),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,

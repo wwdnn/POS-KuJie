@@ -55,6 +55,9 @@ func NewRouterWithServices(logger *slog.Logger, services *application.Services, 
 	return a.routes(logger)
 }
 
+// Build is the release version, set at link time with -X; deploy smoke tests compare it.
+var Build = "dev"
+
 func (a *API) routes(logger *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -63,7 +66,7 @@ func (a *API) routes(logger *slog.Logger) http.Handler {
 	})
 	mux.HandleFunc("GET /version", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]string{"api": "v1"})
+		_ = json.NewEncoder(w).Encode(map[string]string{"api": "v1", "build": Build})
 	})
 	mux.HandleFunc("POST /api/v1/staff/auth/login", a.login)
 	mux.HandleFunc("POST /api/v1/staff/auth/logout", a.logout)

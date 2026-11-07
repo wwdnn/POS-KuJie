@@ -1,0 +1,30 @@
+# Validate before reload: caddy validate --config /etc/caddy/Caddyfile
+# Replace the site address. HTTPS, TLS 1.2+ and HTTP->HTTPS redirect are Caddy defaults.
+{$THEKUJIE_DOMAIN:pos.thekujie.example} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		X-Frame-Options DENY
+		-Server
+	}
+	tls {
+		protocols tls1.2 tls1.3
+	}
+
+	@api path /api/* /media/* /healthz
+	handle @api {
+		# flush_interval -1: SSE change signals must not be buffered.
+		reverse_proxy 127.0.0.1:8080 {
+			flush_interval -1
+		}
+	}
+
+	handle {
+		root * /opt/thekujie/current/web
+		try_files {path} /index.html
+		file_server
+	}
+}

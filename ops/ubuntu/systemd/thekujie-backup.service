@@ -1,0 +1,22 @@
+[Unit]
+Description=The Kujie nightly backup (dump + media, age, offsite)
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=thekujie
+Group=thekujie
+EnvironmentFile=/etc/thekujie/thekujie.env
+WorkingDirectory=/opt/thekujie/current
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/thekujie
+Environment=BACKUP_DIR=/var/lib/thekujie/backups MEDIA_DIR=/var/lib/thekujie/media
+ExecStart=/opt/thekujie/current/bin/ops backup
+TimeoutStartSec=1800
+MemoryMax=256M
+Nice=10
+IOSchedulingClass=idle

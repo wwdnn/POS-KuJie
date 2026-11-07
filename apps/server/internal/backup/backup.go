@@ -27,6 +27,11 @@ type Manifest struct {
 	CreatedAt     time.Time `json:"created_at"`
 	Encrypted     string    `json:"encrypted_file,omitempty"`
 	EncryptedSHA  string    `json:"encrypted_sha256,omitempty"`
+	// Media is the tar.gz of MEDIA_DIR taken with the dump; empty when no media dir was given.
+	Media          string `json:"media_file,omitempty"`
+	MediaSHA       string `json:"media_sha256,omitempty"`
+	MediaEncrypted string `json:"media_encrypted_file,omitempty"`
+	MediaEncSHA    string `json:"media_encrypted_sha256,omitempty"`
 }
 
 // Tools locates pg_dump/pg_restore. PGBin may be empty to use PATH.
@@ -103,17 +108,35 @@ func (t Tools) Verify(ctx context.Context, dir string, m Manifest) error {
 	if sum != m.SHA256 || size != m.SizeBytes {
 		return fmt.Errorf("checksum mismatch for %s", m.File)
 	}
-	_, err = run(ctx, t.bin("pg_restore"), "--list", path)
-	return err
+	if _, err = run(ctx, t.bin("pg_restore"), "--list", path); err != nil || m.Media == "" {
+		return err
+	}
+	if sum, _, err := fileSHA256(filepath.Join(dir, m.Media)); err != nil || sum != m.MediaSHA {
+		return fmt.Errorf("checksum mismatch for %s", m.Media)
+	}
+	return nil
 }
 
-// Encrypt writes <dump>.age for one or more age public keys. The private key
-// never exists on this host, so a stolen offsite copy is unreadable.
+// Encrypt writes <file>.age for one or more age public keys, for the dump and
+// for the media archive when there is one. The private key never exists on
+// this host, so a stolen offsite copy is unreadable.
 func Encrypt(ctx context.Context, dir string, m Manifest, recipients []string) (Manifest, error) {
 	if len(recipients) == 0 {
 		return m, fmt.Errorf("no age recipient configured")
 	}
-	src := filepath.Join(dir, m.File)
+	var err error
+	if m.Encrypted, m.EncryptedSHA, err = encryptFile(ctx, filepath.Join(dir, m.File), recipients); err != nil {
+		return m, err
+	}
+	if m.Media != "" {
+		if m.MediaEncrypted, m.MediaEncSHA, err = encryptFile(ctx, filepath.Join(dir, m.Media), recipients); err != nil {
+			return m, err
+		}
+	}
+	return m, writeManifest(dir, m)
+}
+
+func encryptFile(ctx context.Context, src string, recipients []string) (name, sum string, err error) {
 	dst := src + ".age"
 	args := []string{"--output", dst}
 	for _, r := range recipients {
@@ -121,33 +144,39 @@ func Encrypt(ctx context.Context, dir string, m Manifest, recipients []string) (
 	}
 	if _, err := run(ctx, "age", append(args, src)...); err != nil {
 		os.Remove(dst)
-		return m, err
+		return "", "", err
 	}
-	sum, _, err := fileSHA256(dst)
-	if err != nil {
-		return m, err
-	}
-	m.Encrypted, m.EncryptedSHA = m.File+".age", sum
-	body, _ := json.MarshalIndent(m, "", "  ")
-	return m, os.WriteFile(src+".manifest.json", body, 0o600)
+	sum, _, err = fileSHA256(dst)
+	return filepath.Base(dst), sum, err
 }
 
-// Offsite copies the encrypted file with rclone and succeeds only when the
+func writeManifest(dir string, m Manifest) error {
+	body, _ := json.MarshalIndent(m, "", "  ")
+	return os.WriteFile(filepath.Join(dir, m.File+".manifest.json"), body, 0o600)
+}
+
+// Offsite copies the encrypted files with rclone and succeeds only when the
 // remote reports the same SHA-256 as the local file.
 func Offsite(ctx context.Context, dir string, m Manifest, remote string) error {
 	if m.Encrypted == "" {
 		return fmt.Errorf("refusing to send an unencrypted backup offsite")
 	}
-	target := strings.TrimRight(remote, "/") + "/" + m.Encrypted
-	if _, err := run(ctx, "rclone", "copyto", filepath.Join(dir, m.Encrypted), target); err != nil {
-		return err
+	files := map[string]string{m.Encrypted: m.EncryptedSHA}
+	if m.MediaEncrypted != "" {
+		files[m.MediaEncrypted] = m.MediaEncSHA
 	}
-	out, err := run(ctx, "rclone", "hashsum", "sha256", target)
-	if err != nil {
-		return err
-	}
-	if f := strings.Fields(out); len(f) == 0 || f[0] != m.EncryptedSHA {
-		return fmt.Errorf("offsite checksum mismatch for %s", m.Encrypted)
+	for name, want := range files {
+		target := strings.TrimRight(remote, "/") + "/" + name
+		if _, err := run(ctx, "rclone", "copyto", filepath.Join(dir, name), target); err != nil {
+			return err
+		}
+		out, err := run(ctx, "rclone", "hashsum", "sha256", target)
+		if err != nil {
+			return err
+		}
+		if f := strings.Fields(out); len(f) == 0 || f[0] != want {
+			return fmt.Errorf("offsite checksum mismatch for %s", name)
+		}
 	}
 	return nil
 }
@@ -176,7 +205,10 @@ func Prune(dir string, keepDays int, now time.Time) (removed []string, err error
 		if i == 0 || m.CreatedAt.After(cutoff) {
 			continue
 		}
-		for _, name := range []string{m.File, m.File + ".age", m.File + ".manifest.json"} {
+		for _, name := range []string{m.File, m.File + ".age", m.Media, m.Media + ".age", m.File + ".manifest.json"} {
+			if name == "" || name == ".age" {
+				continue // no media archive: Join(dir, "") would be dir itself
+			}
 			if e := os.Remove(filepath.Join(dir, name)); e == nil {
 				removed = append(removed, name)
 			}

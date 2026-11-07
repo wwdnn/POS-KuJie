@@ -1,49 +1,31 @@
-# Deployment The Kujie (T071)
+# Deployment The Kujie (Ubuntu, systemd, Caddy)
 
-Target: Mac mini / laptop toko, langsung di OS (launchd), tanpa container.
+Target: Ubuntu 2 vCPU / 2 GB, PostgreSQL lokal, tanpa container. Build di mesin dev/CI, host hanya menerima tarball.
 
-## 1. Build
+## 1. Build rilis (mesin dev/CI)
 ```sh
-cd apps/server
-CGO_ENABLED=0 go build -o /usr/local/bin/thekujie-server ./cmd/server
+VERSION=v1.0.0 GOARCH=amd64 ops/ubuntu/build-release.sh
 ```
-Versi: `git describe --tags` dicatat di log deploy. Rollback = jalankan biner lama
-(binaris disimpan per versi di `/var/lib/thekujie/versions/`).
+Hasil `dist/thekujie-<versi>-linux-<arch>.tar.gz` + `.sha256`. Isi: `bin/{server,worker,ops,monitor.sh,sbom.json}`, `web/`, `caddy/Caddyfile`, `systemd/*`, `VERSION`, `SHA256SUMS`. SBOM = daftar modul Go dari `go list -m -json all`. `/version` melaporkan `build` sesuai `VERSION`.
 
-## 2. Env layanan (LaunchDaemon)
-`/Library/LaunchDaemons/com.thekujie.server.plist`:
-- `STATE_FILE=/var/lib/thekujie/state.json` — persistensi file; tiap mutasi
-  di-ack hanya setelah fsync (temp+rename). Restart = load otomatis.
-- `BACKUP_DIR=/var/lib/thekujie/backups`
-- `SHEETS_WEBHOOK_URL`, `TELEGRAM_BOT_URL`, `TELEGRAM_CHAT_ID` (opsional;
-  kosong = fitur mati, transaksi tetap jalan).
-- `PORT=8080` (default).
+## 2. Instal pertama (host, root)
+1. Pasang PostgreSQL, Caddy, `age`, `rclone`. Buat database dan role `thekujie`.
+2. `ops/ubuntu/install.sh install <tarball>` membuat user `thekujie`, folder, unit, Caddyfile (divalidasi dulu), symlink `current`.
+3. Salin `ops/ubuntu/thekujie.env.example` ke `/etc/thekujie/thekujie.env` (root:thekujie, 0640), isi rahasia (`DATABASE_URL`, `CURSOR_SECRET` wajib; tanpa itu cursor lama jadi 400 setelah restart). Set `THEKUJIE_DOMAIN` untuk Caddy.
+4. `install.sh` lagi atau `systemctl enable --now thekujie-api thekujie-worker thekujie-backup.timer thekujie-monitor.timer`.
 
-```sh
-sudo launchctl load -w /Library/LaunchDaemons/com.thekujie.server.plist
-```
+## 3. Update dan rollback
+- `install.sh update <tarball>`: cek checksum tarball dan isi, validasi Caddyfile, ganti symlink `current` atomik, restart, smoke (`/readyz` 200 dan `/version` = versi baru). Smoke gagal: otomatis kembali ke rilis sebelumnya.
+- `install.sh rollback`: pindah ke rilis `previous`.
+- Migrasi hanya maju dan aditif, jadi biner lama tetap jalan. Bila migrasi tidak kompatibel, perbaiki ke depan, jangan rollback.
+- Simpan N dan N-1 minimal satu siklus Android.
 
-## 3. HTTPS
-Caddy reverse proxy di depan (auto-TLS Let's Encrypt, domain toko):
-```
-pos.thekujie.example {
-  reverse_proxy 127.0.0.1:8080
-}
-```
-Tablet/HP pakai `https://pos.…`; server LAN tetap bisa HTTP internal.
+## 4. Backup 00:00 WIB
+`thekujie-backup.timer` menjalankan `ops backup`: dump PostgreSQL, arsip `MEDIA_DIR` (`.media.tar.gz`), keduanya di manifest dengan SHA-256, dienkripsi `age` (`AGE_RECIPIENTS`), disalin offsite `rclone` (`OFFSITE_REMOTE`) dan diverifikasi checksum remote. Retensi lokal 30 hari, yang terbaru tidak pernah dihapus.
+Restore: `RESTORE_DATABASE_URL` (database kosong) dan `RESTORE_MEDIA_DIR` (folder kosong/belum ada), `ops restore <berkas.dump>`; sync epoch diganti. Latihan: `ops reconcile`.
 
-## 4. Backup 00:00 WIB (T072)
-`ops/backup.sh` via launchd `com.thekujie.backup.plist` (StartCalendarInterval
-00:00 Asia/Jakarta). Salinan ke Google Drive via rclone bila `RCLONE_REMOTE`
-diset. Retensi 30 hari dihapus otomatis oleh server (prune BackupManager).
+## 5. Pemantauan
+`thekujie-monitor.timer` tiap 5 menit menjalankan `monitor.sh`; alert Telegram hanya saat transisi mati/pulih.
 
-Restore teruji: `TestP7StateSurvivesRestart` + `TestBackupRoundTripAndFreshCursorEpoch`
-(bundle v1; sinkron tablet re-bootstrap via epoch baru, CURSOR_EXPIRED).
-
-## 5. Pemantauan eksternal (T073)
-`ops/monitor.sh` tiap 5 menit via launchd; cek `/readyz` dari luar proses;
-alert Telegram hanya saat transisi mati/pulih (no spam).
-
-## Batas sumber daya
-MemoryStore + file state: ok untuk 1 toko (riwayat terbatas). Bila data
-menumpuk > ratusan ribu order, naik ke Postgres (schema.sql sudah disiapkan).
+## 6. Uji
+`ops/ubuntu/test-install.sh a.tar.gz b.tar.gz` melatih update, rollback otomatis saat smoke gagal, tolak rilis ganda dan tarball rusak, tanpa root. Uji TLS, `caddy validate`, `systemd-analyze verify` dan host bersih dijalankan di staging Ubuntu.

@@ -641,3 +641,12 @@ Gangguan Sheets atau Telegram tidak lagi menggagalkan request atau closing. Eksp
 - Refund kumulatif: koreksi "lebih murah" menjumlah semua refund pesanan itu di dalam kunci pesanan. Jika total melebihi pembayaran terverifikasi, 409 `REFUND_EXCEEDS_PAYMENT`. Diuji 8 koreksi serentak Rp5.000 pada pesanan Rp22.000: tepat 4 berhasil.
 - Closing: cek pesanan belum selesai dan hitung fisik akhir kini di service, di dalam kunci baris sesi, dipakai REST dan sync. Hitung fisik harus milik sesi dan akun laci sesi itu. Tanpa itu 400, ada penghalang 409.
 - `GET /api/v1/staff/cash-movements`: balasan berubah dari array menjadi `{items,next_cursor}`, terbaru dulu, keyset `(occurred_at,id)`, `limit` default 50 maks 100, cursor HMAC (palsu 400). Klien yang membaca array perlu disesuaikan.
+
+## T073 artefak deploy Ubuntu dan backup media
+
+- `ops backup` ikut mengarsip `MEDIA_DIR` ke `<dump>.media.tar.gz`: masuk manifest (SHA-256), ikut enkripsi age, offsite diverifikasi checksum, dihapus bersama dump saat retensi. `verify` memeriksa arsip, `restore` memulihkan ke `RESTORE_MEDIA_DIR` (menolak folder tidak kosong dan path berbahaya di arsip). Diuji round trip.
+- `ops/ubuntu/`: unit systemd (api, worker, backup+timer, monitor+timer; user khusus, umask 077, `ProtectSystem=strict`, batas memori), Caddyfile (HTTPS TLS 1.2+, HSTS, header keamanan, static web, proxy `/api` `/media`, SSE tanpa buffer), `thekujie.env.example` tanpa rahasia.
+- `build-release.sh`: tarball per versi + checksum + SBOM modul Go, `-trimpath`, versi lewat `-X`. `install.sh`: install, update (symlink atomik, smoke `/readyz` + `/version`, rollback otomatis), rollback. `test-install.sh`: latihan tanpa root.
+- Baru: `BIND_HOST` (production `127.0.0.1`, backend tidak terbuka ke LAN) dan field `build` di `GET /version`.
+- `ops/backup.sh` dan `monitor.sh` lama (launchd, API backup 501) dihapus, `DEPLOY.md` ditulis ulang.
+- Belum diuji di sini: `caddy validate`, `systemd-analyze verify`, TLS, host Ubuntu bersih (tool tidak ada di mesin ini). Jalankan di staging.

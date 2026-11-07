@@ -1,5 +1,5 @@
 #!/bin/sh
-# External liveness monitor: run every 5 minutes by launchd.
+# External liveness monitor: run every 5 minutes by systemd timer.
 # Sends Telegram alert on state transitions only (no spam), never blocks POS.
 set -u
 BASE_URL="${BASE_URL:-http://127.0.0.1:8080}"

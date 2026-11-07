@@ -12,6 +12,8 @@ type Config struct {
 	MetricsPort string
 	StoreDriver string
 	MediaDir    string
+	// BindHost is empty in development (all interfaces); production sets 127.0.0.1 behind Caddy.
+	BindHost string
 }
 
 func Load() (Config, error) {
@@ -22,6 +24,7 @@ func Load() (Config, error) {
 		MetricsPort: valueOrDefault("METRICS_PORT", "9090"),
 		StoreDriver: valueOrDefault("STORE_DRIVER", "memory"),
 		MediaDir:    valueOrDefault("MEDIA_DIR", "./data/media"),
+		BindHost:    os.Getenv("BIND_HOST"),
 	}
 	if cfg.StoreDriver != "memory" {
 		return Config{}, fmt.Errorf("unsupported STORE_DRIVER %q", cfg.StoreDriver)

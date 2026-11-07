@@ -1,0 +1,25 @@
+[Unit]
+Description=The Kujie outbox worker
+After=thekujie-api.service postgresql.service
+Requires=postgresql.service
+
+[Service]
+User=thekujie
+Group=thekujie
+EnvironmentFile=/etc/thekujie/thekujie.env
+WorkingDirectory=/opt/thekujie/current
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/thekujie
+Environment=APP_ENV=production WORKER_CONCURRENCY=2
+ExecStart=/opt/thekujie/current/bin/worker
+Restart=on-failure
+RestartSec=5
+MemoryMax=256M
+TasksMax=128
+
+[Install]
+WantedBy=multi-user.target

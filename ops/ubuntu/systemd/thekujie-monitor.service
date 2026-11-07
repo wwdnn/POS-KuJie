@@ -1,0 +1,19 @@
+[Unit]
+Description=The Kujie readiness monitor
+
+[Service]
+Type=oneshot
+User=thekujie
+Group=thekujie
+EnvironmentFile=/etc/thekujie/thekujie.env
+WorkingDirectory=/opt/thekujie/current
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/thekujie
+Environment=BASE_URL=http://127.0.0.1:8080 STATE_FILE=/var/lib/thekujie/monitor.state
+ExecStart=/opt/thekujie/current/bin/monitor.sh
+TimeoutStartSec=30
+MemoryMax=64M

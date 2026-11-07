@@ -1,0 +1,27 @@
+[Unit]
+Description=The Kujie API
+After=network-online.target postgresql.service
+Wants=network-online.target
+Requires=postgresql.service
+
+[Service]
+User=thekujie
+Group=thekujie
+EnvironmentFile=/etc/thekujie/thekujie.env
+WorkingDirectory=/opt/thekujie/current
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/thekujie
+Environment=APP_ENV=production BIND_HOST=127.0.0.1 PORT=8080 METRICS_PORT=9090 MEDIA_DIR=/var/lib/thekujie/media
+ExecStart=/opt/thekujie/current/bin/server
+Restart=on-failure
+RestartSec=3
+MemoryMax=768M
+TasksMax=512
+LimitNOFILE=8192
+
+[Install]
+WantedBy=multi-user.target

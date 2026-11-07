@@ -19,9 +19,9 @@ import (
 )
 
 const usage = `pakai: ops <perintah>
-  backup     DATABASE_URL, BACKUP_DIR; opsional AGE_RECIPIENTS (pisah koma) + OFFSITE_REMOTE
+  backup     DATABASE_URL, BACKUP_DIR; opsional MEDIA_DIR, AGE_RECIPIENTS (pisah koma) + OFFSITE_REMOTE
   verify     <berkas.dump>
-  restore    <berkas.dump>  RESTORE_DATABASE_URL (harus database kosong)
+  restore    <berkas.dump>  RESTORE_DATABASE_URL (harus database kosong); opsional RESTORE_MEDIA_DIR (kosong/belum ada)
   reconcile  DATABASE_URL (sumber) dan RESTORE_DATABASE_URL (hasil restore)`
 
 func main() {
@@ -57,6 +57,9 @@ func run(ctx context.Context, cmd string, args []string) error {
 		}
 		m, err := tools.Create(ctx, url, dir, os.Getenv("APP_VERSION"), snap.SchemaVersion, time.Now())
 		if err != nil {
+			return err
+		}
+		if m, err = backup.Media(dir, m, os.Getenv("MEDIA_DIR")); err != nil {
 			return err
 		}
 		if keys := os.Getenv("AGE_RECIPIENTS"); keys != "" {
@@ -95,6 +98,13 @@ func run(ctx context.Context, cmd string, args []string) error {
 		}
 		if err := tools.Restore(ctx, dir, m, target); err != nil {
 			return err
+		}
+		if media := os.Getenv("RESTORE_MEDIA_DIR"); media != "" {
+			if err := backup.RestoreMedia(dir, m, media); err != nil {
+				return err
+			}
+		} else if m.Media != "" {
+			fmt.Fprintln(os.Stderr, "peringatan: backup memuat media, set RESTORE_MEDIA_DIR untuk memulihkannya")
 		}
 		pool, err := postgres.Open(ctx, target)
 		if err != nil {
