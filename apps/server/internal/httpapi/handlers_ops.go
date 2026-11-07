@@ -1,9 +1,12 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"net/http"
 
+	"github.com/thekujie/server/internal/application"
 	"github.com/thekujie/server/internal/domain"
+	"github.com/thekujie/server/internal/ops"
 )
 
 func (a *API) mountOps(mux *http.ServeMux) {
@@ -93,12 +96,18 @@ func (a *API) exportSession(w http.ResponseWriter, r *http.Request) {
 		problem(w, 404, "NOT_FOUND", "Sesi tidak ditemukan", "Sesi tidak tersedia.")
 		return
 	}
-	if err := a.integrations.ExportSession(r.Context(), sessionID, report); err != nil {
-		// supporting integration failure never changes session/transaction state.
-		problem(w, 502, "SHEETS_FAILED", "Ekspor gagal", "Sesi tetap aman. Periksa tujuan Sheets lalu coba ulang.")
+	// The export is queued, not sent: Sheets being down never fails this request
+	// or touches the closed session. The job id is the session id, so asking twice
+	// queues once and the worker sends it under one Idempotency-Key.
+	payload, err := json.Marshal(map[string]any{"session_id": sessionID, "report": report})
+	if err == nil {
+		err = a.services.Outbox.Enqueue(r.Context(), application.OutboxJob{ID: "export:" + sessionID, Kind: ops.KindSheetsExport, Payload: payload})
+	}
+	if err != nil {
+		problem(w, 500, "INTERNAL_ERROR", "Kesalahan server", "Ekspor belum bisa diantre. Coba lagi.")
 		return
 	}
-	respond(w, r, 200, map[string]any{"session_id": sessionID, "exported": true})
+	respond(w, r, 202, map[string]any{"session_id": sessionID, "queued": true})
 }
 
 func (a *API) runBackup(w http.ResponseWriter, r *http.Request) {

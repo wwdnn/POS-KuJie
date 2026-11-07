@@ -88,7 +88,7 @@ func (i *Integrations) Alert(ctx context.Context, key, detail string, active boo
 	i.mu.Unlock()
 	// A failed send must not look delivered: put the old state back so the
 	// next sample retries the same transition instead of swallowing it.
-	err := i.sendAlert(ctx, key, detail, active)
+	err := i.SendAlert(ctx, key, detail, active)
 	if err != nil {
 		i.mu.Lock()
 		i.alerts[key] = previous
@@ -97,7 +97,9 @@ func (i *Integrations) Alert(ctx context.Context, key, detail string, active boo
 	return err
 }
 
-func (i *Integrations) sendAlert(ctx context.Context, key, detail string, active bool) error {
+// SendAlert posts one notice with no memory of earlier ones. The worker uses it
+// because each outbox job is already one deduplicated transition.
+func (i *Integrations) SendAlert(ctx context.Context, key, detail string, active bool) error {
 	if i.telegramURL == "" || i.chatID == "" {
 		err := fmt.Errorf("Telegram destination is not configured")
 		i.recordError("telegram", err)

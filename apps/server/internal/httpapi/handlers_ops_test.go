@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -74,12 +75,12 @@ func TestP7HistoryAdminOnly(t *testing.T) {
 	}
 }
 
-func TestP7ExportClosedOnlyAndIdempotent(t *testing.T) {
+func TestP7ExportIsQueuedClosedOnlyAndIdempotent(t *testing.T) {
 	var calls int
 	sheets := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls++ }))
 	defer sheets.Close()
 	t.Setenv("SHEETS_WEBHOOK_URL", sheets.URL)
-	h, admin, _, _ := p7Setup(t)
+	h, admin, _, pool := p7Setup(t)
 	id := "p7s1"
 
 	// export before close -> 409
@@ -119,12 +120,17 @@ func TestP7ExportClosedOnlyAndIdempotent(t *testing.T) {
 
 	for i := 0; i < 2; i++ {
 		expCode, expBody := authedJSON(t, h, "POST", "/api/v1/admin/sessions/"+id+"/export", admin, nil)
-		if expCode != 200 || !strings.Contains(expBody, `"exported":true`) {
+		if expCode != 202 || !strings.Contains(expBody, `"queued":true`) {
 			t.Fatalf("export=%d %s", expCode, expBody)
 		}
 	}
-	if calls != 1 {
-		t.Fatalf("sheets calls=%d, want idempotent single call", calls)
+	// Queued, not sent: Sheets is untouched by the request, and asking twice is one job.
+	if calls != 0 {
+		t.Fatalf("sheets called %d times inside the request", calls)
+	}
+	var jobs int
+	if err := pool.QueryRow(context.Background(), `select count(*) from outbox_jobs where id=$1 and kind='sheets.export'`, "export:"+id).Scan(&jobs); err != nil || jobs != 1 {
+		t.Fatalf("outbox jobs=%d err=%v", jobs, err)
 	}
 }
 

@@ -16,6 +16,7 @@ type Services struct {
 	Fulfillment        *FulfillmentService
 	OperationalSession *OperationalSessionService
 	Order              *OrderService
+	Outbox             *OutboxService
 	Payment            *PaymentService
 	Query              *QueryService
 	Refund             *RefundService

@@ -559,3 +559,15 @@ Admin bisa memantau server lewat metrics dan mendapat notifikasi Telegram saat a
 - Alert: outbox >100 atau tertua >5 menit, dan readiness gagal. Satu notifikasi saat mulai, satu saat pulih. Kirim gagal tidak menandai terkirim, jadi dicoba lagi pada sampel berikutnya (perbaikan di `ops.Integrations.Alert`).
 - `GET /version` ditambahkan. Kegagalan telemetry tidak menyentuh transaksi.
 - Test: redaksi, label tanpa token, Flusher SSE tetap jalan, dedup+recovery+retry alert, ambang eksklusif, stats di PostgreSQL nyata.
+
+## T071 worker outbox
+
+Gangguan Sheets atau Telegram tidak lagi menggagalkan request atau closing. Ekspor sesi dan alert diantre di database dan dikirim proses worker terpisah (`cmd/worker`) dengan retry.
+
+- Job ditulis dalam transaksi pemanggil (hilang bila transaksi batal), id job unik sehingga antre dua kali jadi satu.
+- Claim `FOR UPDATE SKIP LOCKED` dengan lease 2 menit. Worker mati: lease habis, job diambil worker lain. Hasil dari worker basi diabaikan.
+- Gagal: backoff 30 dtk naik dua kali lipat sampai 1 jam plus jitter 20%. Setelah 8 percobaan status `dead` dan tetap tersimpan.
+- Concurrency dibatasi `WORKER_CONCURRENCY` (default 4). Berhenti dengan sinyal tidak menghilangkan job.
+- `POST /api/v1/admin/sessions/{id}/export` kini 202 `queued`. Efek ke Sheets pakai `Idempotency-Key` = id sesi.
+- Ditunda: adapter Drive, media, dan export file (menunggu kredensial dan spec payload).
+- Test: 20 worker berebut 50 job tanpa dobel, lease kedaluwarsa, worker basi, backoff dan dead, gagal parsial lalu pulih, restart menyelesaikan job sekali.

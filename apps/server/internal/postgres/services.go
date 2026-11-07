@@ -22,6 +22,7 @@ func NewServices(pool *pgxpool.Pool) *application.Services {
 		Dispatch:           application.NewDispatchService(transactions, NewDispatchRepository(transactions)),
 		Fulfillment:        application.NewFulfillmentService(transactions, NewFulfillmentRepository(transactions)),
 		OperationalSession: application.NewOperationalSessionService(transactions, NewOperationalSessionRepository(transactions)),
+		Outbox:             application.NewOutboxService(transactions, NewOutboxRepository(transactions)),
 		Order:              application.NewOrderService(transactions, NewOrderRepository(transactions)),
 		Payment:            application.NewPaymentService(transactions, NewPaymentRepository(transactions)),
 		Query:              application.NewQueryService(transactions, NewQueryRepository(transactions)),

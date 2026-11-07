@@ -2,13 +2,16 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
+	"github.com/thekujie/server/internal/application"
 	"github.com/thekujie/server/internal/config"
 	"github.com/thekujie/server/internal/httpapi"
 	"github.com/thekujie/server/internal/ops"
@@ -68,11 +71,13 @@ func main() {
 		}
 	}()
 	defer metrics.Close()
-	// Alerts go out through the same best-effort Telegram integration; a send
-	// failure is retried on the next sample and never touches a transaction.
-	integrations := ops.NewIntegrations("", os.Getenv("TELEGRAM_BOT_URL"), os.Getenv("TELEGRAM_CHAT_ID"))
+	// Alerts are queued, not sent: the worker owns delivery and retry, so a
+	// Telegram outage never blocks this loop. The job id carries the transition
+	// time, so a restart that re-detects the same condition queues a new notice
+	// only if the earlier one is gone.
 	alerts := telemetry.NewAlerts(func(ctx context.Context, name string, firing bool, detail string) error {
-		return integrations.Alert(ctx, name, detail, firing)
+		payload, _ := json.Marshal(map[string]any{"key": name, "detail": detail, "active": firing})
+		return services.Outbox.Enqueue(ctx, application.OutboxJob{ID: fmt.Sprintf("alert:%s:%t:%d", name, firing, time.Now().Unix()), Kind: ops.KindTelegramAlert, Payload: payload})
 	})
 	go alerts.Run(ctx, 30*time.Second, func(c context.Context) []telemetry.Condition {
 		c, cancel := context.WithTimeout(c, 3*time.Second)
