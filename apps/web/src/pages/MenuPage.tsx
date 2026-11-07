@@ -4,6 +4,7 @@ import { loadJSON, saveOrder, saveTableToken } from '@/lib/persistence';
 import { poll } from '@/lib/polling';
 import { menuHref as menuHrefFor } from '@/lib/routes';
 import { addItem, cartTotal, type Cart } from '@/lib/cart';
+import { ErrorState, Loading } from '@/components/State';
 import { MenuBrowser } from '@/components/customer/MenuBrowser';
 import { OptionSheet } from '@/components/customer/OptionSheet';
 import { OrdersList } from '@/components/customer/OrdersList';
@@ -133,8 +134,8 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
     return <div class="page-shell">
         <header class="site-header"><div class="brand"><span class="brand-mark">✦</span><span>The Kujie</span></div><span class="table-name">{serviceType === 'takeaway' ? 'Bawa pulang' : table?.name ?? 'Memuat meja...'}</span></header>
         <main class="menu-content">{(!online || connectionIssue) && <div class="closed-banner" role="status">{online ? 'Koneksi terganggu. Coba lagi.' : 'Sedang offline. Sambungkan internet untuk melanjutkan.'}</div>}{notice && <div class="closed-banner" role="alert">{notice}</div>}
-            {error ? <section class="error-state" role="alert"><h1>Menu tidak dapat dibuka</h1><p>{error}</p><p>Silakan hubungi staf jika masalah berlanjut.</p><button onClick={() => setRetry(value => value + 1)}>Coba lagi</button></section> :
-            !table || !catalog || !status ? <section aria-label="Memuat menu"><div class="skeleton title-skeleton" /><div class="skeleton search-skeleton" /><div class="menu-grid">{[1, 2, 3, 4].map(n => <div class="skeleton card-skeleton" key={n} />)}</div></section> :
+            {error ? <ErrorState title="Menu tidak dapat dibuka" detail={error + ' Silakan hubungi staf jika masalah berlanjut.'} onRetry={() => setRetry(value => value + 1)} /> :
+            !table || !catalog || !status ? <Loading label="Memuat menu" /> :
             showOrders && !order ? <OrdersList orders={orders} open={open} now={now} onSelect={setOrder} onRepeat={repeatOrder} menuHref={menuHref} /> :
             order ? <OrderStatus order={order} seconds={seconds} busy={busy} open={open} onBack={() => setOrder(null)} ordersHref={ordersHref} onClaim={claimPayment} onRepeat={repeatOrder} /> :
             !confirmed && serviceType === 'dine_in' ? <TableConfirm table={table} onConfirm={() => setConfirmed(true)} onTakeaway={() => setServiceType('takeaway')} /> :

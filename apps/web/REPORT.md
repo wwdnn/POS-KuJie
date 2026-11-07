@@ -60,3 +60,12 @@ Sisa: UI kasir Android (verifikasi menunggu HP fisik); halaman riwayat pelanggan
 - Polling tidak tumpang tindih. Storage rusak atau diblokir tidak menjatuhkan halaman.
 - `MenuPage` dan `app.tsx` disambung ke fondasi. Pemecahan halaman dan UI menyusul di T031 sampai T035.
 - Tes: `foundation.test.ts` (6) + tes lama, total 21 hijau, `tsc --noEmit` bersih.
+
+## T031 design token dan shell responsif
+
+- `tokens.css`: token warna, spasi, radius, touch 44 px, safe area sesuai tech-spec 9.3. Nunito latin WOFF2 self-hosted di `public/fonts` (lisensi OFL disertakan), fallback `ui-rounded, system-ui`.
+- `app.css`: shell maksimum 412 px, `100dvh`, safe area, `focus-visible`, reduced motion, target sentuh 44 px, breakpoint tinggi pendek. Halaman lama ikut ter-restyle lewat token.
+- `components/State.tsx`: `Loading`, `ErrorState`, `EmptyState`, dipakai `MenuPage`.
+- Tes: kontras 13 pasangan token ≥ 4.5 (WCAG AA), cek CSS dasar, primitive. Total 36 tes hijau, `tsc` dan build bersih.
+- Browser nyata (Chrome for Testing, `scripts/viewport-check.mjs`, API dimock): 320, 360, 390, 412 px tanpa overflow horizontal, semua tombol dan input ≥ 44 px, fokus keyboard terlihat.
+- Belum: Safari iPhone dan Chrome Android fisik, serta LCP/INP/CLS (T036). Hanya font latin, aksara lain jatuh ke fallback.
