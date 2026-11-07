@@ -51,3 +51,12 @@ ok (semua)
 
 Sisa: UI kasir Android (verifikasi menunggu HP fisik); halaman riwayat pelanggan
 5 jam sudah via Pesanan Saya.
+
+## T030 fondasi klien web
+
+- `lib/` dipecah: `routes.ts`, `persistence.ts`, `polling.ts`, `money.ts`, `parse.ts`. `api.ts` hanya klien HTTP.
+- Mutasi mengirim `X-CSRF-Token` (diambil dari `/customer/csrf-token`, di-cache, 403 diulang sekali dengan token baru). Pembuatan order mengirim `Idempotency-Key` sama dengan `order_id`, wajib sejak T021.
+- Respons divalidasi manual tanpa dependensi: field wajib salah tipe jadi `ParseError`, status asing jadi `unknown`, daftar `null` jadi kosong.
+- Polling tidak tumpang tindih. Storage rusak atau diblokir tidak menjatuhkan halaman.
+- `MenuPage` dan `app.tsx` disambung ke fondasi. Pemecahan halaman dan UI menyusul di T031 sampai T035.
+- Tes: `foundation.test.ts` (6) + tes lama, total 21 hijau, `tsc --noEmit` bersih.

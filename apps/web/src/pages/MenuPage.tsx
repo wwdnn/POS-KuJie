@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, ApiError, ConnectionError, formatRupiah, type Catalog, type MenuItem, type NewOrder, type Order, type ServiceStatus, type ServiceType, type Table } from '@/lib/api';
+import { loadJSON, saveOrder, saveTableToken } from '@/lib/persistence';
+import { poll } from '@/lib/polling';
+import { menuHref as menuHrefFor } from '@/lib/routes';
 import { addItem, cartTotal, type Cart } from '@/lib/cart';
 import { MenuBrowser } from '@/components/customer/MenuBrowser';
 import { OptionSheet } from '@/components/customer/OptionSheet';
@@ -19,7 +22,7 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
     const [query, setQuery] = useState('');
     const [serviceType, setServiceType] = useState<ServiceType>('dine_in');
     const [confirmed, setConfirmed] = useState(false);
-    const [order, setOrder] = useState<Order | null>(() => { try { return JSON.parse(sessionStorage.getItem('thekujie:order') || 'null') as Order | null; } catch { return null; } });
+    const [order, setOrder] = useState<Order | null>(() => loadJSON<Order>());
     const [orders, setOrders] = useState<Order[]>([]);
     const [connectionIssue, setConnectionIssue] = useState(false);
     const [uncertain, setUncertain] = useState(false);
@@ -32,10 +35,10 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
     const pendingOrder = useRef<NewOrder | null>(null);
     const sessionType = useRef<ServiceType | null>(null);
     useEffect(() => { const update = () => setOnline(navigator.onLine); window.addEventListener('online', update); window.addEventListener('offline', update); return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update); }; }, []);
-    useEffect(() => { if (order) sessionStorage.setItem('thekujie:order', JSON.stringify(order)); else sessionStorage.removeItem('thekujie:order'); }, [order]);
+    useEffect(() => { saveOrder(order); }, [order]);
     useEffect(() => { if (showOrders) setOrder(null); }, [showOrders]);
     useEffect(() => { if (!showOrders) return; const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, [showOrders]);
-    useEffect(() => { let active = true; const refresh = () => api.orders().then(result => { if (active) { setOrders(result.items); setConnectionIssue(false); } }).catch(reason => { if (active) { if (reason instanceof ApiError && reason.status === 401) { setOrders([]); setConnectionIssue(false); } else setConnectionIssue(true); } }); refresh(); if (!showOrders) return () => { active = false; }; const timer = setInterval(refresh, 5000); return () => { active = false; clearInterval(timer); }; }, [showOrders, token]);
+    useEffect(() => { let active = true; const refresh = () => api.orders().then(result => { if (active) { setOrders(result.items); setConnectionIssue(false); } }).catch(reason => { if (active) { if (reason instanceof ApiError && reason.status === 401) { setOrders([]); setConnectionIssue(false); } else setConnectionIssue(true); } }); refresh(); if (!showOrders) return () => { active = false; }; const stop = poll(refresh, 5000); return () => { active = false; stop(); }; }, [showOrders, token]);
     useEffect(() => {
         const controller = new AbortController();
         setError('');
@@ -45,7 +48,7 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
         setConfirmed(false);
         api.tableContext(token, controller.signal).then(async context => {
             if (controller.signal.aborted) return;
-            sessionStorage.setItem('thekujie:table-token', token);
+            saveTableToken(token);
             setTable(context.table);
             const [nextCatalog, nextStatus] = await Promise.all([api.catalog(controller.signal), api.serviceStatus(controller.signal)]);
             if (!controller.signal.aborted) { setCatalog(nextCatalog); setStatus(nextStatus); }
@@ -55,14 +58,14 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
     useEffect(() => {
         if (!order || order.payment_status === 'verified' || order.order_status === 'expired') return;
         const clock = setInterval(() => setNow(Date.now()), 1000);
-        const poll = setInterval(() => api.getOrder(order.order_id).then(next => { setOrder(next); setConnectionIssue(false); }).catch(() => setConnectionIssue(true)), 3000);
-        return () => { clearInterval(clock); clearInterval(poll); };
+        const stopPoll = poll(() => api.getOrder(order.order_id).then(next => { setOrder(next); setConnectionIssue(false); }).catch(() => setConnectionIssue(true)), 3000);
+        return () => { clearInterval(clock); stopPoll(); };
     }, [order?.order_id, order?.payment_status, order?.order_status]);
     const open = status?.ordering_open === true;
     const items = catalog?.items.filter(item => item.status !== 'inactive' && (category === 'all' || item.category_id === category) && item.name.toLocaleLowerCase('id').includes(query.toLocaleLowerCase('id'))) ?? [];
     const total = cartTotal(cart) + (serviceType === 'takeaway' && cart.length ? 2000 : 0);
     const seconds = order ? Math.max(0, Math.ceil((Date.parse(order.checkout.deadline_at) - now) / 1000)) : 0;
-    const menuHref = '#/t/' + encodeURIComponent(token);
+    const menuHref = menuHrefFor(token);
     const ordersHref = menuHref + '/orders';
     function repeatOrder(source: Order) {
         const lines = source.items ?? [];
