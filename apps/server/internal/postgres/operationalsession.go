@@ -124,3 +124,26 @@ func (r *SyncRepository) ChangesSince(ctx context.Context, position int64, limit
 }
 
 var _ application.SyncRepository = (*SyncRepository)(nil)
+
+func (r *OperationalSessionRepository) ListSessions(ctx context.Context, after *application.SessionCursor, limit int) ([]application.SessionSummary, error) {
+	query := `select ` + sessionColumns + `,closed_at,coalesce(opened_by,''),coalesce(closed_by,'') from operational_sessions`
+	args := []any{limit}
+	if after != nil {
+		query += ` where (opened_at, id) < ($2, $3)`
+		args = append(args, after.OpenedAt, after.ID)
+	}
+	rows, err := r.transactions.Query(ctx, query+` order by opened_at desc, id desc limit $1`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]application.SessionSummary, 0, limit)
+	for rows.Next() {
+		var s application.SessionSummary
+		if err := rows.Scan(&s.ID, &s.Status, &s.CashAccountID, &s.PhysicalAmountRp, &s.DifferenceReason, &s.OpenedAt, &s.Version, &s.ClosedAt, &s.OpenedBy, &s.ClosedBy); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}

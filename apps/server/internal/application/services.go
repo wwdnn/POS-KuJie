@@ -14,6 +14,7 @@ type Services struct {
 	CustomerSession    *CustomerSessionService
 	Dispatch           *DispatchService
 	Print              *PrintService
+	UserAdmin          *UserAdminService
 	Media              *MediaService
 	Fulfillment        *FulfillmentService
 	OperationalSession *OperationalSessionService

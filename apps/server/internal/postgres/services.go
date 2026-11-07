@@ -21,6 +21,7 @@ func NewServices(pool *pgxpool.Pool, media application.MediaFiles) *application.
 		CustomerSession:    application.NewCustomerSessionService(transactions, NewCustomerSessionRepository(transactions)),
 		Dispatch:           application.NewDispatchService(transactions, NewDispatchRepository(transactions)),
 		Media:              application.NewMediaService(transactions, NewMediaRepository(transactions), media),
+		UserAdmin:          application.NewUserAdminService(transactions, NewUserAdminRepository(transactions)),
 		Print:              application.NewPrintService(transactions, NewPrintRepository(transactions)),
 		Fulfillment:        application.NewFulfillmentService(transactions, NewFulfillmentRepository(transactions)),
 		OperationalSession: application.NewOperationalSessionService(transactions, NewOperationalSessionRepository(transactions)),

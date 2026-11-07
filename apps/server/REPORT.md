@@ -616,3 +616,13 @@ Gangguan Sheets atau Telegram tidak lagi menggagalkan request atau closing. Eksp
 - Cetak tidak mengubah pesanan, pembayaran, atau pengerjaan. Tiap catatan masuk change feed dan audit.
 - `GET /api/v1/staff/orders/{id}/print-jobs` untuk riwayat. `PRINT_AUDIT_ENABLED=false` menolak catatan baru, riwayat lama tetap terbaca.
 - Migrasi `0003_print.sql` mengganti tabel `print_jobs` placeholder (tidak pernah dipakai).
+
+## T023 kelola pengguna dan riwayat sesi
+
+- Admin kelola pengguna lewat REST (bukan action envelope, supaya password tidak masuk audit dan respons idempotensi): `GET/POST /api/v1/admin/users`, `PATCH /api/v1/admin/users/{id}`, `POST .../reset-password`.
+- Password 8 sampai 72 byte (batas bcrypt), di-hash bcrypt sebelum lock. Audit hanya mencatat aksi dan user, tidak pernah password atau hash. Test memeriksa.
+- Create idempotent per `user_id`: kirim ulang sama persis 200, id sama isi beda 409. Username ganda 409.
+- Nonaktifkan atau ganti sandi mencabut semua token user itu seketika. Reset sandi juga membuka kunci login. User tidak pernah dihapus.
+- Tolak admin menonaktifkan atau menurunkan diri sendiri (`SELF_LOCKOUT`) dan menghapus admin aktif terakhir (`LAST_ADMIN`). Semua tulis user diserialisasi advisory lock, jadi dua admin tidak bisa saling menghapus bersamaan.
+- `GET /api/v1/staff/operational-sessions?limit&cursor`: terbaru dulu, keyset (opened_at, id), default 50 maks 100, cursor ditandatangani HMAC. Kasir tidak melihat siapa yang membuka atau menutup shift.
+- `CURSOR_SECRET` dipakai bila diset. Tanpa itu kunci acak per proses, cursor lama jadi 400 setelah restart (klien mulai dari awal).
