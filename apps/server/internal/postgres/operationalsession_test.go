@@ -26,6 +26,14 @@ func sessionFixture(t *testing.T) (*application.OperationalSessionService, *pgxp
 	return application.NewOperationalSessionService(runner, NewOperationalSessionRepository(runner)), pool
 }
 
+func sessionCount(t *testing.T, pool *pgxpool.Pool, sessionID, countID string) {
+	t.Helper()
+	if _, err := pool.Exec(context.Background(), `insert into cash_counts(id,cash_account_id,operational_session_id,amount_rp,expected_amount_rp,difference_rp,count_type,actor_id,actor_role)
+		values($1,'drawer',$2,200000,200000,0,'final','staff-1','cashier')`, countID, sessionID); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func sampleOpen(sessionID string) application.OpenSessionCommand {
 	return application.OpenSessionCommand{
 		SessionID: sessionID, MovementID: "movement-" + sessionID, CashAccountID: "drawer",
@@ -114,7 +122,7 @@ func TestOpenSessionResendIsIdempotent(t *testing.T) {
 }
 
 func TestSessionGoesFromAcceptingToStoppedToClosed(t *testing.T) {
-	sessions, _ := sessionFixture(t)
+	sessions, pool := sessionFixture(t)
 	ctx := context.Background()
 	opened, err := sessions.Open(ctx, sampleOpen("session-1"))
 	if err != nil {
@@ -124,7 +132,8 @@ func TestSessionGoesFromAcceptingToStoppedToClosed(t *testing.T) {
 	if err != nil || stopped.Status != domain.StoppedAccepting {
 		t.Fatalf("berhenti menerima pesanan gagal: %+v %v", stopped, err)
 	}
-	closed, err := sessions.Close(ctx, "session-1", stopped.Version, time.Now())
+	sessionCount(t, pool, "session-1", "count-1")
+	closed, err := sessions.Close(ctx, "session-1", stopped.Version, "count-1", time.Now())
 	if err != nil || closed.Status != domain.Closed {
 		t.Fatalf("tutup shift gagal: %+v %v", closed, err)
 	}
@@ -147,7 +156,7 @@ func TestSessionRejectsStaleVersionAndSkippedStep(t *testing.T) {
 	}
 	// Menutup langsung tanpa berhenti menerima pesanan akan meninggalkan
 	// pesanan yang sudah dibayar tanpa dapur yang masih bekerja.
-	if _, err := sessions.Close(ctx, "session-1", opened.Version, time.Now()); !errors.Is(err, application.ErrInvalidSession) {
+	if _, err := sessions.Close(ctx, "session-1", opened.Version, "count-1", time.Now()); !errors.Is(err, application.ErrInvalidSession) {
 		t.Fatalf("tutup langsung diterima: %v", err)
 	}
 }
@@ -156,5 +165,38 @@ func TestCurrentSessionReportsAbsenceDistinctly(t *testing.T) {
 	sessions, _ := sessionFixture(t)
 	if _, err := sessions.Current(context.Background()); !errors.Is(err, application.ErrNoOpenSession) {
 		t.Fatalf("tidak ada shift harus punya error sendiri: %v", err)
+	}
+}
+
+func TestCloseNeedsOwnFinalCountAndNoUnsettledOrders(t *testing.T) {
+	sessions, pool := sessionFixture(t)
+	ctx := context.Background()
+	opened, _ := sessions.Open(ctx, sampleOpen("session-1"))
+	stopped, err := sessions.StopAccepting(ctx, "session-1", opened.Version, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sessions.Close(ctx, "session-1", stopped.Version, "", time.Now()); !errors.Is(err, application.ErrFinalCountRequired) {
+		t.Fatalf("close without count: %v", err)
+	}
+	if _, err := sessions.Close(ctx, "session-1", stopped.Version, "nope", time.Now()); !errors.Is(err, application.ErrFinalCountRequired) {
+		t.Fatalf("close with unknown count: %v", err)
+	}
+	// A count that belongs to another session or account must not close this one.
+	if _, err := pool.Exec(ctx, `insert into cash_accounts(id,name,kind) values('safe','Safe','cafe');
+		insert into cash_counts(id,cash_account_id,operational_session_id,amount_rp,expected_amount_rp,difference_rp,count_type,actor_id,actor_role)
+		values('safe-count','safe','session-1',0,0,0,'final','staff-1','cashier')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sessions.Close(ctx, "session-1", stopped.Version, "safe-count", time.Now()); !errors.Is(err, application.ErrFinalCountRequired) {
+		t.Fatalf("close with other account count: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `insert into orders(id,code,operational_session_id,service_type,order_status,payment_status,subtotal_rp,total_rp,remaining_due_rp,source,version)
+		values('o-open','P-1','session-1','dine_in','awaiting_payment','unpaid',1000,1000,1000,'counter',1)`); err != nil {
+		t.Fatal(err)
+	}
+	sessionCount(t, pool, "session-1", "count-1")
+	if _, err := sessions.Close(ctx, "session-1", stopped.Version, "count-1", time.Now()); !errors.Is(err, application.ErrClosingBlocked) {
+		t.Fatalf("close with unsettled order: %v", err)
 	}
 }

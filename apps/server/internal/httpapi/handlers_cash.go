@@ -38,12 +38,20 @@ func (a *API) cashMovements(w http.ResponseWriter, r *http.Request) {
 	if _, _, ok := a.auth(w, r); !ok {
 		return
 	}
-	movements, err := a.services.Cash.Movements(r.Context(), r.URL.Query().Get("account_id"))
+	limit, after, ok := pageParams(w, r)
+	if !ok {
+		return
+	}
+	movements, next, err := a.services.Cash.Movements(r.Context(), r.URL.Query().Get("account_id"), after, limit)
 	if err != nil {
 		a.cashProblem(w, err)
 		return
 	}
-	respond(w, r, 200, movements)
+	out := map[string]any{"items": movements, "next_cursor": nil}
+	if next != nil {
+		out["next_cursor"] = signCursor(*next)
+	}
+	respond(w, r, 200, out)
 }
 
 // currentSessionID answers empty when no shift is open. Cash recorded outside
@@ -232,22 +240,14 @@ func (a *API) sessionClose(w http.ResponseWriter, r *http.Request) {
 		problem(w, 404, "NOT_FOUND", "Sesi tidak ditemukan", "Sesi aktif tidak cocok.")
 		return
 	}
-	barriers, err := a.services.Query.UnsettledOrders(r.Context(), session.ID)
-	if err != nil {
-		problem(w, 500, "INTERNAL_ERROR", "Kesalahan server", "Penghalang closing tidak dapat dibaca.")
-		return
-	}
-	if len(barriers) > 0 {
-		respond(w, r, 409, map[string]any{"can_close": false, "barriers": barriers})
-		return
-	}
-	if p.FinalCountID == "" {
-		problem(w, 400, "INVALID_INPUT", "Hitung fisik wajib", "Closing membutuhkan hitung fisik laci (FR77).")
-		return
-	}
-	closed, err := a.services.OperationalSession.Close(r.Context(), session.ID, session.Version, time.Now().UTC())
+	closed, err := a.services.OperationalSession.Close(r.Context(), session.ID, session.Version, p.FinalCountID, time.Now().UTC())
 	if err != nil {
 		switch {
+		case errors.Is(err, application.ErrClosingBlocked):
+			barriers, _ := a.services.Query.UnsettledOrders(r.Context(), session.ID)
+			respond(w, r, 409, map[string]any{"can_close": false, "barriers": barriers})
+		case errors.Is(err, application.ErrFinalCountRequired):
+			problem(w, 400, "INVALID_INPUT", "Hitung fisik wajib", "Closing membutuhkan hitung fisik laci sesi ini (FR77).")
 		case errors.Is(err, application.ErrInvalidSession):
 			problem(w, 409, "CLOSING_BLOCKED", "Closing ditolak", "Masih ada penghalang closing.")
 		case errors.Is(err, application.ErrNoOpenSession):

@@ -12,6 +12,8 @@ var (
 	ErrSessionAlreadyOpen = errors.New("an operational session is already open")
 	ErrNoOpenSession      = errors.New("no operational session is open")
 	ErrInvalidSession     = errors.New("invalid operational session command")
+	ErrClosingBlocked     = errors.New("orders are still unsettled")
+	ErrFinalCountRequired = errors.New("closing needs a physical count of this session's drawer")
 )
 
 type OperationalSessionRepository interface {
@@ -21,6 +23,8 @@ type OperationalSessionRepository interface {
 	SaveSession(ctx context.Context, session domain.OperationalSession) error
 	UpdateSessionStatus(ctx context.Context, id string, status domain.SessionStatus, expectedVersion int64, at time.Time) (domain.OperationalSession, error)
 	SaveOpeningMovement(ctx context.Context, movement domain.CashMovement) error
+	UnsettledCount(ctx context.Context, sessionID string) (int, error)
+	HasFinalCount(ctx context.Context, sessionID, countID string) (bool, error)
 	ListSessions(ctx context.Context, after *Cursor, limit int) ([]SessionSummary, error)
 }
 
@@ -144,14 +148,28 @@ func (s *OperationalSessionService) Open(ctx context.Context, command OpenSessio
 // StopAccepting closes the door to new orders while the kitchen finishes what
 // it already owes.
 func (s *OperationalSessionService) StopAccepting(ctx context.Context, sessionID string, expectedVersion int64, at time.Time) (domain.OperationalSession, error) {
-	return s.transition(ctx, sessionID, domain.ActiveAccepting, domain.StoppedAccepting, expectedVersion, at)
+	return s.transition(ctx, sessionID, domain.ActiveAccepting, domain.StoppedAccepting, expectedVersion, at, nil)
 }
 
-func (s *OperationalSessionService) Close(ctx context.Context, sessionID string, expectedVersion int64, at time.Time) (domain.OperationalSession, error) {
-	return s.transition(ctx, sessionID, domain.StoppedAccepting, domain.Closed, expectedVersion, at)
+// Close checks the barriers inside the session row lock, so REST and sync
+// share one rule and no order can slip in between check and close.
+func (s *OperationalSessionService) Close(ctx context.Context, sessionID string, expectedVersion int64, finalCountID string, at time.Time) (domain.OperationalSession, error) {
+	return s.transition(ctx, sessionID, domain.StoppedAccepting, domain.Closed, expectedVersion, at, func(ctx context.Context) error {
+		if n, err := s.repository.UnsettledCount(ctx, sessionID); err != nil {
+			return err
+		} else if n > 0 {
+			return ErrClosingBlocked
+		}
+		if ok, err := s.repository.HasFinalCount(ctx, sessionID, finalCountID); err != nil {
+			return err
+		} else if !ok {
+			return ErrFinalCountRequired
+		}
+		return nil
+	})
 }
 
-func (s *OperationalSessionService) transition(ctx context.Context, sessionID string, from, to domain.SessionStatus, expectedVersion int64, at time.Time) (result domain.OperationalSession, err error) {
+func (s *OperationalSessionService) transition(ctx context.Context, sessionID string, from, to domain.SessionStatus, expectedVersion int64, at time.Time, guard func(context.Context) error) (result domain.OperationalSession, err error) {
 	if sessionID == "" {
 		return domain.OperationalSession{}, ErrInvalidSession
 	}
@@ -171,6 +189,11 @@ func (s *OperationalSessionService) transition(ctx context.Context, sessionID st
 		}
 		if session.Status != from || session.Version != expectedVersion {
 			return ErrInvalidSession
+		}
+		if guard != nil {
+			if err := guard(ctx); err != nil {
+				return err
+			}
 		}
 		updated, err := s.repository.UpdateSessionStatus(ctx, sessionID, to, expectedVersion, at.UTC())
 		if err != nil {

@@ -196,6 +196,8 @@ func (a *API) p4Problem(w http.ResponseWriter, err error, title string) {
 	switch {
 	case errors.Is(err, application.ErrOrderNotFound):
 		problem(w, 404, "NOT_FOUND", "Tidak ditemukan", "Data tidak tersedia.")
+	case errors.Is(err, application.ErrRefundExceedsPayment):
+		problem(w, 409, "REFUND_EXCEEDS_PAYMENT", title, "Total pengembalian melebihi pembayaran terverifikasi.")
 	case errors.Is(err, application.ErrNotAwaitingVerification),
 		errors.Is(err, application.ErrNotMarkedNotFound),
 		errors.Is(err, application.ErrOrderNotPaid),

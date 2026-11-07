@@ -21,7 +21,7 @@ type CashRepository interface {
 	TransferByID(context.Context, string) (*domain.CashTransfer, error)
 	SaveCount(context.Context, domain.CashCount, string, string) error
 	Accounts(context.Context) ([]domain.CashAccount, error)
-	Movements(ctx context.Context, accountID string) ([]domain.CashMovement, error)
+	Movements(ctx context.Context, accountID string, after *Cursor, limit int) ([]domain.CashMovement, error)
 	MovementsForSession(ctx context.Context, sessionID string) ([]domain.CashMovement, error)
 }
 
@@ -83,12 +83,24 @@ func (s *CashService) Accounts(ctx context.Context) (result []domain.CashAccount
 	return result, err
 }
 
-func (s *CashService) Movements(ctx context.Context, accountID string) (result []domain.CashMovement, err error) {
+// Movements pages the ledger newest first. It reads limit+1 rows to learn
+// whether another page exists without a count query.
+func (s *CashService) Movements(ctx context.Context, accountID string, after *Cursor, limit int) (rows []domain.CashMovement, next *Cursor, err error) {
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
 	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
-		result, err = s.repository.Movements(ctx, accountID)
+		rows, err = s.repository.Movements(ctx, accountID, after, limit+1)
 		return err
 	})
-	return result, err
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(rows) > limit {
+		rows = rows[:limit]
+		next = &Cursor{At: rows[limit-1].OccurredAt, ID: rows[limit-1].ID}
+	}
+	return rows, next, nil
 }
 
 func (s *CashService) MovementsForSession(ctx context.Context, sessionID string) (result []domain.CashMovement, err error) {

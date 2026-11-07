@@ -2,8 +2,10 @@ package httpapi
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -113,7 +115,7 @@ func TestCashSaleRoundsOnceQueuesAndMovesDrawer(t *testing.T) {
 	_, movs := p6Get(t, handler, cashier, "/api/v1/staff/cash-movements?account_id=drawer")
 	// Opening float is booked as its own entry; the sale must add exactly one more.
 	var sales []any
-	for _, e := range movs["data"].([]any) {
+	for _, e := range movs["data"].(map[string]any)["items"].([]any) {
 		if e.(map[string]any)["kind"] == "payment_cash" {
 			sales = append(sales, e)
 		}
@@ -131,8 +133,8 @@ func TestCashSaleRoundsOnceQueuesAndMovesDrawer(t *testing.T) {
 		t.Fatalf("retry outcome = %v", res[0])
 	}
 	_, movs = p6Get(t, handler, cashier, "/api/v1/staff/cash-movements?account_id=drawer")
-	if len(movs["data"].([]any)) != 2 { // opening float + the one sale
-		t.Fatalf("drawer movements after retry = %d", len(movs["data"].([]any)))
+	if len(movs["data"].(map[string]any)["items"].([]any)) != 2 { // opening float + the one sale
+		t.Fatalf("drawer movements after retry = %d", len(movs["data"].(map[string]any)["items"].([]any)))
 	}
 }
 
@@ -174,8 +176,8 @@ func TestTransferTwoSidesAndBalance(t *testing.T) {
 	}
 	_, movs := p6Get(t, handler, cashier, "/api/v1/staff/cash-movements")
 	// opening + out + in; a retried transfer_id must not add more.
-	if len(movs["data"].([]any)) != 3 {
-		t.Fatalf("movements after retry = %d", len(movs["data"].([]any)))
+	if len(movs["data"].(map[string]any)["items"].([]any)) != 3 {
+		t.Fatalf("movements after retry = %d", len(movs["data"].(map[string]any)["items"].([]any)))
 	}
 }
 
@@ -254,4 +256,47 @@ func jsonOf(t *testing.T, body string) map[string]any {
 		t.Fatal(err)
 	}
 	return out
+}
+
+func TestCashMovementsPageNewestFirstWithoutGaps(t *testing.T) {
+	handler, admin, cashier := p6Setup(t)
+	_ = admin
+	for i := 0; i < 5; i++ {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest(http.MethodPost, "/api/v1/staff/cash-movements", strings.NewReader(fmt.Sprintf(`{"movement_id":"pg-%d","account_id":"drawer","direction":"in","amount_rp":1000,"reason":"tambah"}`, i)))
+		r.Header.Set("Authorization", "Bearer "+cashier)
+		r.Header.Set("Content-Type", "application/json")
+		handler.ServeHTTP(w, r)
+		if w.Code != 201 {
+			t.Fatalf("seed %d: %d %s", i, w.Code, w.Body.String())
+		}
+	}
+	seen := map[string]bool{}
+	path := "/api/v1/staff/cash-movements?account_id=drawer&limit=2"
+	pages := 0
+	for path != "" {
+		code, out := p6Get(t, handler, cashier, path)
+		if code != 200 {
+			t.Fatalf("page: %d %v", code, out)
+		}
+		data := out["data"].(map[string]any)
+		for _, e := range data["items"].([]any) {
+			id := e.(map[string]any)["movement_id"].(string)
+			if seen[id] {
+				t.Fatalf("duplicate %s", id)
+			}
+			seen[id] = true
+		}
+		path = ""
+		if next, ok := data["next_cursor"].(string); ok {
+			path = "/api/v1/staff/cash-movements?account_id=drawer&limit=2&cursor=" + url.QueryEscape(next)
+		}
+		pages++
+	}
+	if len(seen) != 6 || pages != 3 { // opening float + 5
+		t.Fatalf("seen=%d pages=%d", len(seen), pages)
+	}
+	if code, _ := p6Get(t, handler, cashier, "/api/v1/staff/cash-movements?cursor=bogus"); code != 400 {
+		t.Fatalf("bogus cursor = %d", code)
+	}
 }

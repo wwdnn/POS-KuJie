@@ -6,6 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/thekujie/server/internal/application"
 	"github.com/thekujie/server/internal/domain"
 )
 
@@ -92,9 +93,14 @@ func (r *CashRepository) Accounts(ctx context.Context) ([]domain.CashAccount, er
 	return accounts, rows.Err()
 }
 
-func (r *CashRepository) Movements(ctx context.Context, accountID string) ([]domain.CashMovement, error) {
-	return r.scanMovements(ctx, `select `+movementColumns+` from cash_ledger_entries
-		where ($1='' or cash_account_id=$1) order by occurred_at, id`, accountID)
+func (r *CashRepository) Movements(ctx context.Context, accountID string, after *application.Cursor, limit int) ([]domain.CashMovement, error) {
+	query := `select ` + movementColumns + ` from cash_ledger_entries where ($1='' or cash_account_id=$1)`
+	args := []any{accountID, limit}
+	if after != nil {
+		query += ` and (occurred_at, id) < ($3, $4)`
+		args = append(args, after.At, after.ID)
+	}
+	return r.scanMovements(ctx, query+` order by occurred_at desc, id desc limit $2`, args...)
 }
 
 func (r *CashRepository) MovementsForSession(ctx context.Context, sessionID string) ([]domain.CashMovement, error) {

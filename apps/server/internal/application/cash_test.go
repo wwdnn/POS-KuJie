@@ -32,7 +32,7 @@ func (f *cashRepositoryFake) Accounts(context.Context) ([]domain.CashAccount, er
 	return nil, nil
 }
 
-func (f *cashRepositoryFake) Movements(context.Context, string) ([]domain.CashMovement, error) {
+func (f *cashRepositoryFake) Movements(context.Context, string, *Cursor, int) ([]domain.CashMovement, error) {
 	return f.movements, nil
 }
 

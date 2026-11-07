@@ -635,3 +635,9 @@ Gangguan Sheets atau Telegram tidak lagi menggagalkan request atau closing. Eksp
 - `GET /api/v1/customer/orders/{id}/receipt`: hanya pembayaran terverifikasi, selain itu 409 `RECEIPT_UNAVAILABLE`. Pesanan tamu lain 404.
 - Catatan: ringkasan dibaca per pesanan (maks 100 query kecil per halaman). Batch bila latensi daftar bermasalah.
 - Perubahan kontrak: klien tamu harus kirim header `Idempotency-Key`.
+
+## T024 audit kas, refund, closing
+
+- Refund kumulatif: koreksi "lebih murah" menjumlah semua refund pesanan itu di dalam kunci pesanan. Jika total melebihi pembayaran terverifikasi, 409 `REFUND_EXCEEDS_PAYMENT`. Diuji 8 koreksi serentak Rp5.000 pada pesanan Rp22.000: tepat 4 berhasil.
+- Closing: cek pesanan belum selesai dan hitung fisik akhir kini di service, di dalam kunci baris sesi, dipakai REST dan sync. Hitung fisik harus milik sesi dan akun laci sesi itu. Tanpa itu 400, ada penghalang 409.
+- `GET /api/v1/staff/cash-movements`: balasan berubah dari array menjadi `{items,next_cursor}`, terbaru dulu, keyset `(occurred_at,id)`, `limit` default 50 maks 100, cursor HMAC (palsu 400). Klien yang membaca array perlu disesuaikan.

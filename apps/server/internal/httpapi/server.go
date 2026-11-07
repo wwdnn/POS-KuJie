@@ -337,7 +337,7 @@ func (a *API) applyStaffAction(ctx context.Context, u domain.StaffUser, actionTy
 		if err := json.Unmarshal(payload, &p); err != nil || p.FinalCountID == "" {
 			return nil, application.ErrInvalidAction
 		}
-		session, err := a.services.OperationalSession.Close(ctx, p.SessionID, p.ExpectedVersion, time.Now().UTC())
+		session, err := a.services.OperationalSession.Close(ctx, p.SessionID, p.ExpectedVersion, p.FinalCountID, time.Now().UTC())
 		return marshalResult(session, err)
 	case "order.create_qris_sale":
 		if a.qrisSaleOff {

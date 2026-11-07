@@ -194,3 +194,43 @@ func TestDoublePaymentLinkAndRefundComplete(t *testing.T) {
 		t.Fatalf("refund not done: %s", w2.Body.String())
 	}
 }
+
+func TestConcurrentCorrectionsNeverRefundMoreThanPaid(t *testing.T) {
+	h, kasir, admin := p4Fixture(t)
+	p4SetupCatalog(t, h, admin)
+	cookie := p4CreateSessionAndOrder(t, h, "ord-cum", 22000)
+	post := func(path, body, token, ck string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+		keyOrder(r)
+		r.Header.Set("Cookie", ck)
+		r.Header.Set("X-CSRF-Token", customerCSRF(h, ck))
+		if token != "" {
+			r.Header.Set("Authorization", "Bearer "+token)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	post("/api/v1/customer/orders/ord-cum/payment-claims", "", "", cookie)
+	post("/api/v1/staff/orders/ord-cum/verify-qris", `{"provider_reference":"CUM-1","amount_rp":22000}`, kasir, "")
+	const body = `{"reason":"item habis","kind":"item_replacement_cheaper","amount_rp":5000}`
+	codes := make(chan int, 8)
+	for i := 0; i < 8; i++ {
+		go func() { codes <- post("/api/v1/staff/orders/ord-cum/corrections", body, admin, "").Code }()
+	}
+	created, conflict := 0, 0
+	for i := 0; i < 8; i++ {
+		switch c := <-codes; c {
+		case 201:
+			created++
+		case 409:
+			conflict++
+		default:
+			t.Fatalf("unexpected status %d", c)
+		}
+	}
+	// 22000 paid: four refunds of 5000 fit, the rest must be refused.
+	if created != 4 || conflict != 4 {
+		t.Fatalf("created=%d conflict=%d", created, conflict)
+	}
+}

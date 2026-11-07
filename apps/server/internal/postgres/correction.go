@@ -60,6 +60,11 @@ func (r *CorrectionRepository) SaveRefund(ctx context.Context, refund domain.Ref
 	return err
 }
 
+func (r *CorrectionRepository) RefundedTotal(ctx context.Context, orderID string) (total int64, err error) {
+	err = r.transactions.QueryRow(ctx, `select coalesce(sum(amount_rp),0) from refunds where order_id=$1`, orderID).Scan(&total)
+	return total, err
+}
+
 func (r *CorrectionRepository) SaveCorrection(ctx context.Context, correction domain.Correction, refundID string) error {
 	_, err := r.transactions.Exec(ctx, `insert into order_corrections(id,order_id,created_by,kind,reason,amount_rp,item_lines,refund_id,created_at)
 		values($1,$2,$3,$4,$5,$6,$7,nullif($8,''),$9)`,

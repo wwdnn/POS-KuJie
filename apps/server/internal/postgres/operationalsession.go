@@ -45,6 +45,18 @@ func (r *OperationalSessionRepository) one(ctx context.Context, sql string, args
 	return &session, nil
 }
 
+func (r *OperationalSessionRepository) UnsettledCount(ctx context.Context, sessionID string) (n int, err error) {
+	err = r.transactions.QueryRow(ctx, `select count(*) from orders where operational_session_id=$1
+		and order_status in ('awaiting_payment','awaiting_verification')`, sessionID).Scan(&n)
+	return n, err
+}
+
+func (r *OperationalSessionRepository) HasFinalCount(ctx context.Context, sessionID, countID string) (ok bool, err error) {
+	err = r.transactions.QueryRow(ctx, `select exists(select 1 from cash_counts c join operational_sessions s on s.id=c.operational_session_id
+		where c.id=$2 and s.id=$1 and c.cash_account_id=s.cash_account_id)`, sessionID, countID).Scan(&ok)
+	return ok, err
+}
+
 func (r *OperationalSessionRepository) SaveSession(ctx context.Context, session domain.OperationalSession) error {
 	_, err := r.transactions.Exec(ctx, `insert into operational_sessions
 		(id,status,cash_account_id,physical_amount_rp,difference_reason,opened_at,version)

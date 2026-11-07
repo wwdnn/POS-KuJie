@@ -13,6 +13,7 @@ var (
 	ErrNotMarkedNotFound       = errors.New("payment is not marked not found")
 	ErrOrderNotPaid            = errors.New("order is not paid")
 	ErrInvalidCorrection       = errors.New("invalid correction")
+	ErrRefundExceedsPayment    = errors.New("refunds would exceed the verified payment")
 )
 
 type CorrectionRepository interface {
@@ -22,6 +23,7 @@ type CorrectionRepository interface {
 	SaveRefund(ctx context.Context, refund domain.Refund) error
 	SaveCorrection(ctx context.Context, correction domain.Correction, refundID string) error
 	CorrectionsForOrder(ctx context.Context, orderID string) ([]domain.Correction, error)
+	RefundedTotal(ctx context.Context, orderID string) (int64, error)
 }
 
 type CorrectionService struct {
@@ -127,6 +129,15 @@ func (s *CorrectionService) Add(ctx context.Context, command CorrectionCommand) 
 		}
 		refundID := ""
 		if command.Kind == "item_replacement_cheaper" {
+			// Order row is locked, so concurrent corrections queue here and
+			// each sees the refunds booked before it.
+			refunded, err := s.repository.RefundedTotal(ctx, command.OrderID)
+			if err != nil {
+				return err
+			}
+			if refunded+command.AmountRp > order.PaidRp {
+				return ErrRefundExceedsPayment
+			}
 			refundID = command.RefundID
 			if err := s.repository.SaveRefund(ctx, domain.Refund{
 				ID: command.RefundID, OrderID: command.OrderID, AmountRp: command.AmountRp,
