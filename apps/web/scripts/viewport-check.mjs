@@ -12,7 +12,7 @@ for (const width of [320, 360, 390, 412]) {
         const path = new URL(route.request().url()).pathname;
         const data = path.endsWith('/catalog') ? { categories: [{ category_id: 'c', name: 'Kopi', active: true }], items: [{ menu_id: 'm', category_id: 'c', name: 'Latte Susu Oat Dingin Panjang Sekali Namanya', price_rp: 25000, active: true, available: true, option_group_ids: [] }, { menu_id: 'n', category_id: 'c', name: 'Teh', price_rp: 12000, active: true, available: false, option_group_ids: [] }], option_groups: [] }
             : path.includes('table-contexts') ? { table: { table_id: 'T1', name: 'Meja 1', code: 'demo', active: true }, confirm_required: true }
-            : path.endsWith('/service-status') ? { ordering_open: true, status: 'active_accepting' } : {};
+            : path.endsWith('/service-status') ? { ordering_open: true, status: 'active_accepting', takeaway_fee_rp: 2000 } : {};
         route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data }) });
     });
     await page.goto(url);

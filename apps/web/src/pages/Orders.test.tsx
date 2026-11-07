@@ -16,7 +16,7 @@ function Page({ orders = false, cart = [] as Cart }: { orders?: boolean; cart?: 
 function prepare(items: Order[]) {
     vi.spyOn(api, 'tableContext').mockResolvedValue({ table: { table_id: 'T1', name: 'Meja 1', code: 'abc', active: true }, confirm_required: true });
     vi.spyOn(api, 'catalog').mockResolvedValue(catalog);
-    vi.spyOn(api, 'serviceStatus').mockResolvedValue({ ordering_open: true, status: 'active_accepting' });
+    vi.spyOn(api, 'serviceStatus').mockResolvedValue({ ordering_open: true, status: 'active_accepting', takeaway_fee_rp: 2000 });
     vi.spyOn(api, 'orders').mockResolvedValue({ items });
     vi.spyOn(api, 'createSession').mockResolvedValue({ session_id: 'session' });
 }

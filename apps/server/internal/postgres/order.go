@@ -14,6 +14,13 @@ type OrderRepository struct {
 	transactions *TransactionRunner
 }
 
+// TakeawayFee reads the live fee. The row is shared with cash sales, so the
+// customer and cashier channels always charge the same amount.
+func (r *OrderRepository) TakeawayFee(ctx context.Context) (fee int64, err error) {
+	err = r.transactions.QueryRow(ctx, `select takeaway_fee_rp from cash_settings where id=true`).Scan(&fee)
+	return fee, err
+}
+
 func NewOrderRepository(transactions *TransactionRunner) *OrderRepository {
 	return &OrderRepository{transactions: transactions}
 }

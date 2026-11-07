@@ -6,14 +6,14 @@ import { menuHref as menuHrefFor } from '@/lib/routes';
 import { addItem, cartTotal, type Cart } from '@/lib/cart';
 import { ErrorState, Loading } from '@/components/State';
 import { MenuBrowser } from '@/components/customer/MenuBrowser';
-import { OptionSheet } from '@/components/customer/OptionSheet';
+import { OptionSheet, type OptionSelection } from '@/components/customer/OptionSheet';
 import { OrdersList } from '@/components/customer/OrdersList';
 import { OrderStatus } from '@/components/customer/OrderStatus';
 import { CartView } from '@/components/customer/CartView';
 import { TableConfirm } from '@/components/customer/TableConfirm';
 
-type Props = { token: string; showCart?: boolean; showOrders?: boolean; cart: Cart; setCart: (update: (current: Cart) => Cart) => void };
-export function MenuPage({ token, showCart = false, showOrders = false, cart, setCart }: Props) {
+type Props = { token: string; showCart?: boolean; showOrders?: boolean; cart: Cart; setCart: (update: (current: Cart) => Cart) => void; cartDiscarded?: boolean };
+export function MenuPage({ token, showCart = false, showOrders = false, cart, setCart, cartDiscarded = false }: Props) {
     const [table, setTable] = useState<Table | null>(null);
     const [catalog, setCatalog] = useState<Catalog | null>(null);
     const [status, setStatus] = useState<ServiceStatus | null>(null);
@@ -29,11 +29,10 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
     const [connectionIssue, setConnectionIssue] = useState(false);
     const [uncertain, setUncertain] = useState(false);
     const [online, setOnline] = useState(navigator.onLine);
-    const [notice, setNotice] = useState('');
+    const [notice, setNotice] = useState(cartDiscarded ? 'Keranjang lama tidak bisa dipulihkan dan dikosongkan.' : '');
     const [busy, setBusy] = useState(false);
     const [now, setNow] = useState(Date.now());
     const [optionItem, setOptionItem] = useState<MenuItem | null>(null);
-    const [optionChoices, setOptionChoices] = useState<Record<string, string>>({});
     const pendingOrder = useRef<NewOrder | null>(null);
     const sessionType = useRef<ServiceType | null>(null);
     useEffect(() => { const update = () => setOnline(navigator.onLine); window.addEventListener('online', update); window.addEventListener('offline', update); return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update); }; }, []);
@@ -64,8 +63,9 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
         return () => { clearInterval(clock); stopPoll(); };
     }, [order?.order_id, order?.payment_status, order?.order_status]);
     const open = status?.ordering_open === true;
+    const takeawayFee = status?.takeaway_fee_rp ?? 0;
     const items = catalog?.items.filter(item => item.status !== 'inactive' && (category === 'all' || item.category_id === category) && item.name.toLocaleLowerCase('id').includes(query.toLocaleLowerCase('id'))) ?? [];
-    const total = cartTotal(cart) + (serviceType === 'takeaway' && cart.length ? 2000 : 0);
+    const total = cartTotal(cart) + (serviceType === 'takeaway' && cart.length ? takeawayFee : 0);
     const seconds = order ? Math.max(0, Math.ceil((Date.parse(order.checkout.deadline_at) - now) / 1000)) : 0;
     const menuHref = menuHrefFor(token);
     const ordersHref = menuHref + '/orders';
@@ -117,17 +117,12 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
     }
     function openItem(item: MenuItem) {
         if (item.option_groups.length === 0) { setCart(current => addItem(current, { menu_item_id: item.id, name: item.name, unit_price: item.price, options: [], notes: '', quantity: 1 })); return; }
-        const defaults: Record<string, string> = {};
-        for (const group of item.option_groups) if (group.required && group.max >= 1) defaults[group.id] = group.options[0]?.id ?? '';
-        setOptionChoices(defaults);
         setOptionItem(item);
     }
-    function confirmOptions() {
+    function confirmOptions(selection: OptionSelection) {
         if (!optionItem) return;
-        const chosen = optionItem.option_groups.map(group => ({ group, option: group.options.find(option => option.id === optionChoices[group.id]) })).filter(entry => entry.option);
-        if (optionItem.option_groups.some(group => group.required && !optionChoices[group.id])) { setNotice('Lengkapi pilihan wajib dulu.'); return; }
-        const extra = chosen.reduce((sum, entry) => sum + entry.option!.price, 0);
-        setCart(current => addItem(current, { menu_item_id: optionItem.id, name: optionItem.name, unit_price: optionItem.price + extra, options: chosen.map(entry => ({ group_id: entry.group.id, option_id: entry.option!.id })), notes: '', quantity: 1 }));
+        const chosen = optionItem.option_groups.flatMap(group => group.options.filter(option => selection.optionIds[group.id]?.includes(option.id)).map(option => ({ group_id: group.id, option_id: option.id, price: option.price })));
+        setCart(current => addItem(current, { menu_item_id: optionItem.id, name: optionItem.name, unit_price: optionItem.price + chosen.reduce((sum, entry) => sum + entry.price, 0), options: chosen.map(({ group_id, option_id }) => ({ group_id, option_id })), notes: selection.notes, quantity: selection.quantity }));
         setOptionItem(null);
         setNotice('');
     }
@@ -140,10 +135,10 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
             showOrders && !order ? <OrdersList orders={orders} open={open} now={now} onSelect={setOrder} onRepeat={repeatOrder} menuHref={menuHref} /> :
             order ? <OrderStatus order={order} seconds={seconds} busy={busy} open={open} onBack={() => setOrder(null)} ordersHref={ordersHref} onClaim={claimPayment} onRepeat={repeatOrder} /> :
             !confirmed && serviceType === 'dine_in' ? <TableConfirm table={table} open={open} ordersHref={ordersHref} hasOrders={orders.length > 0} onConfirm={() => setConfirmed(true)} onTakeaway={() => setServiceType('takeaway')} /> :
-            showCart ? <CartView cart={cart} total={total} open={open} busy={busy} uncertain={uncertain} serviceType={serviceType} cartHref={cartHref} setCart={setCart} onServiceType={setServiceType} onSubmit={submitOrder} /> :
+            showCart ? <CartView cart={cart} total={total} takeawayFee={takeawayFee} open={open} busy={busy} uncertain={uncertain} serviceType={serviceType} cartHref={cartHref} setCart={setCart} onServiceType={setServiceType} onSubmit={submitOrder} /> :
             <MenuBrowser table={table} open={open} orders={orders} ordersHref={ordersHref} catalog={catalog} category={category} query={query} items={items} onCategory={setCategory} onQuery={setQuery} onAdd={openItem} />}
         </main>
-        {optionItem && <OptionSheet item={optionItem} choices={optionChoices} busy={busy} onChoice={(groupId: string, optionId: string) => setOptionChoices(current => ({ ...current, [groupId]: optionId }))} onCancel={() => setOptionItem(null)} onConfirm={confirmOptions} />}
+        {optionItem && <OptionSheet item={optionItem} busy={busy} onCancel={() => setOptionItem(null)} onConfirm={confirmOptions} />}
         {table && catalog && status && !error && !showCart && !order && (confirmed || serviceType === 'takeaway') && <div class="cart-bar"><span>Total <strong>{formatRupiah(total)}</strong></span><a href={cartHref}>Lihat keranjang ({cart.reduce((sum, item) => sum + item.quantity, 0)})</a></div>}
     </div>;
 }

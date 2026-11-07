@@ -14,7 +14,7 @@ function Page({ token = 'abc' }: { token?: string }) {
 function prepare(items: MenuItem[]) {
     vi.spyOn(api, 'tableContext').mockResolvedValue(table);
     vi.spyOn(api, 'catalog').mockResolvedValue({ categories: [{ id: 'c', name: 'Kopi' }], items });
-    vi.spyOn(api, 'serviceStatus').mockResolvedValue({ ordering_open: true, status: 'active_accepting' });
+    vi.spyOn(api, 'serviceStatus').mockResolvedValue({ ordering_open: true, status: 'active_accepting', takeaway_fee_rp: 2000 });
     vi.spyOn(api, 'orders').mockResolvedValue({ items: [] });
 }
 afterEach(() => { cleanup(); vi.restoreAllMocks(); sessionStorage.clear(); });

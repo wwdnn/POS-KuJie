@@ -14,6 +14,14 @@ func NewSettingsRepository(transactions *TransactionRunner) *SettingsRepository 
 	return &SettingsRepository{transactions: transactions}
 }
 
+// ReadSettings is the lock-free read for hot paths such as the customer status poll.
+func (r *SettingsRepository) ReadSettings(ctx context.Context) (domain.RoundingSettings, error) {
+	var s domain.RoundingSettings
+	err := r.transactions.QueryRow(ctx, `select cash_rounding_mode,rounding_multiple_rp,takeaway_fee_rp,revision
+		from cash_settings where id=true`).Scan(&s.Mode, &s.MultipleRp, &s.TakeawayFeeRp, &s.Revision)
+	return s, err
+}
+
 func (r *SettingsRepository) LockSettings(ctx context.Context) (domain.RoundingSettings, error) {
 	var s domain.RoundingSettings
 	err := r.transactions.QueryRow(ctx, `select cash_rounding_mode,rounding_multiple_rp,takeaway_fee_rp,revision

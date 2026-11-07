@@ -38,6 +38,7 @@ func (f *orderRepositoryFake) Option(context.Context, string, string) (*domain.O
 func (f *orderRepositoryFake) ValidateOptionSelection(context.Context, string, map[string]int) error {
 	return nil
 }
+func (f *orderRepositoryFake) TakeawayFee(context.Context) (int64, error)    { return 3500, nil }
 func (f *orderRepositoryFake) NextOrderCode(context.Context) (string, error) { return "P-00001", nil }
 func (f *orderRepositoryFake) SaveOrder(_ context.Context, order domain.Order) error {
 	f.saved = order

@@ -78,3 +78,13 @@ Sisa: UI kasir Android (verifikasi menunggu HP fisik); halaman riwayat pelanggan
 - Katalog kosong dibedakan dari filter tanpa hasil. Filter punya tombol Reset. Pencarian dan kategori tidak menyentuh keranjang.
 - Tes: `Catalog.test.tsx` (6) + tes lama disesuaikan (konfirmasi kini bertahan, fixture membawa deskripsi dan foto). Total 42 hijau, `tsc` dan build bersih. Matriks browser 320 sampai 412 px tetap lolos.
 - Belum: tampilan foto asli dari server (tes memakai URL palsu), Safari/Android fisik (T036).
+
+## T033 option sheet dan keranjang
+
+- Option sheet: radio untuk max 1, checkbox untuk multi dengan batas max, wajib sesuai min, catatan dan jumlah. Memakai `<dialog>` native (focus trap, Escape, fokus kembali ke pemicu). Konfirmasi hapus item memakai dialog yang sama.
+- Keranjang: ubah jumlah, catatan per baris, hapus dengan konfirmasi, kurangi di jumlah 1 meminta konfirmasi. Draf disimpan di sessionStorage berenvelope versi, versi asing atau rusak dibuang dengan pemberitahuan.
+- Batas jumlah 99 dan catatan 200 karakter kini ditegakkan server (`INVALID_INPUT`) dan klien. Sebelumnya server tanpa batas jumlah dan catatan 500.
+- Biaya bawa pulang: sebelumnya server pelanggan memakai konstanta 2000 sedangkan kasir memakai `cash_settings`. Kini keduanya membaca `cash_settings`, dan `GET /customer/service-status` mengirim `takeaway_fee_rp` yang dipakai web. Status dibaca tanpa kunci baris (`ReadSettings`) karena dipoll.
+- Tes: server (fee dinamis, batas atas dan tepat di batas), web 47 hijau (`Cart.test.tsx`). Matriks viewport lolos.
+- Android: baca `takeaway_fee_rp` dari service-status, jangan hardcode 2000.
+- Belum: uji dialog di Safari iOS, server nyata.

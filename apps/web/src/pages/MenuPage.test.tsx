@@ -4,7 +4,7 @@ import { MenuPage } from './MenuPage';
 import { api, ApiError } from '@/lib/api';
 import { fireEvent } from '@testing-library/preact';
 
-const groups = [{ id: 'sugar', name: 'Gula', min: 0, max: 1, required: true, options: [{ id: 'less', name: 'Sedikit', description: '', image_url: '', price: 0 }, { id: 'normal', name: 'Normal', description: '', image_url: '', price: 500 }] }];
+const groups = [{ id: 'sugar', name: 'Gula', min: 1, max: 1, required: true, options: [{ id: 'less', name: 'Sedikit', description: '', image_url: '', price: 0 }, { id: 'normal', name: 'Normal', description: '', image_url: '', price: 500 }] }];
 
 describe('MenuPage', () => {
     afterEach(() => { cleanup(); vi.restoreAllMocks(); sessionStorage.clear(); });
@@ -14,7 +14,7 @@ describe('MenuPage', () => {
             { id: 'm1', category_id: 'c1', name: 'Es Teh', description: '', image_url: '', price: 10000, status: 'available', option_groups: groups },
             { id: 'm2', category_id: 'c1', name: 'Kopi', description: '', image_url: '', price: 22000, status: 'available', option_groups: [] },
         ] });
-        vi.spyOn(api, 'serviceStatus').mockResolvedValue({ ordering_open: true, status: 'active_accepting' });
+        vi.spyOn(api, 'serviceStatus').mockResolvedValue({ ordering_open: true, status: 'active_accepting', takeaway_fee_rp: 2000 });
         vi.spyOn(api, 'orders').mockRejectedValue(new ApiError('Sesi pelanggan tidak tersedia.', 401, 'UNAUTHORIZED'));
     });
 

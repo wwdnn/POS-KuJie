@@ -63,3 +63,8 @@ h1 { font-size: 1.6rem; line-height: 1.2; letter-spacing: -.02em; margin: var(--
 .card-skeleton { height: 220px; }
 @keyframes pulse { to { background-position: -200% 0; } }
 @media (max-height: 480px) { .page-shell { padding-bottom: calc(72px + var(--safe-bottom)); } .site-header { padding-top: var(--space-2); } }
+
+dialog.modal { border: 0; padding: 0; background: transparent; max-width: none; width: 100%; max-height: none; margin: auto 0 0; }
+dialog.modal::backdrop { background: #203c2c80; }
+dialog.modal .checkout-sheet { width: 100%; max-width: var(--shell); margin: 0 auto; border-radius: var(--radius-4) var(--radius-4) 0 0; max-height: 85dvh; overflow-y: auto; padding-bottom: calc(var(--space-4) + var(--safe-bottom)); }
+.cart-row textarea, .search-label textarea { width: 100%; min-height: 64px; font: inherit; }

@@ -37,7 +37,14 @@ const (
 	Takeaway ServiceType = "takeaway"
 )
 
+// TakeawayFeeRp is only the seed value of cash_settings.takeaway_fee_rp; orders read the live setting.
 const TakeawayFeeRp int64 = 2000
+
+// Limits per order line, enforced by the server and mirrored by the clients.
+const (
+	MaxItemQuantity = 99
+	MaxItemNotes    = 200
+)
 
 // RoundCash applies the admin rounding policy once to a cash total (FR102).
 func RoundCash(total int64, mode string, multipleRp int64) (delta, after int64) {

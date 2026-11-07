@@ -153,11 +153,17 @@ func (c *customerAPI) serviceStatus(w http.ResponseWriter, r *http.Request) {
 		problem(w, 500, "INTERNAL_ERROR", "Kesalahan server", "Status tidak dapat dibaca.")
 		return
 	}
-	if session == nil {
-		respond(w, r, 200, map[string]any{"ordering_open": false, "status": domain.Closed})
+	settings, err := c.services.Settings.Current(r.Context())
+	if err != nil {
+		problem(w, 500, "INTERNAL_ERROR", "Kesalahan server", "Status tidak dapat dibaca.")
 		return
 	}
-	respond(w, r, 200, map[string]any{"ordering_open": session.Status == domain.ActiveAccepting, "status": session.Status})
+	out := map[string]any{"ordering_open": false, "status": domain.Closed, "takeaway_fee_rp": settings.TakeawayFeeRp}
+	if session != nil {
+		out["ordering_open"] = session.Status == domain.ActiveAccepting
+		out["status"] = session.Status
+	}
+	respond(w, r, 200, out)
 }
 
 type newOrderRequest struct {

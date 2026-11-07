@@ -11,6 +11,7 @@ var ErrInvalidSettings = errors.New("invalid settings")
 
 type SettingsRepository interface {
 	LockSettings(context.Context) (domain.RoundingSettings, error)
+	ReadSettings(context.Context) (domain.RoundingSettings, error)
 	SaveSettings(context.Context, domain.RoundingSettings) error
 }
 
@@ -25,7 +26,7 @@ func NewSettingsService(transactions TransactionRunner, repository SettingsRepos
 
 func (s *SettingsService) Current(ctx context.Context) (result domain.RoundingSettings, err error) {
 	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
-		result, err = s.repository.LockSettings(ctx)
+		result, err = s.repository.ReadSettings(ctx)
 		return err
 	})
 	return result, err

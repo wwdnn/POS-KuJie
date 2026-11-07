@@ -7,7 +7,7 @@ export type MenuItem = { id: string; category_id: string; name: string; descript
 export type Table = { table_id: string; name: string; code: string; active: boolean };
 export type TableContext = { table: Table; confirm_required: boolean };
 export type Catalog = { categories: Category[]; items: MenuItem[] };
-export type ServiceStatus = { ordering_open: boolean; status: string };
+export type ServiceStatus = { ordering_open: boolean; status: string; takeaway_fee_rp: number };
 export type CustomerSession = { session_id: string };
 export type ServiceType = 'dine_in' | 'takeaway';
 const ORDER_STATUS = ['awaiting_payment', 'awaiting_verification', 'expired', 'queued', 'cancelled'] as const;
@@ -83,7 +83,7 @@ function parseTableContext(v: unknown): TableContext {
     const t = rec(c.table, 'table');
     return { table: { table_id: str(t.table_id, 'table_id'), name: str(t.name, 'name'), code: str(t.code, 'code'), active: bool(t.active, 'active') }, confirm_required: bool(c.confirm_required, 'confirm_required') };
 }
-function parseStatus(v: unknown): ServiceStatus { const r = rec(v, 'service_status'); return { ordering_open: bool(r.ordering_open, 'ordering_open'), status: str(r.status, 'status') }; }
+function parseStatus(v: unknown): ServiceStatus { const r = rec(v, 'service_status'); return { ordering_open: bool(r.ordering_open, 'ordering_open'), status: str(r.status, 'status'), takeaway_fee_rp: num(r.takeaway_fee_rp, 'takeaway_fee_rp') }; }
 export const api = {
     tableContext: (code: string, signal?: AbortSignal) => request<unknown>('/table-contexts/' + encodeURIComponent(code), {}, signal).then(parseTableContext),
     catalog: async (signal?: AbortSignal): Promise<Catalog> => {

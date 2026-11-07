@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"time"
+	"unicode/utf8"
 
 	"github.com/thekujie/server/internal/domain"
 )
@@ -29,6 +30,7 @@ type OrderRepository interface {
 	ValidateOptionSelection(context.Context, string, map[string]int) error
 	NextOrderCode(context.Context) (string, error)
 	SaveOrder(context.Context, domain.Order) error
+	TakeawayFee(context.Context) (int64, error)
 }
 
 type CreateOrderItem struct {
@@ -94,7 +96,9 @@ func (s *OrderService) Create(ctx context.Context, command CreateOrderCommand) (
 		}
 		order := domain.Order{ID: command.OrderID, CustomerSessionID: command.CustomerSessionID, OperationalSessionID: session.ID, Table: &domain.Table{ID: tableID}, ServiceType: command.ServiceType, Status: domain.OrderAwaitingPayment, Payment: domain.PaymentUnpaid, Version: 1, SubmissionHash: command.RequestHash}
 		if command.ServiceType == domain.Takeaway {
-			order.TakeawayFeeRp = domain.TakeawayFeeRp
+			if order.TakeawayFeeRp, err = s.repository.TakeawayFee(ctx); err != nil {
+				return err
+			}
 		}
 		order.TotalRp = order.TakeawayFeeRp
 		for _, requested := range command.Items {
@@ -105,7 +109,7 @@ func (s *OrderService) Create(ctx context.Context, command CreateOrderCommand) (
 			if menu == nil || !menu.Active || !menu.Available {
 				return ErrMenuUnavailable
 			}
-			if requested.ItemID == "" || requested.Quantity <= 0 || len(requested.Notes) > 500 {
+			if requested.ItemID == "" || requested.Quantity <= 0 || requested.Quantity > domain.MaxItemQuantity || utf8.RuneCountInString(requested.Notes) > domain.MaxItemNotes {
 				return ErrInvalidOrder
 			}
 			item := domain.OrderItem{ItemID: requested.ItemID, MenuID: menu.ID, Name: menu.Name, WorkGroupID: menu.WorkGroupID, Quantity: requested.Quantity, Notes: requested.Notes, UnitPriceRp: menu.PriceRp, Options: []domain.OrderOption{}}
