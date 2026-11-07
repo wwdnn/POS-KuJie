@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/thekujie/server/internal/application"
 	"github.com/thekujie/server/internal/domain"
 	"github.com/thekujie/server/internal/ops"
@@ -31,6 +32,9 @@ type API struct {
 	cust         *customerAPI
 	integrations *ops.Integrations
 	logins       *loginLimiter
+	// qrisSaleOff is the capability switch for new POS QRIS sales. Existing
+	// orders stay readable and verifiable; only creation stops.
+	qrisSaleOff bool
 }
 
 // NewRouterWithServices is the only entry point: every handler reaches storage
@@ -42,6 +46,7 @@ func NewRouterWithServices(logger *slog.Logger, services *application.Services, 
 		logger:       logger,
 		integrations: ops.NewIntegrations(os.Getenv("SHEETS_WEBHOOK_URL"), os.Getenv("TELEGRAM_BOT_URL"), os.Getenv("TELEGRAM_CHAT_ID")),
 		logins:       newLoginLimiter(),
+		qrisSaleOff:  os.Getenv("POS_QRIS_ENABLED") == "false",
 	}
 	a.cust = &customerAPI{API: a}
 	return a.routes(logger)
@@ -259,9 +264,18 @@ func (a *API) action(w http.ResponseWriter, r *http.Request) {
 			problem(w, 409, "IDEMPOTENCY_KEY_REUSED", "Aksi sudah dipakai", "ID aksi telah digunakan untuk isi yang berbeda.")
 		case errors.Is(err, application.ErrVersionConflict), errors.Is(err, application.ErrInvalidSession), errors.Is(err, application.ErrSessionAlreadyOpen):
 			problem(w, 409, "VERSION_CONFLICT", "Data berubah", "Muat data terbaru lalu ulangi dengan ID aksi baru.")
-		case errors.Is(err, application.ErrInvalidCatalog), errors.Is(err, application.ErrInvalidAction):
+		case errors.Is(err, application.ErrInvalidCatalog), errors.Is(err, application.ErrInvalidAction), errors.Is(err, application.ErrInvalidOrder):
 			problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Periksa isi aksi.")
+		case errors.Is(err, application.ErrCapabilityOff):
+			problem(w, 503, "CAPABILITY_OFF", "Fitur dimatikan", "Penjualan QRIS kasir sedang dimatikan.")
+		case errors.Is(err, application.ErrOrderingClosed), errors.Is(err, application.ErrNoOpenSession):
+			problem(w, 409, "ORDERING_CLOSED", "Pemesanan ditutup", "Tidak ada shift yang menerima pesanan.")
+		case errors.Is(err, application.ErrRepriceRequired):
+			problem(w, 409, "REPRICE_REQUIRED", "Harga berubah", "Muat ulang katalog lalu hitung ulang.")
+		case errors.Is(err, application.ErrMenuUnavailable):
+			problem(w, 409, "MENU_UNAVAILABLE", "Menu tidak tersedia", "Ada menu yang habis atau nonaktif.")
 		default:
+			a.logger.Error("staff action failed", "type", cmd.Type, "error", err)
 			problem(w, 500, "INTERNAL_ERROR", "Kesalahan server", "Aksi tidak dapat diproses.")
 		}
 		return
@@ -320,6 +334,32 @@ func (a *API) applyStaffAction(ctx context.Context, u domain.StaffUser, actionTy
 		}
 		session, err := a.services.OperationalSession.Close(ctx, p.SessionID, p.ExpectedVersion, time.Now().UTC())
 		return marshalResult(session, err)
+	case "order.create_qris_sale":
+		if a.qrisSaleOff {
+			return nil, application.ErrCapabilityOff
+		}
+		var p struct {
+			OrderID         string             `json:"order_id"`
+			ServiceType     domain.ServiceType `json:"service_type"`
+			AcceptedTotalRp int64              `json:"accepted_total_rp"`
+			Items           []struct {
+				MenuID    string   `json:"menu_id"`
+				Quantity  int      `json:"quantity"`
+				OptionIDs []string `json:"option_ids"`
+				Notes     string   `json:"notes"`
+			} `json:"items"`
+		}
+		if err := json.Unmarshal(payload, &p); err != nil {
+			return nil, application.ErrInvalidAction
+		}
+		command := application.QRISSaleCommand{OrderID: p.OrderID, ServiceType: p.ServiceType, AcceptedTotalRp: p.AcceptedTotalRp, Now: time.Now().UTC()}
+		for index, item := range p.Items {
+			command.Items = append(command.Items, application.CashSaleItem{
+				ItemID: fmt.Sprintf("%s-%d", p.OrderID, index+1), MenuID: item.MenuID,
+				Quantity: item.Quantity, OptionIDs: item.OptionIDs, Notes: item.Notes,
+			})
+		}
+		return marshalResult(a.services.CashSale.CreateQRISSale(ctx, command))
 	case "catalog.upsert_category":
 		var p domain.MenuCategory
 		if err := json.Unmarshal(payload, &p); err != nil {

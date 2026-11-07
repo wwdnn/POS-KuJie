@@ -13,6 +13,7 @@ var (
 	ErrDuplicateCashSale = errors.New("cash sale already recorded")
 	ErrCashOnTableOrder  = errors.New("table orders are qris only")
 	ErrStaleCashPolicy   = errors.New("cash policy revision moved")
+	ErrCapabilityOff     = errors.New("capability is switched off")
 )
 
 // AccessDuration is how long a customer may still open a paid order's status
@@ -129,33 +130,9 @@ func (s *CashSaleService) RecordSale(ctx context.Context, command CashSaleComman
 		if command.ServiceType == domain.Takeaway {
 			order.TakeawayFeeRp = settings.TakeawayFeeRp
 		}
-		total := order.TakeawayFeeRp
-		for _, requested := range command.Items {
-			menu, err := s.repository.Menu(ctx, requested.MenuID)
-			if err != nil {
-				return err
-			}
-			if menu == nil || !menu.Active || !menu.Available {
-				return ErrMenuUnavailable
-			}
-			if requested.ItemID == "" || requested.Quantity <= 0 || len(requested.Notes) > 500 {
-				return ErrInvalidOrder
-			}
-			item := domain.OrderItem{
-				ItemID: requested.ItemID, MenuID: menu.ID, Name: menu.Name, WorkGroupID: menu.WorkGroupID,
-				Quantity: requested.Quantity, Notes: requested.Notes, UnitPriceRp: menu.PriceRp, Options: []domain.OrderOption{},
-			}
-			for _, optionID := range requested.OptionIDs {
-				option, err := s.repository.Option(ctx, menu.ID, optionID)
-				if err != nil || option == nil {
-					return ErrMenuUnavailable
-				}
-				item.Options = append(item.Options, *option)
-				item.UnitPriceRp += option.PriceRp
-			}
-			item.LineTotalRp = item.UnitPriceRp * int64(item.Quantity)
-			total += item.LineTotalRp
-			order.Items = append(order.Items, item)
+		total, err := s.priceItems(ctx, &order, command.Items)
+		if err != nil {
+			return err
 		}
 		if command.AcceptedTotalRp != total {
 			return ErrRepriceRequired
@@ -303,4 +280,109 @@ func (s *CashSaleService) recordDrawerIn(ctx context.Context, movementID, sessio
 		return domain.CashMovement{}, err
 	}
 	return movement, nil
+}
+
+// priceItems snapshots every requested item from the live catalog onto the
+// order and returns the total including the takeaway fee already on it.
+func (s *CashSaleService) priceItems(ctx context.Context, order *domain.Order, requested []CashSaleItem) (int64, error) {
+	total := order.TakeawayFeeRp
+	for _, want := range requested {
+		menu, err := s.repository.Menu(ctx, want.MenuID)
+		if err != nil {
+			return 0, err
+		}
+		if menu == nil || !menu.Active || !menu.Available {
+			return 0, ErrMenuUnavailable
+		}
+		if want.ItemID == "" || want.Quantity <= 0 || len(want.Notes) > 500 {
+			return 0, ErrInvalidOrder
+		}
+		item := domain.OrderItem{
+			ItemID: want.ItemID, MenuID: menu.ID, Name: menu.Name, WorkGroupID: menu.WorkGroupID,
+			Quantity: want.Quantity, Notes: want.Notes, UnitPriceRp: menu.PriceRp, Options: []domain.OrderOption{},
+		}
+		for _, optionID := range want.OptionIDs {
+			option, err := s.repository.Option(ctx, menu.ID, optionID)
+			if err != nil || option == nil {
+				return 0, ErrMenuUnavailable
+			}
+			item.Options = append(item.Options, *option)
+			item.UnitPriceRp += option.PriceRp
+		}
+		item.LineTotalRp = item.UnitPriceRp * int64(item.Quantity)
+		total += item.LineTotalRp
+		order.Items = append(order.Items, item)
+	}
+	return total, nil
+}
+
+type QRISSaleCommand struct {
+	OrderID         string
+	ServiceType     domain.ServiceType
+	Items           []CashSaleItem
+	AcceptedTotalRp int64
+	Now             time.Time
+}
+
+// CheckoutWindow is how long a QRIS code stays payable.
+const CheckoutWindow = 15 * time.Minute
+
+// CreateQRISSale opens a counter order that waits for a QRIS payment. It
+// takes no table and no queue number: the order only joins the queue once a
+// cashier verifies the money (PaymentService.VerifyQRIS). Repeating an order
+// id returns the stored order, so a lost reply is safe to retry.
+func (s *CashSaleService) CreateQRISSale(ctx context.Context, command QRISSaleCommand) (result domain.Order, err error) {
+	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
+		if command.OrderID == "" || len(command.Items) == 0 {
+			return ErrInvalidOrder
+		}
+		if existing, err := s.repository.ExistingOrderByID(ctx, command.OrderID); err != nil {
+			return err
+		} else if existing != nil {
+			stored, err := s.repository.LockOrder(ctx, command.OrderID)
+			if err != nil {
+				return err
+			}
+			result = *stored
+			return nil
+		}
+		session, err := s.repository.LockOpenSession(ctx)
+		if err != nil {
+			return err
+		}
+		if session.Status != domain.ActiveAccepting {
+			return ErrOrderingClosed
+		}
+		settings, err := s.repository.LockSettings(ctx)
+		if err != nil {
+			return err
+		}
+		order := domain.Order{
+			ID: command.OrderID, OperationalSessionID: session.ID, ServiceType: command.ServiceType,
+			Status: domain.OrderAwaitingPayment, Payment: domain.PaymentUnpaid, Source: "counter", Version: 1,
+		}
+		if command.ServiceType == domain.Takeaway {
+			order.TakeawayFeeRp = settings.TakeawayFeeRp
+		}
+		total, err := s.priceItems(ctx, &order, command.Items)
+		if err != nil {
+			return err
+		}
+		if command.AcceptedTotalRp != total {
+			return ErrRepriceRequired
+		}
+		now := command.Now.UTC()
+		order.TotalRp, order.RemainingDueRp = total, total
+		order.Checkout = domain.Checkout{Activated: true, StartedAt: now, DeadlineAt: now.Add(CheckoutWindow)}
+		order.AccessUntil = now.Add(AccessDuration)
+		if order.Code, err = s.repository.NextOrderCode(ctx); err != nil {
+			return err
+		}
+		if err := s.repository.SaveCounterOrder(ctx, order); err != nil {
+			return err
+		}
+		result = order
+		return nil
+	})
+	return result, err
 }

@@ -9,9 +9,10 @@ import (
 )
 
 var (
-	ErrPaymentReferenceUsed = errors.New("payment reference already used")
-	ErrNotLatePayment       = errors.New("order is not in a late-payment state")
-	ErrInvalidPayment       = errors.New("invalid payment")
+	ErrCounterCheckoutExpired = errors.New("counter checkout window passed")
+	ErrPaymentReferenceUsed   = errors.New("payment reference already used")
+	ErrNotLatePayment         = errors.New("order is not in a late-payment state")
+	ErrInvalidPayment         = errors.New("invalid payment")
 )
 
 type PaymentRepository interface {
@@ -51,10 +52,27 @@ func NewPaymentService(transactions TransactionRunner, repository PaymentReposit
 }
 
 func (s *PaymentService) VerifyQRIS(ctx context.Context, command VerifyQRISCommand) (result VerifyQRISResult, err error) {
+	// The expiry is a write that must survive the error return, so it is
+	// committed first and reported after (same pattern as ClaimPaid).
+	expired := false
 	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
 		order, err := s.repository.LockOrder(ctx, command.OrderID)
 		if err != nil {
 			return err
+		}
+		// A POS QRIS sale has no guest to press "I have paid": the cashier
+		// seeing the money is the claim. Once its 15 minute window has passed
+		// the amount on screen is stale, so the order expires and the money
+		// goes through the late-payment path (recorded and refunded).
+		if order.Source == "counter" && order.Status == domain.OrderAwaitingPayment && !order.Checkout.DeadlineAt.IsZero() {
+			if command.VerifiedAt.After(order.Checkout.DeadlineAt) {
+				order.Status = domain.OrderExpired
+				order.AccessUntil = command.VerifiedAt.Add(AccessDuration)
+				order.Version++
+				expired = true
+				return s.repository.SaveOrder(ctx, *order)
+			}
+			order.Status = domain.OrderAwaitingVerification
 		}
 		owner, err := s.repository.ReferenceOwner(ctx, command.ReceivingAccountKey, command.ProviderReference)
 		if err != nil {
@@ -112,6 +130,9 @@ func (s *PaymentService) VerifyQRIS(ctx context.Context, command VerifyQRISComma
 		result.Order = *order
 		return nil
 	})
+	if err == nil && expired {
+		return result, ErrCounterCheckoutExpired
+	}
 	return result, err
 }
 

@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/thekujie/server/internal/application"
@@ -68,17 +69,20 @@ func (r *CashSaleRepository) SaveCounterOrder(ctx context.Context, order domain.
 	if order.CashRounding != nil {
 		rounding = *order.CashRounding
 	}
-	subtotal := rounding.BeforeRp - order.TakeawayFeeRp
+	var subtotal int64
+	for _, item := range order.Items {
+		subtotal += item.LineTotalRp
+	}
 	_, err := r.transactions.Exec(ctx, `insert into orders
 		(id,code,operational_session_id,table_id,table_name_snapshot,service_type,order_status,payment_status,queue_number,
 		 subtotal_rp,takeaway_fee_rp,total_rp,paid_rp,remaining_due_rp,source,
 		 rounding_mode,rounding_multiple_rp,rounding_before_rp,rounding_delta_rp,rounding_revision,
-		 received_at,access_until,version)
-		values($1,$2,$3,nullif($4,''),$5,$6,$7,$8,nullif($9,0)::integer,$10,$11,$12,$13,$14,'counter',$15,$16,$17,$18,$19,$20,$21,$22)`,
+		 received_at,access_until,version,checkout_started_at,checkout_deadline_at)
+		values($1,$2,$3,nullif($4,''),$5,$6,$7,$8,nullif($9,0)::integer,$10,$11,$12,$13,$14,'counter',$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)`,
 		order.ID, order.Code, order.OperationalSessionID, tableID, tableName, order.ServiceType, order.Status, order.Payment, order.QueueNumber,
 		subtotal, order.TakeawayFeeRp, order.TotalRp, order.PaidRp, order.RemainingDueRp,
 		rounding.Mode, rounding.MultipleRp, rounding.BeforeRp, rounding.DeltaRp, rounding.Revision,
-		order.AccessUntil, order.AccessUntil, order.Version)
+		order.AccessUntil, order.AccessUntil, order.Version, checkoutAt(order.Checkout, order.Checkout.StartedAt), checkoutAt(order.Checkout, order.Checkout.DeadlineAt))
 	if err != nil {
 		return err
 	}
@@ -95,6 +99,14 @@ func (r *CashSaleRepository) SaveCounterOrder(ctx context.Context, order domain.
 		}
 	}
 	return r.transactions.publishOrder(ctx, order.ID)
+}
+
+// checkoutAt is NULL for an order with no QRIS window (a cash sale).
+func checkoutAt(c domain.Checkout, at time.Time) *time.Time {
+	if !c.Activated {
+		return nil
+	}
+	return &at
 }
 
 var _ application.CashSaleRepository = (*CashSaleRepository)(nil)

@@ -594,3 +594,14 @@ Gangguan Sheets atau Telegram tidak lagi menggagalkan request atau closing. Eksp
 - `/readyz` 503 bila `MEDIA_DIR` tidak bisa ditulis. Env baru `MEDIA_DIR` (default `./data/media`).
 - Kolom `menu_items.image_url` diganti `media_id` (migrasi 0002).
 - Celah: batas 24 MP dari spec tidak berlaku terpisah, sisi 4096 x 4096 sudah 16.7 MP. Backup belum mencakup `MEDIA_DIR`: T073/T072 perlu menyalinnya.
+
+## T022 POS QRIS tanpa meja
+
+- Aksi `order.create_qris_sale` (kasir/admin, online saja, ditolak saat replay offline): pesanan konter tanpa meja dan tanpa nomor antrean, status `awaiting_payment`, batas bayar 15 menit.
+- Harga dan opsi diambil server dari katalog (dipakai bersama alur cash). Total di layar harus sama, kalau tidak 409 `REPRICE_REQUIRED`. Shift tutup 409, menu habis 409, input salah 400.
+- Order id yang sama (juga bersamaan) hanya membuat satu pesanan.
+- Pesanan baru masuk antrean dan dapur setelah `verify-qris` lunas. Verifikasi setelah batas 15 menit: pesanan `expired` (tetap tersimpan), 409 `CHECKOUT_EXPIRED`, uang dicatat lewat `late-payment` dan masuk antrean refund.
+- Referensi bank yang sama tidak bisa membayar dua pesanan. Verifikasi bersamaan hanya berlaku sekali.
+- Saklar `POS_QRIS_ENABLED=false` mematikan pembuatan baru (503 `CAPABILITY_OFF`). Pesanan lama tetap bisa dibaca dan diverifikasi.
+- Subtotal pesanan konter kini dihitung dari item, bukan diturunkan dari pembulatan.
+- Error tak terduga di aksi staf kini masuk log.

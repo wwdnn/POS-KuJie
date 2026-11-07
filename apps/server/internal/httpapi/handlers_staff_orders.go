@@ -50,6 +50,8 @@ func (a *API) verifyQRIS(w http.ResponseWriter, r *http.Request) {
 		respond(w, r, 200, map[string]any{"order": result.Order, "refunds": result.Refunds})
 	case errors.Is(err, application.ErrOrderNotFound):
 		problem(w, 404, "NOT_FOUND", "Pesanan tidak ditemukan", "Pesanan tidak tersedia.")
+	case errors.Is(err, application.ErrCounterCheckoutExpired):
+		problem(w, 409, "CHECKOUT_EXPIRED", "Batas bayar lewat", "Pesanan kedaluwarsa. Catat uang masuk lewat pembayaran terlambat agar bisa dikembalikan.")
 	case errors.Is(err, application.ErrPaymentReferenceUsed):
 		problem(w, 409, "QRIS_VERIFICATION_FAILED", "Verifikasi gagal", "Referensi ini sudah dipakai pesanan lain.")
 	default:

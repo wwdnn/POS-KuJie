@@ -23,14 +23,17 @@ func (r *PaymentRepository) LockOrder(ctx context.Context, orderID string) (*dom
 	var queueNumber *int64
 	var accessUntil *time.Time
 	var rounding domain.RoundInfo
+	var checkoutStart, checkoutDeadline *time.Time
 	err := r.transactions.QueryRow(ctx, `select id,code,coalesce(operational_session_id,''),coalesce(customer_session_id,''),
 		service_type,order_status,payment_status,total_rp,paid_rp,remaining_due_rp,queue_number,access_until,version,
-		source,rounding_mode,rounding_multiple_rp,rounding_before_rp,rounding_delta_rp,rounding_revision
+		source,rounding_mode,rounding_multiple_rp,rounding_before_rp,rounding_delta_rp,rounding_revision,
+		checkout_started_at,checkout_deadline_at
 		from orders where id=$1 for update`, orderID).Scan(
 		&order.ID, &order.Code, &order.OperationalSessionID, &order.CustomerSessionID,
 		&order.ServiceType, &order.Status, &order.Payment, &order.TotalRp, &order.PaidRp,
 		&order.RemainingDueRp, &queueNumber, &accessUntil, &order.Version,
 		&order.Source, &rounding.Mode, &rounding.MultipleRp, &rounding.BeforeRp, &rounding.DeltaRp, &rounding.Revision,
+		&checkoutStart, &checkoutDeadline,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, application.ErrOrderNotFound
@@ -41,6 +44,12 @@ func (r *PaymentRepository) LockOrder(ctx context.Context, orderID string) (*dom
 	if rounding.Revision > 0 {
 		rounding.AfterRp = order.TotalRp
 		order.CashRounding = &rounding
+	}
+	if checkoutDeadline != nil {
+		order.Checkout = domain.Checkout{Activated: true, DeadlineAt: *checkoutDeadline}
+		if checkoutStart != nil {
+			order.Checkout.StartedAt = *checkoutStart
+		}
 	}
 	if queueNumber != nil {
 		order.QueueNumber = *queueNumber
