@@ -116,7 +116,7 @@ func TestQuerySeparatesOrdersPerCustomerSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mine, err := queries.OrdersByCustomerSession(context.Background(), "cs-1")
+	mine, _, err := queries.CustomerOrders(context.Background(), "cs-1", nil, 50)
 	if err != nil {
 		t.Fatal(err)
 	}

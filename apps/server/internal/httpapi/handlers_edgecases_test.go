@@ -30,6 +30,7 @@ func p4CreateSessionAndOrder(t *testing.T, h http.Handler, orderID string, total
 	cookie := sessionCookie(w)
 	body := `{"order_id":"` + orderID + `","service_type":"takeaway","accepted_total_rp":` + itoa(total) + `,"items":[{"item_id":"i1","menu_id":"M1","quantity":1}]}`
 	r := httptest.NewRequest(http.MethodPost, "/api/v1/customer/orders", strings.NewReader(body))
+	keyOrder(r)
 	r.Header.Set("Cookie", cookie)
 	r.Header.Set("X-CSRF-Token", customerCSRF(h, cookie))
 	w = httptest.NewRecorder()
@@ -64,6 +65,7 @@ func TestNotFoundCancelThenLatePayment(t *testing.T) {
 	cookie := p4CreateSessionAndOrder(t, h, "ord-nf", 22000)
 	post := func(path, body, token, ck string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+		keyOrder(r)
 		r.Header.Set("Cookie", ck)
 		r.Header.Set("X-CSRF-Token", customerCSRF(h, ck))
 		if token != "" {
@@ -122,6 +124,7 @@ func TestCorrectionAdminOnly(t *testing.T) {
 	cookie := p4CreateSessionAndOrder(t, h, "ord-cor", 22000)
 	post := func(path, body, token, ck string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+		keyOrder(r)
 		r.Header.Set("Cookie", ck)
 		r.Header.Set("X-CSRF-Token", customerCSRF(h, ck))
 		if token != "" {
@@ -154,6 +157,7 @@ func TestDoublePaymentLinkAndRefundComplete(t *testing.T) {
 	cookie := p4CreateSessionAndOrder(t, h, "ord-dbl", 22000)
 	post := func(path, body, token, ck string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+		keyOrder(r)
 		r.Header.Set("Cookie", ck)
 		r.Header.Set("X-CSRF-Token", customerCSRF(h, ck))
 		if token != "" {

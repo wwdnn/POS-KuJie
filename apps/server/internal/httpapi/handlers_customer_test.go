@@ -49,6 +49,7 @@ func TestCustomerOrderAndVerifyE2E(t *testing.T) {
 	cookie := sessionCookie(w)
 	post := func(path, body string, staff bool) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+		keyOrder(r)
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Cookie", cookie)
 		r.Header.Set("X-CSRF-Token", customerCSRF(h, cookie))
@@ -65,7 +66,7 @@ func TestCustomerOrderAndVerifyE2E(t *testing.T) {
 		t.Fatalf("create order: %d %s", w.Code, w.Body.String())
 	}
 	w = post("/api/v1/customer/orders", orderBody, false)
-	if w.Code != 201 {
+	if w.Code != 200 { // a retry is not a second creation
 		t.Fatalf("idempotent replay: %d %s", w.Code, w.Body.String())
 	}
 	w = post("/api/v1/customer/orders", `{"order_id":"ord-2","service_type":"dine_in","accepted_total_rp":22000,"items":[{"item_id":"i2","menu_id":"M1","quantity":1}]}`, false)
@@ -145,6 +146,7 @@ func TestTakeawayFeeAndPartialThenFull(t *testing.T) {
 	cookie := sessionCookie(w)
 	post := func(path, body string, staff bool) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+		keyOrder(r)
 		r.Header.Set("Cookie", cookie)
 		r.Header.Set("X-CSRF-Token", customerCSRF(h, cookie))
 		if staff {
@@ -214,6 +216,7 @@ func TestRepriceAndClosed(t *testing.T) {
 	json.Unmarshal(w.Body.Bytes(), &sess)
 	cookie := sessionCookie(w)
 	r := httptest.NewRequest(http.MethodPost, "/api/v1/customer/orders", strings.NewReader(`{"order_id":"ord-r","service_type":"dine_in","accepted_total_rp":999999,"items":[{"item_id":"i1","menu_id":"M1","quantity":1}]}`))
+	keyOrder(r)
 	r.Header.Set("Cookie", cookie)
 	r.Header.Set("X-CSRF-Token", customerCSRF(h, cookie))
 	w = httptest.NewRecorder()
@@ -229,6 +232,7 @@ func TestRepriceAndClosed(t *testing.T) {
 		t.Fatalf("stop orders: %d %s", w2.Code, w2.Body.String())
 	}
 	r = httptest.NewRequest(http.MethodPost, "/api/v1/customer/orders", strings.NewReader(`{"order_id":"ord-r2","service_type":"dine_in","accepted_total_rp":20000,"items":[{"item_id":"i1","menu_id":"M1","quantity":1}]}`))
+	keyOrder(r)
 	r.Header.Set("Cookie", cookie)
 	r.Header.Set("X-CSRF-Token", customerCSRF(h, cookie))
 	w = httptest.NewRecorder()

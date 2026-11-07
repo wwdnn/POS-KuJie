@@ -626,3 +626,12 @@ Gangguan Sheets atau Telegram tidak lagi menggagalkan request atau closing. Eksp
 - Tolak admin menonaktifkan atau menurunkan diri sendiri (`SELF_LOCKOUT`) dan menghapus admin aktif terakhir (`LAST_ADMIN`). Semua tulis user diserialisasi advisory lock, jadi dua admin tidak bisa saling menghapus bersamaan.
 - `GET /api/v1/staff/operational-sessions?limit&cursor`: terbaru dulu, keyset (opened_at, id), default 50 maks 100, cursor ditandatangani HMAC. Kasir tidak melihat siapa yang membuka atau menutup shift.
 - `CURSOR_SECRET` dipakai bila diset. Tanpa itu kunci acak per proses, cursor lama jadi 400 setelah restart (klien mulai dari awal).
+
+## T021 pesanan pelanggan: kunci idempotensi, riwayat, struk
+
+- `POST /api/v1/customer/orders` wajib `Idempotency-Key` (sama dengan `order_id` bila ada di body, kalau beda 400). Kirim ulang dengan isi sama (id baris boleh beda) dapat 200 dan pesanan pertama, bukan 201. Key sama isi beda dapat 409 `IDEMPOTENCY_CONFLICT` (hash keranjang di `orders.submission_hash`, migrasi 0004). Enam kiriman serentak membuat satu pesanan.
+- `GET /api/v1/customer/submissions/{id}`: `created` + pesanan, atau 404 `not_found` (aman kirim ulang). Tamu lain selalu `not_found`.
+- `GET /api/v1/customer/orders`: keyset `(created_at desc, id)` sesuai indeks `orders_customer_idx`, cursor HMAC, default 50 maks 100. Tiap pesanan memuat `fulfillment` (diproduksi, diantar, dibutuhkan), `refund` (`none|pending|done`, total, terbayar, sisa), dan `receipt`.
+- `GET /api/v1/customer/orders/{id}/receipt`: hanya pembayaran terverifikasi, selain itu 409 `RECEIPT_UNAVAILABLE`. Pesanan tamu lain 404.
+- Catatan: ringkasan dibaca per pesanan (maks 100 query kecil per halaman). Batch bila latensi daftar bermasalah.
+- Perubahan kontrak: klien tamu harus kirim header `Idempotency-Key`.

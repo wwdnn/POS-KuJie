@@ -108,6 +108,7 @@ func TestCustomerMutationRequiresCSRFTokenAndTrustedOrigin(t *testing.T) {
 	session := openCustomerSession(t, h, "T1")
 	mutate := func(apply func(*http.Request)) int {
 		r := httptest.NewRequest(http.MethodPost, "/api/v1/customer/orders", strings.NewReader(`{"order_id":"o1"}`))
+		keyOrder(r)
 		r.Header.Set("Content-Type", "application/json")
 		r.AddCookie(session.setBy)
 		apply(r)
@@ -139,6 +140,7 @@ func TestCustomerReadDoesNotRequireCSRFToken(t *testing.T) {
 	h := customerFixture(t)
 	session := openCustomerSession(t, h, "T1")
 	r := httptest.NewRequest(http.MethodGet, "/api/v1/customer/orders", nil)
+	keyOrder(r)
 	r.AddCookie(session.setBy)
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)

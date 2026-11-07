@@ -157,14 +157,14 @@ var cursorKey = func() []byte {
 	return k
 }()
 
-func signCursor(c application.SessionCursor) string {
+func signCursor(c application.Cursor) string {
 	raw, _ := json.Marshal(c)
 	mac := hmac.New(sha256.New, cursorKey)
 	mac.Write(raw)
 	return base64.RawURLEncoding.EncodeToString(raw) + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
-func parseCursor(s string) (*application.SessionCursor, bool) {
+func parseCursor(s string) (*application.Cursor, bool) {
 	body, sig, found := strings.Cut(s, ".")
 	if !found {
 		return nil, false
@@ -179,7 +179,7 @@ func parseCursor(s string) (*application.SessionCursor, bool) {
 	if !hmac.Equal(got, mac.Sum(nil)) {
 		return nil, false
 	}
-	var c application.SessionCursor
+	var c application.Cursor
 	if json.Unmarshal(raw, &c) != nil || c.ID == "" {
 		return nil, false
 	}
@@ -193,23 +193,9 @@ func (a *API) sessionHistory(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	limit := 50
-	if v := r.URL.Query().Get("limit"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > 100 {
-			problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Limit harus 1 sampai 100.")
-			return
-		}
-		limit = n
-	}
-	var after *application.SessionCursor
-	if v := r.URL.Query().Get("cursor"); v != "" {
-		c, ok := parseCursor(v)
-		if !ok {
-			problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Cursor tidak valid.")
-			return
-		}
-		after = c
+	limit, after, ok := pageParams(w, r)
+	if !ok {
+		return
 	}
 	rows, next, err := a.services.OperationalSession.History(r.Context(), after, limit)
 	if err != nil {
@@ -227,4 +213,28 @@ func (a *API) sessionHistory(w http.ResponseWriter, r *http.Request) {
 		out["next_cursor"] = signCursor(*next)
 	}
 	respond(w, r, 200, out)
+}
+
+// pageParams reads the shared keyset parameters: limit 1..100 (default 50) and
+// a signed cursor. It answers 400 itself when either is bad.
+func pageParams(w http.ResponseWriter, r *http.Request) (int, *application.Cursor, bool) {
+	limit := 50
+	if v := r.URL.Query().Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 100 {
+			problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Limit harus 1 sampai 100.")
+			return 0, nil, false
+		}
+		limit = n
+	}
+	var after *application.Cursor
+	if v := r.URL.Query().Get("cursor"); v != "" {
+		c, ok := parseCursor(v)
+		if !ok {
+			problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Cursor tidak valid.")
+			return 0, nil, false
+		}
+		after = c
+	}
+	return limit, after, true
 }

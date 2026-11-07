@@ -2,11 +2,14 @@ package httpapi
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"sort"
 	"time"
 
 	"github.com/thekujie/server/internal/application"
@@ -35,6 +38,8 @@ func (a *API) mountCustomer(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/customer/orders", c.listOrders)
 	mux.HandleFunc("GET /api/v1/customer/orders/{id}", c.getOrder)
 	mux.HandleFunc("POST /api/v1/customer/orders/{id}/payment-claims", c.claimPaid)
+	mux.HandleFunc("GET /api/v1/customer/orders/{id}/receipt", c.receipt)
+	mux.HandleFunc("GET /api/v1/customer/submissions/{id}", c.submission)
 }
 
 func randomToken() string {
@@ -168,6 +173,30 @@ type newOrderRequest struct {
 	} `json:"items"`
 }
 
+// hash fingerprints what the guest asked for. Line ids are ignored (the server
+// assigns them), so only the basket, service type, and accepted total count.
+func (req newOrderRequest) hash() []byte {
+	type line struct {
+		MenuID    string   `json:"m"`
+		Quantity  int      `json:"q"`
+		OptionIDs []string `json:"o"`
+		Notes     string   `json:"n"`
+	}
+	lines := make([]line, 0, len(req.Items))
+	for _, item := range req.Items {
+		options := append([]string{}, item.OptionIDs...)
+		sort.Strings(options)
+		lines = append(lines, line{item.MenuID, item.Quantity, options, item.Notes})
+	}
+	raw, _ := json.Marshal(struct {
+		S string `json:"s"`
+		T int64  `json:"t"`
+		L []line `json:"l"`
+	}{req.ServiceType, req.AcceptedTotalRp, lines})
+	sum := sha256.Sum256(raw)
+	return sum[:]
+}
+
 func (c *customerAPI) createOrder(w http.ResponseWriter, r *http.Request) {
 	s, ok := c.session(w, r)
 	if !ok {
@@ -178,14 +207,18 @@ func (c *customerAPI) createOrder(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Format pesanan tidak sah.")
 		return
 	}
-	if req.OrderID == "" {
-		problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Identitas pesanan wajib ada.")
+	// The header is the submission identity. A body order_id is accepted for
+	// older clients but must agree, so the two can never name different orders.
+	key := r.Header.Get("Idempotency-Key")
+	if key == "" || len(key) > 64 || (req.OrderID != "" && req.OrderID != key) {
+		problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Header Idempotency-Key wajib ada dan harus sama dengan order_id.")
 		return
 	}
+	req.OrderID = key
 	command := application.CreateOrderCommand{
 		OrderID: req.OrderID, CustomerSessionID: s.ID,
 		ServiceType:     domain.ServiceType(req.ServiceType),
-		AcceptedTotalRp: req.AcceptedTotalRp, Now: time.Now().UTC(),
+		AcceptedTotalRp: req.AcceptedTotalRp, Now: time.Now().UTC(), RequestHash: req.hash(),
 	}
 	for index, item := range req.Items {
 		command.Items = append(command.Items, application.CreateOrderItem{
@@ -198,8 +231,12 @@ func (c *customerAPI) createOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	order, err := c.services.Order.Create(r.Context(), command)
 	switch {
+	case err == nil && order.Replayed:
+		respond(w, r, 200, order)
 	case err == nil:
 		respond(w, r, 201, order)
+	case errors.Is(err, application.ErrIdempotencyConflict):
+		problem(w, 409, "IDEMPOTENCY_CONFLICT", "Kunci sudah dipakai", "Kunci ini sudah dipakai untuk pesanan yang berbeda.")
 	case errors.Is(err, application.ErrOrderingClosed), errors.Is(err, application.ErrNoOpenSession):
 		problem(w, 409, "ORDERING_CLOSED", "Pemesanan tutup", "Saat ini kafe tidak menerima pesanan baru.")
 	case errors.Is(err, application.ErrRepriceRequired):
@@ -220,12 +257,20 @@ func (c *customerAPI) listOrders(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	orders, err := c.services.Query.OrdersByCustomerSession(r.Context(), s.ID)
+	limit, after, ok := pageParams(w, r)
+	if !ok {
+		return
+	}
+	orders, next, err := c.services.Query.CustomerOrders(r.Context(), s.ID, after, limit)
 	if err != nil {
 		problem(w, 500, "INTERNAL_ERROR", "Kesalahan server", "Pesanan tidak dapat dibaca.")
 		return
 	}
-	respond(w, r, 200, map[string]any{"items": orders})
+	out := map[string]any{"items": orders, "next_cursor": nil}
+	if next != nil {
+		out["next_cursor"] = signCursor(*next)
+	}
+	respond(w, r, 200, out)
 }
 
 // order answers 404 for both a missing order and another session's order: a
@@ -244,11 +289,49 @@ func (c *customerAPI) getOrder(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	order, ok := c.order(w, r, s)
+	view, err := c.services.Query.CustomerOrder(r.Context(), r.PathValue("id"), s.ID, time.Now().UTC())
+	if err != nil {
+		problem(w, 404, "NOT_FOUND", "Pesanan tidak ditemukan", "Pesanan tidak tersedia untuk sesi ini.")
+		return
+	}
+	respond(w, r, 200, view)
+}
+
+// submission lets a guest whose reply was lost ask "did my order go through?".
+// Not found means nothing was stored, so sending again is safe.
+func (c *customerAPI) submission(w http.ResponseWriter, r *http.Request) {
+	s, ok := c.session(w, r)
 	if !ok {
 		return
 	}
-	respond(w, r, 200, order)
+	view, err := c.services.Query.CustomerOrder(r.Context(), r.PathValue("id"), s.ID, time.Now().UTC())
+	switch {
+	case err == nil:
+		respond(w, r, 200, map[string]any{"state": "created", "order": view})
+	case errors.Is(err, application.ErrOrderNotFound):
+		respond(w, r, 404, map[string]any{"state": "not_found"})
+	default:
+		problem(w, 404, "NOT_FOUND", "Pesanan tidak ditemukan", "Pesanan tidak tersedia untuk sesi ini.")
+	}
+}
+
+// receipt is the proof of payment, so it exists only once the money is verified.
+func (c *customerAPI) receipt(w http.ResponseWriter, r *http.Request) {
+	s, ok := c.session(w, r)
+	if !ok {
+		return
+	}
+	receipt, err := c.services.Query.Receipt(r.Context(), r.PathValue("id"), s.ID, time.Now().UTC())
+	switch {
+	case err == nil:
+		respond(w, r, 200, receipt)
+	case errors.Is(err, application.ErrReceiptUnavailable):
+		problem(w, 409, "RECEIPT_UNAVAILABLE", "Struk belum tersedia", "Struk tersedia setelah pembayaran terverifikasi.")
+	case errors.Is(err, application.ErrOrderNotFound), errors.Is(err, application.ErrAccessExpired):
+		problem(w, 404, "NOT_FOUND", "Pesanan tidak ditemukan", "Pesanan tidak tersedia untuk sesi ini.")
+	default:
+		problem(w, 500, "INTERNAL_ERROR", "Kesalahan server", "Struk tidak dapat dibaca.")
+	}
 }
 
 func (c *customerAPI) claimPaid(w http.ResponseWriter, r *http.Request) {

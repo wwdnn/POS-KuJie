@@ -1,6 +1,7 @@
 package application
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"time"
@@ -14,6 +15,8 @@ var (
 	ErrRepriceRequired   = errors.New("reprice required")
 	ErrMenuUnavailable   = errors.New("menu unavailable")
 	ErrInvalidOrder      = errors.New("invalid order")
+	// ErrIdempotencyConflict: same key, different request content.
+	ErrIdempotencyConflict = errors.New("idempotency key reused with different request")
 )
 
 type OrderRepository interface {
@@ -43,6 +46,8 @@ type CreateOrderCommand struct {
 	AcceptedTotalRp   int64
 	Items             []CreateOrderItem
 	Now               time.Time
+	// RequestHash fingerprints the guest's basket for the retry check.
+	RequestHash []byte
 }
 
 type OrderService struct {
@@ -62,8 +67,7 @@ func (s *OrderService) Create(ctx context.Context, command CreateOrderCommand) (
 		if existing, err := s.repository.ExistingOrder(ctx, command.OrderID, command.CustomerSessionID); err != nil {
 			return err
 		} else if existing != nil {
-			result = *existing
-			return nil
+			return replay(existing, command, &result)
 		}
 		session, err := s.repository.LockOpenSession(ctx)
 		if err != nil {
@@ -76,12 +80,19 @@ func (s *OrderService) Create(ctx context.Context, command CreateOrderCommand) (
 		if err != nil {
 			return err
 		}
+		// Two tabs sending the same key at once: the loser waited on the lock
+		// above, so the winner's order is visible now and is returned as a retry.
+		if existing, err := s.repository.ExistingOrder(ctx, command.OrderID, command.CustomerSessionID); err != nil {
+			return err
+		} else if existing != nil {
+			return replay(existing, command, &result)
+		}
 		if unpaid, err := s.repository.ActiveUnpaidOrder(ctx, command.CustomerSessionID); err != nil {
 			return err
 		} else if unpaid != "" {
 			return ErrActiveUnpaidOrder
 		}
-		order := domain.Order{ID: command.OrderID, CustomerSessionID: command.CustomerSessionID, OperationalSessionID: session.ID, Table: &domain.Table{ID: tableID}, ServiceType: command.ServiceType, Status: domain.OrderAwaitingPayment, Payment: domain.PaymentUnpaid, Version: 1}
+		order := domain.Order{ID: command.OrderID, CustomerSessionID: command.CustomerSessionID, OperationalSessionID: session.ID, Table: &domain.Table{ID: tableID}, ServiceType: command.ServiceType, Status: domain.OrderAwaitingPayment, Payment: domain.PaymentUnpaid, Version: 1, SubmissionHash: command.RequestHash}
 		if command.ServiceType == domain.Takeaway {
 			order.TakeawayFeeRp = domain.TakeawayFeeRp
 		}
@@ -138,4 +149,15 @@ func (s *OrderService) Create(ctx context.Context, command CreateOrderCommand) (
 		return nil
 	})
 	return result, err
+}
+
+// replay answers a retry: same key and same basket gives the first order
+// back, same key with another basket is refused.
+func replay(existing *domain.Order, command CreateOrderCommand, result *domain.Order) error {
+	if existing.SubmissionHash != nil && !bytes.Equal(existing.SubmissionHash, command.RequestHash) {
+		return ErrIdempotencyConflict
+	}
+	existing.Replayed = true
+	*result = *existing
+	return nil
 }

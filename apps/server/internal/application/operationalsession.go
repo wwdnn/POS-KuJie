@@ -21,7 +21,7 @@ type OperationalSessionRepository interface {
 	SaveSession(ctx context.Context, session domain.OperationalSession) error
 	UpdateSessionStatus(ctx context.Context, id string, status domain.SessionStatus, expectedVersion int64, at time.Time) (domain.OperationalSession, error)
 	SaveOpeningMovement(ctx context.Context, movement domain.CashMovement) error
-	ListSessions(ctx context.Context, after *SessionCursor, limit int) ([]SessionSummary, error)
+	ListSessions(ctx context.Context, after *Cursor, limit int) ([]SessionSummary, error)
 }
 
 // SessionSummary is one history row. Actor ids are filled for every row and
@@ -33,15 +33,16 @@ type SessionSummary struct {
 	ClosedBy string     `json:"closed_by,omitempty"`
 }
 
-// SessionCursor is the keyset position: the last row of the previous page.
-type SessionCursor struct {
-	OpenedAt time.Time `json:"t"`
-	ID       string    `json:"i"`
+// Cursor is the keyset position: the last row of the previous page. Shift
+// history and customer orders share it: a timestamp plus an id as tiebreak.
+type Cursor struct {
+	At time.Time `json:"t"`
+	ID string    `json:"i"`
 }
 
 // History returns newest shifts first. It reads limit+1 rows so the caller
 // learns whether another page exists without a count query.
-func (s *OperationalSessionService) History(ctx context.Context, after *SessionCursor, limit int) (rows []SessionSummary, next *SessionCursor, err error) {
+func (s *OperationalSessionService) History(ctx context.Context, after *Cursor, limit int) (rows []SessionSummary, next *Cursor, err error) {
 	if limit <= 0 || limit > 100 {
 		limit = 50
 	}
@@ -55,7 +56,7 @@ func (s *OperationalSessionService) History(ctx context.Context, after *SessionC
 	if len(rows) > limit {
 		rows = rows[:limit]
 		last := rows[limit-1]
-		next = &SessionCursor{OpenedAt: last.OpenedAt, ID: last.ID}
+		next = &Cursor{At: last.OpenedAt, ID: last.ID}
 	}
 	return rows, next, nil
 }

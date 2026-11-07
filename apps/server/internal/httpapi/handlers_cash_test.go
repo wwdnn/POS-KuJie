@@ -187,6 +187,7 @@ func TestClosingBlockedByActiveOrderThenCloses(t *testing.T) {
 	cookie := sessionCookie(sw)
 	ow := httptest.NewRecorder()
 	oreq := httptest.NewRequest(http.MethodPost, "/api/v1/customer/orders", strings.NewReader(`{"order_id":"blk1","service_type":"dine_in","items":[{"item_id":"i1","menu_id":"M1","quantity":1}],"accepted_total_rp":22000}`))
+	keyOrder(oreq)
 	oreq.Header.Set("Cookie", cookie)
 	oreq.Header.Set("X-CSRF-Token", customerCSRF(handler, cookie))
 	handler.ServeHTTP(ow, oreq)

@@ -21,7 +21,7 @@ func NewQueryRepository(transactions *TransactionRunner) *QueryRepository {
 const orderColumns = `id,code,coalesce(operational_session_id,''),coalesce(customer_session_id,''),
 	coalesce(table_id,''),coalesce(table_name_snapshot,''),service_type,order_status,payment_status,
 	takeaway_fee_rp,total_rp,paid_rp,remaining_due_rp,queue_number,access_until,version,
-	source,rounding_mode,rounding_multiple_rp,rounding_before_rp,rounding_delta_rp,rounding_revision`
+	source,rounding_mode,rounding_multiple_rp,rounding_before_rp,rounding_delta_rp,rounding_revision,created_at`
 
 // scanOrders reads a whole result set of orders and then fills their items in
 // one extra query per order. Orders are listed per screen (one kitchen group,
@@ -67,7 +67,7 @@ func scanOrderRow(row rowScanner) (*domain.Order, error) {
 		&tableID, &tableName, &order.ServiceType, &order.Status, &order.Payment,
 		&order.TakeawayFeeRp, &order.TotalRp, &order.PaidRp, &order.RemainingDueRp,
 		&queueNumber, &accessUntil, &order.Version,
-		&order.Source, &rounding.Mode, &rounding.MultipleRp, &rounding.BeforeRp, &rounding.DeltaRp, &rounding.Revision); err != nil {
+		&order.Source, &rounding.Mode, &rounding.MultipleRp, &rounding.BeforeRp, &rounding.DeltaRp, &rounding.Revision, &order.CreatedAt); err != nil {
 		return nil, err
 	}
 	if tableID != "" {
@@ -138,16 +138,32 @@ func (r *QueryRepository) UnsettledOrders(ctx context.Context, sessionID string)
 		order by code`, sessionID)
 }
 
-func (r *QueryRepository) OrdersByCustomerSession(ctx context.Context, customerSessionID string) ([]*domain.Order, error) {
-	return r.scanOrders(ctx, `select `+orderColumns+` from orders where customer_session_id=$1 order by code`, customerSessionID)
+// OrdersByCustomerSession pages newest first on (created_at, id), the order
+// of the orders_customer_idx index, so a deep page costs the same as page one.
+func (r *QueryRepository) OrdersByCustomerSession(ctx context.Context, customerSessionID string, after *application.Cursor, limit int) ([]*domain.Order, error) {
+	query := `select ` + orderColumns + ` from orders where customer_session_id=$1`
+	args := []any{customerSessionID, limit}
+	if after != nil {
+		query += ` and (created_at < $3 or (created_at = $3 and id > $4))`
+		args = append(args, after.At, after.ID)
+	}
+	return r.scanOrders(ctx, query+` order by created_at desc, id limit $2`, args...)
 }
 
 func (r *QueryRepository) PaymentsForOperationalSession(ctx context.Context, sessionID string) ([]domain.Payment, error) {
+	return r.verifiedPayments(ctx, `o.operational_session_id=$1`, sessionID)
+}
+
+func (r *QueryRepository) PaymentsForOrder(ctx context.Context, orderID string) ([]domain.Payment, error) {
+	return r.verifiedPayments(ctx, `p.order_id=$1`, orderID)
+}
+
+func (r *QueryRepository) verifiedPayments(ctx context.Context, where string, arg any) ([]domain.Payment, error) {
 	rows, err := r.transactions.Query(ctx, `select p.id,p.order_id,p.method,p.amount_rp,p.cash_tendered_rp,p.cash_change_rp,
 		coalesce(p.provider_reference,''),coalesce(p.receiving_account_key,''),coalesce(p.claimed_at,p.created_at),
 		coalesce(p.verified_by,''),coalesce(p.verified_at,p.created_at)
 		from payments p join orders o on o.id=p.order_id
-		where o.operational_session_id=$1 and p.status='verified' order by p.created_at, p.id`, sessionID)
+		where `+where+` and p.status='verified' order by p.created_at, p.id`, arg)
 	if err != nil {
 		return nil, err
 	}

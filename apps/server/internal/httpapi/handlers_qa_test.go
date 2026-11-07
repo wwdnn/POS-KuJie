@@ -88,6 +88,7 @@ func qaCustomerOrder(t *testing.T, h http.Handler, amount int64, itemID string) 
 	}
 	raw, _ := json.Marshal(body)
 	req = httptest.NewRequest("POST", "/api/v1/customer/orders", bytes.NewReader(raw))
+	keyOrder(req)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Cookie", customerCookies)
 	req.Header.Set("X-CSRF-Token", customerCSRF(h, customerCookies))
@@ -122,6 +123,7 @@ func qaCustomerOrderAt(t *testing.T, h http.Handler, tableID string, amount int6
 	}
 	raw, _ := json.Marshal(body)
 	req = httptest.NewRequest("POST", "/api/v1/customer/orders", bytes.NewReader(raw))
+	keyOrder(req)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Cookie", cookie)
 	req.Header.Set("X-CSRF-Token", customerCSRF(h, cookie))

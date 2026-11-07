@@ -44,8 +44,8 @@ func (r *OrderRepository) ActiveUnpaidOrder(ctx context.Context, customerSession
 
 func (r *OrderRepository) ExistingOrder(ctx context.Context, orderID, customerSessionID string) (*domain.Order, error) {
 	var order domain.Order
-	err := r.transactions.QueryRow(ctx, `select id,code,service_type,order_status,payment_status,total_rp,paid_rp,remaining_due_rp,version from orders where id=$1 and customer_session_id=$2`, orderID, customerSessionID).Scan(
-		&order.ID, &order.Code, &order.ServiceType, &order.Status, &order.Payment, &order.TotalRp, &order.PaidRp, &order.RemainingDueRp, &order.Version)
+	err := r.transactions.QueryRow(ctx, `select id,code,service_type,order_status,payment_status,total_rp,paid_rp,remaining_due_rp,version,submission_hash from orders where id=$1 and customer_session_id=$2`, orderID, customerSessionID).Scan(
+		&order.ID, &order.Code, &order.ServiceType, &order.Status, &order.Payment, &order.TotalRp, &order.PaidRp, &order.RemainingDueRp, &order.Version, &order.SubmissionHash)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -118,11 +118,11 @@ func (r *OrderRepository) SaveOrder(ctx context.Context, order domain.Order) err
 	}
 	subtotal := order.TotalRp - order.TakeawayFeeRp
 	_, err := r.transactions.Exec(ctx, `insert into orders
-		(id,code,operational_session_id,customer_session_id,table_id,table_name_snapshot,service_type,order_status,payment_status,subtotal_rp,takeaway_fee_rp,total_rp,paid_rp,remaining_due_rp,checkout_started_at,checkout_deadline_at,access_until,version)
-		values($1,$2,$3,$4,nullif($5,''),$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+		(id,code,operational_session_id,customer_session_id,table_id,table_name_snapshot,service_type,order_status,payment_status,subtotal_rp,takeaway_fee_rp,total_rp,paid_rp,remaining_due_rp,checkout_started_at,checkout_deadline_at,access_until,version,submission_hash)
+		values($1,$2,$3,$4,nullif($5,''),$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
 		order.ID, order.Code, order.OperationalSessionID, order.CustomerSessionID, tableID, tableName, order.ServiceType,
 		order.Status, order.Payment, subtotal, order.TakeawayFeeRp, order.TotalRp, order.PaidRp, order.RemainingDueRp,
-		order.Checkout.StartedAt, order.Checkout.DeadlineAt, order.AccessUntil, order.Version)
+		order.Checkout.StartedAt, order.Checkout.DeadlineAt, order.AccessUntil, order.Version, order.SubmissionHash)
 	if err != nil {
 		return err
 	}

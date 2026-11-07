@@ -109,6 +109,11 @@ type Order struct {
 	Source               string        `json:"source"` // counter | table | manual
 	CashRounding         *RoundInfo    `json:"cash_rounding,omitempty"`
 	Version              int64         `json:"version"`
+	CreatedAt            time.Time     `json:"created_at"`
+	// SubmissionHash and Replayed never leave the server: they carry the
+	// idempotency check between layers.
+	SubmissionHash []byte `json:"-"`
+	Replayed       bool   `json:"-"`
 }
 
 type Payment struct {
@@ -186,6 +191,7 @@ type WorkProgress struct {
 	GroupID      string `json:"group_id"`
 	ProducedQty  int64  `json:"produced_qty"`
 	DeliveredQty int64  `json:"delivered_qty"`
+	RequiredQty  int64  `json:"required_qty"`
 	Version      int64  `json:"version"`
 }
 

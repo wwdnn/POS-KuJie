@@ -125,12 +125,12 @@ func (r *SyncRepository) ChangesSince(ctx context.Context, position int64, limit
 
 var _ application.SyncRepository = (*SyncRepository)(nil)
 
-func (r *OperationalSessionRepository) ListSessions(ctx context.Context, after *application.SessionCursor, limit int) ([]application.SessionSummary, error) {
+func (r *OperationalSessionRepository) ListSessions(ctx context.Context, after *application.Cursor, limit int) ([]application.SessionSummary, error) {
 	query := `select ` + sessionColumns + `,closed_at,coalesce(opened_by,''),coalesce(closed_by,'') from operational_sessions`
 	args := []any{limit}
 	if after != nil {
 		query += ` where (opened_at, id) < ($2, $3)`
-		args = append(args, after.OpenedAt, after.ID)
+		args = append(args, after.At, after.ID)
 	}
 	rows, err := r.transactions.Query(ctx, query+` order by opened_at desc, id desc limit $1`, args...)
 	if err != nil {

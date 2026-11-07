@@ -50,6 +50,7 @@ func seedQrisOrder(t *testing.T, handler http.Handler) string {
 	order := `{"order_id":"o1","service_type":"dine_in","items":[{"item_id":"i1","menu_id":"M1","quantity":2,"notes":"","option_ids":[]}],"accepted_total_rp":44000}`
 	ow := httptest.NewRecorder()
 	oreq := httptest.NewRequest(http.MethodPost, "/api/v1/customer/orders", strings.NewReader(order))
+	keyOrder(oreq)
 	oreq.Header.Set("Cookie", cookie)
 	oreq.Header.Set("X-CSRF-Token", customerCSRF(handler, cookie))
 	handler.ServeHTTP(ow, oreq)

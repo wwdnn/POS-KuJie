@@ -22,7 +22,8 @@ type QueryRepository interface {
 	Order(ctx context.Context, orderID string) (*domain.Order, error)
 	OrderByCode(ctx context.Context, code string) (*domain.Order, error)
 	OrdersByStatus(ctx context.Context, status domain.OrderStatus) ([]*domain.Order, error)
-	OrdersByCustomerSession(ctx context.Context, customerSessionID string) ([]*domain.Order, error)
+	OrdersByCustomerSession(ctx context.Context, customerSessionID string, after *Cursor, limit int) ([]*domain.Order, error)
+	PaymentsForOrder(ctx context.Context, orderID string) ([]domain.Payment, error)
 	PaymentsForOperationalSession(ctx context.Context, sessionID string) ([]domain.Payment, error)
 	RefundsForOperationalSession(ctx context.Context, sessionID string) ([]domain.Refund, error)
 	RefundsForOrder(ctx context.Context, orderID string) ([]domain.Refund, error)
@@ -84,18 +85,6 @@ func (s *QueryService) OrdersByStatus(ctx context.Context, status domain.OrderSt
 	return result, err
 }
 
-func (s *QueryService) OrdersByCustomerSession(ctx context.Context, customerSessionID string) (result []*domain.Order, err error) {
-	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
-		orders, err := s.repository.OrdersByCustomerSession(ctx, customerSessionID)
-		if err != nil {
-			return err
-		}
-		result = orders
-		return nil
-	})
-	return result, err
-}
-
 // PaymentsForOperationalSession and RefundsForOperationalSession back the
 // closing report, so they must be read in one transaction: a payment verified
 // between two separate queries would otherwise show up as money received with
@@ -141,21 +130,163 @@ func (s *QueryService) RefundsForOrder(ctx context.Context, orderID string) (res
 
 // Progress reports how much of each work group is produced and handed over.
 func (s *QueryService) Progress(ctx context.Context, orderID string) (result []domain.WorkProgress, err error) {
+	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) (err error) {
+		result, err = s.progressIn(ctx, orderID)
+		return err
+	})
+	return result, err
+}
+
+func (s *QueryService) progressIn(ctx context.Context, orderID string) ([]domain.WorkProgress, error) {
+	requirements, err := s.repository.RequirementsForOrder(ctx, orderID)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]domain.WorkProgress, 0, len(requirements))
+	for _, requirement := range requirements {
+		result = append(result, domain.WorkProgress{
+			OrderID:      requirement.OrderID,
+			GroupID:      requirement.GroupID,
+			ProducedQty:  requirement.CompletedQuantity,
+			DeliveredQty: requirement.DeliveredQuantity,
+			RequiredQty:  requirement.RequiredQuantity,
+			Version:      requirement.Version,
+		})
+	}
+	return result, nil
+}
+
+// RefundSummary tells the guest what they are owed without exposing staff
+// notes: the total promised, what was already handed back, and what is open.
+type RefundSummary struct {
+	Status    string `json:"status"` // none | pending | done
+	TotalRp   int64  `json:"total_rp"`
+	PaidRp    int64  `json:"paid_rp"`
+	PendingRp int64  `json:"pending_rp"`
+}
+
+// CustomerOrderView is the order as the guest sees it: the order itself plus
+// kitchen progress, refund summary, and whether a receipt exists yet.
+type CustomerOrderView struct {
+	*domain.Order
+	Fulfillment []domain.WorkProgress `json:"fulfillment"`
+	Refund      RefundSummary         `json:"refund"`
+	Receipt     struct {
+		Available bool   `json:"available"`
+		URL       string `json:"url,omitempty"`
+	} `json:"receipt"`
+}
+
+func (s *QueryService) view(ctx context.Context, order *domain.Order) (CustomerOrderView, error) {
+	v := CustomerOrderView{Order: order}
+	progress, err := s.progressIn(ctx, order.ID)
+	if err != nil {
+		return v, err
+	}
+	v.Fulfillment = progress
+	refunds, err := s.repository.RefundsForOrder(ctx, order.ID)
+	if err != nil {
+		return v, err
+	}
+	v.Refund.Status = "none"
+	for _, refund := range refunds {
+		v.Refund.TotalRp += refund.AmountRp
+		if refund.Status == "done" {
+			v.Refund.PaidRp += refund.AmountRp
+		}
+	}
+	v.Refund.PendingRp = v.Refund.TotalRp - v.Refund.PaidRp
+	switch {
+	case v.Refund.PendingRp > 0:
+		v.Refund.Status = "pending"
+	case v.Refund.TotalRp > 0:
+		v.Refund.Status = "done"
+	}
+	if order.Payment == domain.PaymentVerified {
+		v.Receipt.Available = true
+		v.Receipt.URL = "/api/v1/customer/orders/" + order.ID + "/receipt"
+	}
+	return v, nil
+}
+
+// CustomerOrders pages one guest's orders, newest first. It reads limit+1 rows
+// to learn whether another page exists without a count query.
+// ponytail: progress and refunds are read per order (at most 100 small indexed
+// queries per page); batch them with ANY($1) if list latency ever shows up.
+func (s *QueryService) CustomerOrders(ctx context.Context, customerSessionID string, after *Cursor, limit int) (result []CustomerOrderView, next *Cursor, err error) {
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
 	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
-		requirements, err := s.repository.RequirementsForOrder(ctx, orderID)
+		orders, err := s.repository.OrdersByCustomerSession(ctx, customerSessionID, after, limit+1)
 		if err != nil {
 			return err
 		}
-		result = make([]domain.WorkProgress, 0, len(requirements))
-		for _, requirement := range requirements {
-			result = append(result, domain.WorkProgress{
-				OrderID:      requirement.OrderID,
-				GroupID:      requirement.GroupID,
-				ProducedQty:  requirement.CompletedQuantity,
-				DeliveredQty: requirement.DeliveredQuantity,
-				Version:      requirement.Version,
-			})
+		if len(orders) > limit {
+			orders = orders[:limit]
+			next = &Cursor{At: orders[limit-1].CreatedAt, ID: orders[limit-1].ID}
 		}
+		result = make([]CustomerOrderView, 0, len(orders))
+		for _, order := range orders {
+			v, err := s.view(ctx, order)
+			if err != nil {
+				return err
+			}
+			result = append(result, v)
+		}
+		return nil
+	})
+	return result, next, err
+}
+
+// CustomerOrder is one guest order with the same summaries as the list. A
+// missing order and another guest's order are the same answer.
+func (s *QueryService) CustomerOrder(ctx context.Context, orderID, customerSessionID string, now time.Time) (result CustomerOrderView, err error) {
+	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
+		order, err := s.repository.Order(ctx, orderID)
+		if err != nil {
+			return err
+		}
+		if order.CustomerSessionID != customerSessionID {
+			return ErrOrderNotFound
+		}
+		if !order.AccessUntil.IsZero() && now.After(order.AccessUntil) {
+			return ErrAccessExpired
+		}
+		result, err = s.view(ctx, order)
+		return err
+	})
+	return result, err
+}
+
+// Receipt is the proof of a lawful payment: only a fully verified order has one.
+type Receipt struct {
+	Order    *domain.Order    `json:"order"`
+	Payments []domain.Payment `json:"payments"`
+}
+
+var ErrReceiptUnavailable = errors.New("receipt unavailable before payment is verified")
+
+func (s *QueryService) Receipt(ctx context.Context, orderID, customerSessionID string, now time.Time) (result Receipt, err error) {
+	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
+		order, err := s.repository.Order(ctx, orderID)
+		if err != nil {
+			return err
+		}
+		if order.CustomerSessionID != customerSessionID {
+			return ErrOrderNotFound
+		}
+		if !order.AccessUntil.IsZero() && now.After(order.AccessUntil) {
+			return ErrAccessExpired
+		}
+		if order.Payment != domain.PaymentVerified {
+			return ErrReceiptUnavailable
+		}
+		payments, err := s.repository.PaymentsForOrder(ctx, orderID)
+		if err != nil {
+			return err
+		}
+		result = Receipt{Order: order, Payments: payments}
 		return nil
 	})
 	return result, err

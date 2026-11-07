@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -177,4 +178,20 @@ func sessionCookie(w *httptest.ResponseRecorder) string {
 		}
 	}
 	return ""
+}
+
+// keyOrder sets the Idempotency-Key header a guest app would send, taken from
+// the order_id in the body, so older fixtures keep describing one order each.
+func keyOrder(r *http.Request) {
+	if r.Method != http.MethodPost || r.URL.Path != "/api/v1/customer/orders" || r.Body == nil {
+		return
+	}
+	raw, _ := io.ReadAll(r.Body)
+	r.Body = io.NopCloser(bytes.NewReader(raw))
+	var b struct {
+		OrderID string `json:"order_id"`
+	}
+	if json.Unmarshal(raw, &b) == nil && b.OrderID != "" {
+		r.Header.Set("Idempotency-Key", b.OrderID)
+	}
 }
