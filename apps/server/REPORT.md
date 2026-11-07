@@ -571,3 +571,14 @@ Gangguan Sheets atau Telegram tidak lagi menggagalkan request atau closing. Eksp
 - `POST /api/v1/admin/sessions/{id}/export` kini 202 `queued`. Efek ke Sheets pakai `Idempotency-Key` = id sesi.
 - Ditunda: adapter Drive, media, dan export file (menunggu kredensial dan spec payload).
 - Test: 20 worker berebut 50 job tanpa dobel, lease kedaluwarsa, worker basi, backoff dan dead, gagal parsial lalu pulih, restart menyelesaikan job sekali.
+
+## T072 backup, restore, rekonsiliasi
+
+- `internal/backup` + `cmd/ops` (`backup`, `verify`, `restore`, `reconcile`) membungkus `pg_dump`/`pg_restore`. Rahasia hanya dari env.
+- Backup dianggap sukses setelah `pg_restore --list` dan checksum lolos. Gagal tidak meninggalkan sisa dan tidak menyentuh backup lama.
+- Enkripsi `age` (kunci publik, kunci privat tidak ada di server). Offsite via `rclone`, sukses hanya bila checksum remote sama. Backup tanpa enkripsi ditolak keluar.
+- Retensi 30 hari, backup terbaru tidak pernah dihapus.
+- Restore menolak target tidak kosong dan target sama dengan `DATABASE_URL`. Setelah restore: `publication_state.epoch` diganti, job outbox `running` kembali `pending`; payment/refund tidak diputar ulang.
+- Rekonsiliasi membandingkan jumlah baris, total uang, versi schema, jumlah tabel.
+- Test: drill dump, drop schema, restore, snapshot sama, epoch baru, job dilepas; korupsi terdeteksi; backup gagal tidak merusak; prune; enkripsi + offsite (rclone lokal).
+- Belum: jadwal systemd timer (T073), uji restore ke DB terpisah di host operator (drill di test DB lewat drop schema), dump WAL/PITR.

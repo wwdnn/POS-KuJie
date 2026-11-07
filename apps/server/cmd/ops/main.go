@@ -1,0 +1,156 @@
+// Command ops runs backup, verify, restore and reconcile for the operator.
+// Secrets come from the environment, never from flags (flags show up in ps).
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/thekujie/server/internal/backup"
+	"github.com/thekujie/server/internal/postgres"
+)
+
+const usage = `pakai: ops <perintah>
+  backup     DATABASE_URL, BACKUP_DIR; opsional AGE_RECIPIENTS (pisah koma) + OFFSITE_REMOTE
+  verify     <berkas.dump>
+  restore    <berkas.dump>  RESTORE_DATABASE_URL (harus database kosong)
+  reconcile  DATABASE_URL (sumber) dan RESTORE_DATABASE_URL (hasil restore)`
+
+func main() {
+	if len(os.Args) < 2 {
+		fmt.Fprintln(os.Stderr, usage)
+		os.Exit(2)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	flag.CommandLine.Parse(os.Args[2:])
+	if err := run(ctx, os.Args[1], flag.Args()); err != nil {
+		fmt.Fprintln(os.Stderr, "gagal:", err)
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context, cmd string, args []string) error {
+	tools := backup.Tools{PGBin: os.Getenv("PGBIN")}
+	switch cmd {
+	case "backup":
+		url, dir := os.Getenv("DATABASE_URL"), os.Getenv("BACKUP_DIR")
+		if url == "" || dir == "" {
+			return fmt.Errorf("DATABASE_URL dan BACKUP_DIR wajib")
+		}
+		pool, err := postgres.Open(ctx, url)
+		if err != nil {
+			return err
+		}
+		snap, err := backup.TakeSnapshot(ctx, pool)
+		pool.Close()
+		if err != nil {
+			return err
+		}
+		m, err := tools.Create(ctx, url, dir, os.Getenv("APP_VERSION"), snap.SchemaVersion, time.Now())
+		if err != nil {
+			return err
+		}
+		if keys := os.Getenv("AGE_RECIPIENTS"); keys != "" {
+			if m, err = backup.Encrypt(ctx, dir, m, strings.Split(keys, ",")); err != nil {
+				return err
+			}
+			if remote := os.Getenv("OFFSITE_REMOTE"); remote != "" {
+				if err := backup.Offsite(ctx, dir, m, remote); err != nil {
+					return fmt.Errorf("offsite belum terverifikasi, backup lama dipertahankan: %w", err)
+				}
+			}
+		}
+		// Retention runs last: older backups are only removed once this one verified.
+		removed, err := backup.Prune(dir, 30, time.Now())
+		if err != nil {
+			return err
+		}
+		return print(map[string]any{"manifest": m, "snapshot": snap, "pruned": removed})
+	case "verify":
+		m, dir, err := manifestArg(args)
+		if err != nil {
+			return err
+		}
+		if err := tools.Verify(ctx, dir, m); err != nil {
+			return err
+		}
+		return print(map[string]any{"verified": m.File})
+	case "restore":
+		m, dir, err := manifestArg(args)
+		if err != nil {
+			return err
+		}
+		target := os.Getenv("RESTORE_DATABASE_URL")
+		if target == "" || target == os.Getenv("DATABASE_URL") {
+			return fmt.Errorf("RESTORE_DATABASE_URL wajib dan tidak boleh sama dengan DATABASE_URL")
+		}
+		if err := tools.Restore(ctx, dir, m, target); err != nil {
+			return err
+		}
+		pool, err := postgres.Open(ctx, target)
+		if err != nil {
+			return err
+		}
+		defer pool.Close()
+		epoch, err := backup.Rearm(ctx, pool)
+		if err != nil {
+			return err
+		}
+		return print(map[string]any{"restored": m.File, "new_sync_epoch": epoch})
+	case "reconcile":
+		src, dst := os.Getenv("DATABASE_URL"), os.Getenv("RESTORE_DATABASE_URL")
+		if src == "" || dst == "" {
+			return fmt.Errorf("DATABASE_URL dan RESTORE_DATABASE_URL wajib")
+		}
+		a, err := snapshot(ctx, src)
+		if err != nil {
+			return err
+		}
+		b, err := snapshot(ctx, dst)
+		if err != nil {
+			return err
+		}
+		diff := backup.Diff(a, b)
+		if err := print(map[string]any{"source": a, "restored": b, "differences": diff}); err != nil {
+			return err
+		}
+		if len(diff) > 0 {
+			return fmt.Errorf("%d perbedaan", len(diff))
+		}
+		return nil
+	}
+	fmt.Fprintln(os.Stderr, usage)
+	return fmt.Errorf("perintah tidak dikenal: %s", cmd)
+}
+
+func snapshot(ctx context.Context, url string) (backup.Snapshot, error) {
+	pool, err := postgres.Open(ctx, url)
+	if err != nil {
+		return backup.Snapshot{}, err
+	}
+	defer pool.Close()
+	return backup.TakeSnapshot(ctx, pool)
+}
+
+func manifestArg(args []string) (backup.Manifest, string, error) {
+	if len(args) != 1 {
+		return backup.Manifest{}, "", fmt.Errorf("sebutkan satu berkas .dump")
+	}
+	m, err := backup.Load(args[0])
+	return m, filepath.Dir(args[0]), err
+}
+
+func print(v any) error {
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	return enc.Encode(v)
+}
