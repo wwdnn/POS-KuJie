@@ -69,3 +69,12 @@ Sisa: UI kasir Android (verifikasi menunggu HP fisik); halaman riwayat pelanggan
 - Tes: kontras 13 pasangan token ≥ 4.5 (WCAG AA), cek CSS dasar, primitive. Total 36 tes hijau, `tsc` dan build bersih.
 - Browser nyata (Chrome for Testing, `scripts/viewport-check.mjs`, API dimock): 320, 360, 390, 412 px tanpa overflow horizontal, semua tombol dan input ≥ 44 px, fokus keyboard terlihat.
 - Belum: Safari iPhone dan Chrome Android fisik, serta LCP/INP/CLS (T036). Hanya font latin, aksara lain jatuh ke fallback.
+
+## T032 home, meja, katalog
+
+- QR tidak valid atau meja nonaktif menampilkan error aman dengan arahan staf, tanpa meja contoh dan tanpa menu. Gangguan koneksi dibedakan dari QR salah.
+- Konfirmasi meja disimpan per token di sesi tab, jadi tidak diulang saat pindah halaman atau reload. Home memuat status penerimaan pesanan dan tautan Pesanan Saya bila ada pesanan.
+- Katalog: foto dari `image_url` dengan fallback bila kosong atau gagal dimuat, deskripsi, item habis ditandai dan tombolnya nonaktif, kategori memakai `aria-pressed`.
+- Katalog kosong dibedakan dari filter tanpa hasil. Filter punya tombol Reset. Pencarian dan kategori tidak menyentuh keranjang.
+- Tes: `Catalog.test.tsx` (6) + tes lama disesuaikan (konfirmasi kini bertahan, fixture membawa deskripsi dan foto). Total 42 hijau, `tsc` dan build bersih. Matriks browser 320 sampai 412 px tetap lolos.
+- Belum: tampilan foto asli dari server (tes memakai URL palsu), Safari/Android fisik (T036).

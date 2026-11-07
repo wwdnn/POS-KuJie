@@ -4,15 +4,15 @@ import { MenuPage } from './MenuPage';
 import { api, ApiError } from '@/lib/api';
 import { fireEvent } from '@testing-library/preact';
 
-const groups = [{ id: 'sugar', name: 'Gula', min: 0, max: 1, required: true, options: [{ id: 'less', name: 'Sedikit', price: 0 }, { id: 'normal', name: 'Normal', price: 500 }] }];
+const groups = [{ id: 'sugar', name: 'Gula', min: 0, max: 1, required: true, options: [{ id: 'less', name: 'Sedikit', description: '', image_url: '', price: 0 }, { id: 'normal', name: 'Normal', description: '', image_url: '', price: 500 }] }];
 
 describe('MenuPage', () => {
-    afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+    afterEach(() => { cleanup(); vi.restoreAllMocks(); sessionStorage.clear(); });
     beforeEach(() => {
         vi.spyOn(api, 'tableContext').mockResolvedValue({ table: { table_id: 't1', name: 'Meja 1', code: 'T1', active: true }, confirm_required: true });
         vi.spyOn(api, 'catalog').mockResolvedValue({ categories: [{ id: 'c1', name: 'Minuman' }], items: [
-            { id: 'm1', category_id: 'c1', name: 'Es Teh', price: 10000, status: 'available', option_groups: groups },
-            { id: 'm2', category_id: 'c1', name: 'Kopi', price: 22000, status: 'available', option_groups: [] },
+            { id: 'm1', category_id: 'c1', name: 'Es Teh', description: '', image_url: '', price: 10000, status: 'available', option_groups: groups },
+            { id: 'm2', category_id: 'c1', name: 'Kopi', description: '', image_url: '', price: 22000, status: 'available', option_groups: [] },
         ] });
         vi.spyOn(api, 'serviceStatus').mockResolvedValue({ ordering_open: true, status: 'active_accepting' });
         vi.spyOn(api, 'orders').mockRejectedValue(new ApiError('Sesi pelanggan tidak tersedia.', 401, 'UNAUTHORIZED'));

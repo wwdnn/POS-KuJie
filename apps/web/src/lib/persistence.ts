@@ -10,3 +10,9 @@ export function saveOrder(order: unknown | null): void {
 export function saveTableToken(token: string): void {
     try { sessionStorage.setItem(TABLE, token); } catch { /* sama */ }
 }
+export function loadConfirmed(token: string): boolean {
+    try { return sessionStorage.getItem('thekujie:confirmed') === token; } catch { return false; }
+}
+export function saveConfirmed(token: string): void {
+    try { sessionStorage.setItem('thekujie:confirmed', token); } catch { /* sama */ }
+}

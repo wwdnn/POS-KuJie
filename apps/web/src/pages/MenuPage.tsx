@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, ApiError, ConnectionError, formatRupiah, type Catalog, type MenuItem, type NewOrder, type Order, type ServiceStatus, type ServiceType, type Table } from '@/lib/api';
-import { loadJSON, saveOrder, saveTableToken } from '@/lib/persistence';
+import { loadConfirmed, loadJSON, saveConfirmed, saveOrder, saveTableToken } from '@/lib/persistence';
 import { poll } from '@/lib/polling';
 import { menuHref as menuHrefFor } from '@/lib/routes';
 import { addItem, cartTotal, type Cart } from '@/lib/cart';
@@ -22,7 +22,8 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
     const [category, setCategory] = useState('all');
     const [query, setQuery] = useState('');
     const [serviceType, setServiceType] = useState<ServiceType>('dine_in');
-    const [confirmed, setConfirmed] = useState(false);
+    const [confirmed, setConfirmedState] = useState(() => loadConfirmed(token));
+    const setConfirmed = (value: boolean) => { setConfirmedState(value); if (value) saveConfirmed(token); };
     const [order, setOrder] = useState<Order | null>(() => loadJSON<Order>());
     const [orders, setOrders] = useState<Order[]>([]);
     const [connectionIssue, setConnectionIssue] = useState(false);
@@ -46,14 +47,14 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
         setTable(null);
         setCatalog(null);
         setStatus(null);
-        setConfirmed(false);
+        setConfirmedState(loadConfirmed(token));
         api.tableContext(token, controller.signal).then(async context => {
             if (controller.signal.aborted) return;
             saveTableToken(token);
             setTable(context.table);
             const [nextCatalog, nextStatus] = await Promise.all([api.catalog(controller.signal), api.serviceStatus(controller.signal)]);
             if (!controller.signal.aborted) { setCatalog(nextCatalog); setStatus(nextStatus); }
-        }).catch(reason => { if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Gagal memuat menu.'); });
+        }).catch(reason => { if (!controller.signal.aborted) setError(reason instanceof ApiError && reason.status === 404 ? 'Kode QR tidak valid atau meja nonaktif.' : reason instanceof ConnectionError ? 'Koneksi bermasalah, menu belum bisa dimuat.' : 'Menu belum bisa dimuat.'); });
         return () => controller.abort();
     }, [token, retry]);
     useEffect(() => {
@@ -138,7 +139,7 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
             !table || !catalog || !status ? <Loading label="Memuat menu" /> :
             showOrders && !order ? <OrdersList orders={orders} open={open} now={now} onSelect={setOrder} onRepeat={repeatOrder} menuHref={menuHref} /> :
             order ? <OrderStatus order={order} seconds={seconds} busy={busy} open={open} onBack={() => setOrder(null)} ordersHref={ordersHref} onClaim={claimPayment} onRepeat={repeatOrder} /> :
-            !confirmed && serviceType === 'dine_in' ? <TableConfirm table={table} onConfirm={() => setConfirmed(true)} onTakeaway={() => setServiceType('takeaway')} /> :
+            !confirmed && serviceType === 'dine_in' ? <TableConfirm table={table} open={open} ordersHref={ordersHref} hasOrders={orders.length > 0} onConfirm={() => setConfirmed(true)} onTakeaway={() => setServiceType('takeaway')} /> :
             showCart ? <CartView cart={cart} total={total} open={open} busy={busy} uncertain={uncertain} serviceType={serviceType} cartHref={cartHref} setCart={setCart} onServiceType={setServiceType} onSubmit={submitOrder} /> :
             <MenuBrowser table={table} open={open} orders={orders} ordersHref={ordersHref} catalog={catalog} category={category} query={query} items={items} onCategory={setCategory} onQuery={setQuery} onAdd={openItem} />}
         </main>

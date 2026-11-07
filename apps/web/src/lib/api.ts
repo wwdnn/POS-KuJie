@@ -3,7 +3,7 @@ export { formatRupiah } from './money';
 export type Category = { id: string; name: string };
 export type MenuOption = { id: string; name: string; price: number };
 export type OptionGroup = { id: string; name: string; min: number; max: number; required: boolean; options: MenuOption[] };
-export type MenuItem = { id: string; category_id: string; name: string; price: number; status: 'available' | 'sold_out' | 'inactive'; option_groups: OptionGroup[] };
+export type MenuItem = { id: string; category_id: string; name: string; description: string; image_url: string; price: number; status: 'available' | 'sold_out' | 'inactive'; option_groups: OptionGroup[] };
 export type Table = { table_id: string; name: string; code: string; active: boolean };
 export type TableContext = { table: Table; confirm_required: boolean };
 export type Catalog = { categories: Category[]; items: MenuItem[] };
@@ -14,7 +14,7 @@ const ORDER_STATUS = ['awaiting_payment', 'awaiting_verification', 'expired', 'q
 const PAYMENT_STATUS = ['unpaid', 'partial', 'verified', 'not_found'] as const;
 export type Order = { order_id: string; order_code: string; service_type: ServiceType; order_status: typeof ORDER_STATUS[number] | 'unknown'; payment_status: typeof PAYMENT_STATUS[number] | 'unknown'; total_due_rp: number; remaining_due_rp: number; queue_number: number | null; checkout: { started_at: string; deadline_at: string }; items?: { item_id: string; menu_id?: string; name: string; quantity: number; notes: string; options: { name: string; price_rp: number; option_id?: string; group_id?: string }[]; unit_price_rp: number; line_total_rp: number }[]; access_until?: string; cancel_reason?: string };
 export type NewOrder = { order_id: string; service_type: ServiceType; accepted_total_rp: number; items: { item_id: string; menu_id: string; quantity: number; notes: string; option_ids: string[] }[] };
-type RawCatalog = { categories: { category_id: string; name: string; active: boolean }[]; items: { menu_id: string; category_id: string; name: string; price_rp: number; active: boolean; available: boolean; option_group_ids: string[] }[]; option_groups: { group_id: string; name: string; min: number; max: number; required: boolean; options: { option_id: string; name: string; price_rp: number; active: boolean }[] }[] };
+type RawCatalog = { categories: { category_id: string; name: string; active: boolean }[]; items: { menu_id: string; category_id: string; name: string; description: string; image_url: string; price_rp: number; active: boolean; available: boolean; option_group_ids: string[] }[]; option_groups: { group_id: string; name: string; min: number; max: number; required: boolean; options: { option_id: string; name: string; price_rp: number; active: boolean }[] }[] };
 export class ApiError extends Error { constructor(message: string, public status: number, public code = '') { super(message); } }
 export class ConnectionError extends Error {}
 export { ParseError } from './parse';
@@ -74,7 +74,7 @@ function parseOrder(v: unknown): Order {
 function parseCatalog(v: unknown): RawCatalog {
     const c = rec(v, 'catalog');
     const categories = arr(c.categories, 'categories').map(x => { const r = rec(x, 'category'); return { category_id: str(r.category_id, 'category_id'), name: str(r.name, 'name'), active: bool(r.active, 'active') }; });
-    const items = arr(c.items, 'items').map(x => { const r = rec(x, 'item'); return { menu_id: str(r.menu_id, 'menu_id'), category_id: str(r.category_id, 'category_id'), name: str(r.name, 'name'), price_rp: num(r.price_rp, 'price_rp'), active: bool(r.active, 'active'), available: bool(r.available, 'available'), option_group_ids: arr(r.option_group_ids, 'option_group_ids').map(id => str(id, 'option_group_id')) }; });
+    const items = arr(c.items, 'items').map(x => { const r = rec(x, 'item'); return { menu_id: str(r.menu_id, 'menu_id'), category_id: str(r.category_id, 'category_id'), name: str(r.name, 'name'), description: typeof r.description === 'string' ? r.description : '', image_url: typeof r.image_url === 'string' ? r.image_url : '', price_rp: num(r.price_rp, 'price_rp'), active: bool(r.active, 'active'), available: bool(r.available, 'available'), option_group_ids: arr(r.option_group_ids, 'option_group_ids').map(id => str(id, 'option_group_id')) }; });
     const option_groups = arr(c.option_groups, 'option_groups').map(x => { const r = rec(x, 'group'); return { group_id: str(r.group_id, 'group_id'), name: str(r.name, 'name'), min: num(r.min, 'min'), max: num(r.max, 'max'), required: bool(r.required, 'required'), options: arr(r.options, 'options').map(y => { const p = rec(y, 'option'); return { option_id: str(p.option_id, 'option_id'), name: str(p.name, 'name'), price_rp: num(p.price_rp, 'price_rp'), active: bool(p.active, 'active') }; }) }; });
     return { categories, items, option_groups };
 }
@@ -90,7 +90,7 @@ export const api = {
         const raw = parseCatalog(await request<unknown>('/catalog', {}, signal));
         return {
             categories: raw.categories.filter(category => category.active).map(category => ({ id: category.category_id, name: category.name })),
-            items: raw.items.map(item => ({ id: item.menu_id, category_id: item.category_id, name: item.name, price: item.price_rp, status: !item.active ? 'inactive' as const : item.available ? 'available' as const : 'sold_out' as const, option_groups: (item.option_group_ids ?? []).map(id => raw.option_groups.find(group => group.group_id === id)).filter((group): group is RawCatalog['option_groups'][number] => Boolean(group)).map(group => ({ id: group.group_id, name: group.name, min: group.min, max: group.max, required: group.required, options: (group.options ?? []).filter(option => option.active).map(option => ({ id: option.option_id, name: option.name, price: option.price_rp })) })) })),
+            items: raw.items.map(item => ({ id: item.menu_id, category_id: item.category_id, name: item.name, description: item.description, image_url: item.image_url, price: item.price_rp, status: !item.active ? 'inactive' as const : item.available ? 'available' as const : 'sold_out' as const, option_groups: (item.option_group_ids ?? []).map(id => raw.option_groups.find(group => group.group_id === id)).filter((group): group is RawCatalog['option_groups'][number] => Boolean(group)).map(group => ({ id: group.group_id, name: group.name, min: group.min, max: group.max, required: group.required, options: (group.options ?? []).filter(option => option.active).map(option => ({ id: option.option_id, name: option.name, price: option.price_rp })) })) })),
         };
     },
     serviceStatus: (signal?: AbortSignal) => request<unknown>('/service-status', {}, signal).then(parseStatus),
