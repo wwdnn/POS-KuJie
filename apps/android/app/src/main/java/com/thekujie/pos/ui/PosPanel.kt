@@ -56,14 +56,29 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         }
     }
 
+    private var compact = false
+    private var panesDp = 601
+    private var columns = 3
+    private var cardArtDp = 168
+
     fun render(state: PosState) {
         if (!built) build()
         body.removeAllViews()
-        body.setPadding(ui.px(22), ui.px(18), ui.px(22), ui.px(22))
+        val dm = activity.resources.displayMetrics
+        val widthDp = dm.widthPixels / dm.density
+        compact = widthDp <= 900f
+        val side = if (compact) 15 else 22
+        val cartDp = if (compact) 280 else 315
+        val gridDp0 = widthDp - 82 - side * 2 - cartDp - 18
+        panesDp = maxOf(601f, dm.heightPixels / dm.density - 68 - 18 - 22 - 46).toInt()
+        columns = ((gridDp0 + 11) / (150 + 11)).toInt().coerceIn(2, 3)
+        val gridDp = widthDp - 82 - side * 2 - cartDp - 18
+        cardArtDp = (((gridDp - 11 * (columns - 1)) / columns - 20) * 0.75f).coerceIn(100f, 168f).toInt()
+        body.setPadding(ui.px(side), ui.px(18), ui.px(side), ui.px(if (compact) 15 else 22))
         body.orientation = LinearLayout.VERTICAL
         body.addView(sessionBar(state), ui.lp(-1, -2))
-        val columns = ui.row(left(state).also { it.layoutParams = ui.lp(0, -1, weight = 1f) }, cart(state).also { it.layoutParams = ui.lp(ui.px(315), ui.px(601), start = 18) }, gravity = Gravity.TOP)
-        body.addView(columns, ui.lp(-1, -2, top = 12))
+        val panes = ui.row(left(state).also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, cart(state).also { it.layoutParams = ui.lp(ui.px(cartDp), ui.px(panesDp), start = 18) }, gravity = Gravity.TOP)
+        body.addView(panes, ui.lp(-1, -2, top = 12))
         syncDialogs(state)
         if (state.message.isNotEmpty() && state.message != lastMessage && state.item == null) Toast.makeText(activity, state.message, Toast.LENGTH_SHORT).show()
         lastMessage = state.message
@@ -158,15 +173,15 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
 
     private fun grid(state: PosState): View {
         val items = state.menu
-        val shown = items.drop(state.page * PAGE).take(PAGE)
+        val shown = items.drop(state.page * pageSize).take(pageSize)
         val grid = ui.column()
         if (items.isEmpty()) {
             val searching = state.query.isNotBlank()
             grid.addView(emptyState(R.drawable.ic_search.takeIf { searching } ?: R.drawable.ic_utensils, if (searching) "Menu tidak ditemukan" else "Belum ada menu", if (searching) "Coba nama atau kategori lainnya." else "Menu yang tersedia akan tampil di sini.", 300), ui.lp(-1, -2))
         }
-        shown.chunked(COLUMNS).forEachIndexed { r, rowItems ->
+        shown.chunked(columns).forEachIndexed { r, rowItems ->
             val row = ui.row(gravity = Gravity.TOP)
-            for (c in 0 until COLUMNS) {
+            for (c in 0 until columns) {
                 val cell: View = rowItems.getOrNull(c)?.let { card(it, state) } ?: View(activity)
                 row.addView(cell, ui.lp(0, -2, start = if (c == 0) 0 else 11, weight = 1f))
             }
@@ -194,7 +209,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
             else ui.text("Habis", 10, R.color.pos_red_text, 800, Gravity.CENTER).apply { background = ui.shape(R.color.pos_red_bg, radius = 8); setPadding(ui.px(8), ui.px(4), ui.px(8), ui.px(4)) }
         val price = ui.row(ui.text(ui.rupiah(entry.priceRp), 13, R.color.pos_price, 900), ui.spacer(), badge)
         val card = ui.column(
-            art.also { it.layoutParams = ui.lp(-1, ui.px(168)) },
+            art.also { it.layoutParams = ui.lp(-1, ui.px(cardArtDp)) },
             ui.text(entry.name, 12, R.color.ink, 900).apply { layoutParams = ui.lp(-1, -2, top = 9) },
             ui.text(category, 11, R.color.muted).apply { layoutParams = ui.lp(-1, -2, top = 3) },
             price.also { it.layoutParams = ui.lp(-1, -2, top = 6) },
@@ -210,8 +225,8 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
 
     private fun pager(state: PosState): View {
         val count = state.menu.size
-        val pages = maxOf(1, (count + PAGE - 1) / PAGE)
-        val from = if (count == 0) 0 else state.page * PAGE + 1
+        val pages = maxOf(1, (count + pageSize - 1) / pageSize)
+        val from = if (count == 0) 0 else state.page * pageSize + 1
         val numbers = ui.row()
         fun square(label: String, on: Boolean, enabled: Boolean, target: Int) = ui.text(label, 12, if (on) R.color.paper else R.color.ink, 800, Gravity.CENTER).apply {
             background = ui.shape(if (on) R.color.leaf else R.color.paper, if (on) R.color.leaf else R.color.line, 10)
@@ -221,7 +236,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         numbers.addView(square("‹", false, state.page > 0, state.page - 1), ui.lp(ui.px(35), ui.px(35)))
         for (i in 0 until pages) numbers.addView(square("${i + 1}", i == state.page, true, i), ui.lp(ui.px(35), ui.px(35), start = 5))
         numbers.addView(square("›", false, state.page < pages - 1, state.page + 1), ui.lp(ui.px(35), ui.px(35), start = 5))
-        return ui.row(ui.text("$from–${minOf(count, (state.page + 1) * PAGE)} dari $count menu", 11, R.color.muted), ui.spacer(), numbers).apply {
+        return ui.row(ui.text("$from–${minOf(count, (state.page + 1) * pageSize)} dari $count menu", 11, R.color.muted), ui.spacer(), numbers).apply {
             setPadding(0, ui.px(16), 0, 0)
         }
     }
@@ -655,5 +670,5 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         private fun group(digits: String) = if (digits.isEmpty()) "" else NumberFormat.getIntegerInstance(Locale.forLanguageTag("id-ID")).format(digits.toLong())
     }
 
-    private companion object { const val PAGE = 6; const val COLUMNS = 3 }
+    private companion object { const val pageSize = 6 }
 }

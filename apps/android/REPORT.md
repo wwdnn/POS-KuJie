@@ -137,3 +137,8 @@ Status verifikasi awal: unit test JVM ditulis tetapi belum dijalankan saat toolc
 - Session bar di atas dua kolom, kolom kiri dan keranjang (601dp) ikut scroll seperti mockup 914x411.
 - Ikon diganti set Lucide stroke 1.7. Logo dari mockup.
 - Gate: unit test, lint, assembleRelease lulus. Cek screenshot HP hanya lewat vision, belum bukti final.
+
+## T052 putaran 4: layout adaptif lintas lebar layar
+- Lebar tersedia menentukan padding (22/15dp), lebar keranjang (315/280dp), jumlah kolom grid (2-3, min 150dp per kartu), dan tinggi foto kartu (100-168dp, rasio tetap, tanpa layout shift).
+- Tinggi panel mengikuti layar (min 601dp), jadi layar tinggi tidak menyisakan ruang kosong.
+- Diukur lewat uiautomator di HP: 685dp, 914dp, 1000dp+ lebar. Semua kartu, pagination, total, dan Pembayaran terjangkau.
