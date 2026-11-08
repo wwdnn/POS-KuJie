@@ -66,4 +66,4 @@ Status verifikasi awal: unit test JVM ditulis tetapi belum dijalankan saat toolc
 - `enqueue`: draf + outbox + sequence persisten dalam satu transaksi; `actionId` yang sama saat retry mengembalikan baris lama.
 - ACK dalam satu transaksi; outcome rejected/unknown ditandai `rejected`, tidak dihapus. Pull: changes + cursor + epoch satu transaksi per halaman; epoch berubah reset cursor, outbox/print queue utuh.
 - Terverifikasi: `testDebugUnitTest`, `lintDebug`, `assembleDebug`, `assembleDebugAndroidTest` sukses.
-- Belum: `OutboxInstrumentedTest` (migrasi v3 ke v4, 100 aksi) belum dijalankan, HP RR8RC0EWJ4R berstatus `unauthorized`. Jalankan `./gradlew :app:connectedDebugAndroidTest` setelah USB debugging diizinkan.
+- `connectedDebugAndroidTest` di SM-A325F Android 13: 2 tes lulus (migrasi v3 ke v4 menjaga outbox dan mengisi sequence, 100 aksi berurutan, retry `actionId` sama tidak menggandakan). Schema `3.json` dibuat dari commit sebelum T040.
