@@ -77,3 +77,12 @@ Status verifikasi awal: unit test JVM ditulis tetapi belum dijalankan saat toolc
 - Cleartext hanya di manifest debug (`src/debug`); manifest release mati.
 - Verifikasi: 28 unit test JVM (ApiClient, 401 paralel, UnknownCommit, parser, manifest), `lintDebug`, `assembleDebug`, `assembleRelease`, 5 tes instrumented di SM-A325F (Keystore round trip, ciphertext korup, migrasi, outbox). `make lint` bersih.
 - Belum: Activity lain (QRIS, WorkQueue, Emergency, Ticket) masih membaca `JSONObject` dari `itemsJson`/payload outbox, dirapikan di T042. Login ke backend nyata di HP belum dicoba.
+
+## T042. Repository per fitur dan screen state contracts
+
+- Kontrak repository per fitur di `application/Repositories.kt` (Auth, Session, Catalog, Order, Payment, Fulfillment, Cash, Print, Sync), implementasi di `data/repository`. `StaffRepository` dipecah dan dihapus; `StaffRemoteDataSource` tinggal transport. `PosServices.repositories()` merakit semuanya.
+- `Controller<State>` generik dengan state immutable. Controller: Login, Main (sesi), PosCash, Qris, WorkQueue, EmergencyNote. Activity hanya render dan kirim event (`bind`); tidak ada `JSONObject`, `runCatching` data, atau `PosServices.repository` di `ui/`.
+- `itemsJson` diparse sekali di repository menjadi `WorkOrder`/`WorkItem`. `TicketBuilder` pindah ke domain, murni.
+- Penjualan tunai: ID aksi dan ID pesanan dibuat sekali per percobaan dan dipakai ulang saat kirim ulang dengan keranjang sama. Jaringan putus atau hasil tak pasti masuk outbox dengan ID yang sama (server dedupe), tidak lagi membuat penjualan kedua. Penolakan pasti dari server membuang draf. Tombol ganda diblok oleh `claim`. Pembukaan sesi dan catatan darurat memakai pola ID yang sama.
+- Verifikasi: 35 unit test JVM (termasuk 8 tes controller dengan repository palsu), `lintDebug`, `assembleDebug`, `assembleRelease`, 5 tes instrumented di SM-A325F. `make lint` bersih.
+- Belum: UI belum dicoba manual di HP (klik tiap layar). Polling QRIS 5 detik masih di Activity. Layout visual penuh di T050+.

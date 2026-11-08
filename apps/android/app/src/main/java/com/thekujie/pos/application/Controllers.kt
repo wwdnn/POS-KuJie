@@ -1,0 +1,380 @@
+package com.thekujie.pos.application
+
+import com.thekujie.pos.domain.CashSaleDraft
+import com.thekujie.pos.domain.LoginCredentials
+import com.thekujie.pos.domain.LoginValidator
+import com.thekujie.pos.domain.MenuEntry
+import com.thekujie.pos.domain.OpenOutcome
+import com.thekujie.pos.domain.OpeningSummary
+import com.thekujie.pos.domain.PosRules
+import com.thekujie.pos.domain.PosSettings
+import com.thekujie.pos.domain.QrisOrder
+import com.thekujie.pos.domain.QrisRefund
+import com.thekujie.pos.domain.SaleOutcome
+import com.thekujie.pos.domain.SaleRejected
+import com.thekujie.pos.domain.SessionInfo
+import com.thekujie.pos.domain.SessionRules
+import com.thekujie.pos.domain.SessionStatus
+import com.thekujie.pos.domain.StaffRole
+import com.thekujie.pos.domain.TicketBuilder
+import com.thekujie.pos.domain.WorkGroupProgress
+import com.thekujie.pos.domain.WorkOrder
+import com.thekujie.pos.domain.WorkRules
+
+// ---------- Login
+
+data class LoginState(val busy: Boolean = false, val error: String = "", val signedIn: Boolean = false)
+
+class LoginController(private val auth: AuthRepository, runner: (() -> Unit) -> Unit = { it() }) :
+    Controller<LoginState>(LoginState(), runner) {
+
+    fun submit(credentials: LoginCredentials) {
+        LoginValidator.error(credentials)?.let { update { s -> s.copy(error = it) }; return }
+        if (!claim({ it.busy }, { it.copy(busy = true, error = "") })) return
+        background {
+            val result = runCatching { auth.login(credentials) }
+            update { result.fold({ _ -> LoginState(signedIn = true) }, { e -> LoginState(error = message(e, "Gagal masuk. Coba lagi.")) }) }
+        }
+    }
+}
+
+// ---------- Main / session
+
+data class MainState(
+    val loading: Boolean = true,
+    val role: StaffRole = StaffRole.LAINNYA,
+    val status: SessionStatus = SessionStatus.BELUM_DIBUKA,
+    val previousClosingCash: Long? = null,
+    val openingVisible: Boolean = false,
+    val busy: Boolean = false,
+    val message: String = "",
+    val signedOut: Boolean = false,
+) {
+    val canOpen get() = SessionRules.canOpen(status, role)
+    val counterVisible get() = SessionRules.canUseCounter(role)
+}
+
+class MainController(
+    private val auth: AuthRepository,
+    private val sessions: SessionRepository,
+    private val ids: IdGenerator,
+    runner: (() -> Unit) -> Unit = { it() },
+) : Controller<MainState>(MainState(), runner) {
+    /** Reused when the same opening is retried after an unknown result, so the server dedupes it. */
+    private var attempt: Triple<OpeningSummary, String, String>? = null
+
+    fun refresh() = background {
+        val result = runCatching { auth.currentStaff() to sessions.current() }
+        result.fold({ (staff, session) -> applyRefresh(staff?.role, session) },
+            { e -> update { it.copy(loading = false, message = message(e, "Jaringan bermasalah. Coba lagi.")) } })
+    }
+
+    private fun applyRefresh(role: StaffRole?, session: SessionInfo?) = update {
+        if (role == null) it.copy(loading = false, signedOut = true)
+        else it.copy(
+            loading = false, role = role, message = "",
+            status = session?.status ?: SessionStatus.BELUM_DIBUKA,
+            previousClosingCash = session?.takeIf { s -> s.status == SessionStatus.DITUTUP }?.closingCashRp,
+        )
+    }
+
+    fun showOpening() = update { it.copy(openingVisible = true) }
+
+    fun confirmOpening(cashText: String, reason: String) {
+        val cash = cashText.toLongOrNull() ?: return update { it.copy(message = "Kas awal wajib diisi dengan angka, termasuk 0.") }
+        val summary = try { SessionRules.opening(cash, state.previousClosingCash, reason) }
+            catch (e: IllegalArgumentException) { return update { it.copy(message = e.message.orEmpty()) } }
+        if (!claim({ it.busy }, { it.copy(busy = true, message = "Mengirim pembukaan sesi…") })) return
+        val (actionId, sessionId) = attempt?.takeIf { it.first == summary }?.let { it.second to it.third }
+            ?: (ids.next() to ids.next()).also { attempt = Triple(summary, it.first, it.second) }
+        background {
+            val result = runCatching { sessions.open(summary, actionId, sessionId) }
+            result.fold({ outcome ->
+                when (outcome) {
+                    is OpenOutcome.Opened -> { attempt = null; update { it.copy(busy = false, openingVisible = false, message = "Sesi berhasil dibuka.") }; refresh() }
+                    OpenOutcome.AlreadyOpen -> { attempt = null; update { it.copy(busy = false, message = "Sesi sudah dibuka oleh kasir lain. Muat status terbaru.") }; refresh() }
+                    is OpenOutcome.Failed -> { attempt = null; update { it.copy(busy = false, message = outcome.message) } }
+                }
+            }, { e -> update { it.copy(busy = false, message = message(e, "Gagal membuka sesi.")) } })
+        }
+    }
+}
+
+// ---------- Cash POS
+
+data class ClosingStep(val sessionId: String, val barrierText: String)
+
+data class PosState(
+    val menu: List<MenuEntry> = emptyList(),
+    val settings: PosSettings = PosSettings("none", 0, 2000),
+    val cart: List<PosRules.CartLine> = emptyList(),
+    val takeaway: Boolean = false,
+    val tenderedText: String = "",
+    val busy: Boolean = false,
+    val message: String = "",
+    val closing: ClosingStep? = null,
+    val askCount: String? = null,
+) {
+    private val rounding get() = PosRules.Rounding(settings.roundingMode, settings.roundingMultipleRp)
+    val beforeRp get() = PosRules.cartTotal(cart, takeaway, settings.takeawayFeeRp)
+    val totals get() = PosRules.round(beforeRp, rounding)
+    val tenderedRp get() = tenderedText.toLongOrNull()
+    val changeRp get() = tenderedRp?.let { PosRules.change(totals.afterRp, it) }
+    val roundingLabel get() = rounding
+}
+
+class PosCashController(
+    private val catalog: CatalogRepository,
+    private val cash: CashRepository,
+    private val sessions: SessionRepository,
+    private val ids: IdGenerator,
+    runner: (() -> Unit) -> Unit = { it() },
+) : Controller<PosState>(PosState(), runner) {
+    private var pending: CashSaleDraft? = null
+    private var sessionId: String? = null
+
+    fun load() = background {
+        val settings = runCatching { catalog.settings() }.getOrNull()
+        val menu = runCatching { catalog.menu() }.getOrNull()
+        update { it.copy(settings = settings ?: it.settings, menu = menu ?: it.menu) }
+    }
+
+    fun add(entry: MenuEntry) = update { s ->
+        val line = s.cart.find { it.menuId == entry.id }
+        s.copy(cart = if (line == null) s.cart + PosRules.CartLine(entry.id, entry.name, entry.priceRp, 1)
+            else s.cart.map { if (it === line) it.copy(quantity = it.quantity + 1) else it })
+    }
+
+    fun toggleTakeaway() = update { it.copy(takeaway = !it.takeaway) }
+    fun setTendered(text: String) = update { it.copy(tenderedText = text) }
+
+    fun submit() {
+        val s = state
+        if (s.cart.isEmpty()) return update { it.copy(message = "Keranjang masih kosong.") }
+        val tendered = s.tenderedRp
+        if (tendered == null || !PosRules.tenderValid(s.totals.afterRp, tendered)) {
+            return update { it.copy(message = "Uang diterima kurang dari total ${rupiah(s.totals.afterRp)}.") }
+        }
+        if (!claim({ it.busy }, { it.copy(busy = true, message = "Menyimpan penjualan tunai…") })) return
+        val fresh = CashSaleDraft("", "", if (s.takeaway) "takeaway" else "dine_in",
+            s.cart.map { it.menuId to it.quantity }, s.beforeRp, tendered)
+        // Same content on retry keeps the IDs, so a lost response can never become a second sale.
+        val draft = pending?.takeIf { it.sameContent(fresh.copy(actionId = it.actionId, orderId = it.orderId)) }
+            ?: fresh.copy(actionId = ids.next(), orderId = "cash-" + ids.next()).also { pending = it }
+        background {
+            runCatching { cash.recordSale(draft) }.fold({ outcome ->
+                pending = null
+                update { it.copy(busy = false, cart = emptyList(), tenderedText = "", message = when (outcome) {
+                    is SaleOutcome.Accepted -> "Tersimpan. ${outcome.queueNumber?.let { n -> "Antrean #$n" } ?: ""}"
+                    SaleOutcome.Queued -> "Server tidak terjangkau. Penjualan disimpan lokal, akan disinkronkan." }) }
+            }, { e ->
+                if (e is SaleRejected) pending = null
+                update { it.copy(busy = false, message = message(e, "Penjualan gagal.")) }
+            })
+        }
+    }
+
+    fun startClosing() = background {
+        val session = runCatching { sessions.current() }.getOrNull()
+        if (session == null || session.status == SessionStatus.DITUTUP) return@background update { it.copy(message = "Tidak ada sesi aktif.") }
+        sessionId = session.id
+        runCatching { cash.closingCheck(session.id) }.fold(
+            { check -> update { it.copy(closing = ClosingStep(session.id, PosRules.barrierText(check.barrierCount))) } },
+            { update { s -> s.copy(message = "Closing check gagal. Jaringan bermasalah.") } })
+    }
+
+    fun beginCount() = update { it.copy(closing = null, askCount = "") }
+    fun dismissDialogs() = update { it.copy(closing = null, askCount = null) }
+
+    fun recordCountAndClose(text: String) {
+        val physical = text.toLongOrNull() ?: return update { it.copy(askCount = null, message = "Nominal fisik wajib angka.") }
+        val id = sessionId ?: return
+        update { it.copy(askCount = null) }
+        background {
+            val count = runCatching { cash.recordCount(physical) }.getOrNull()
+                ?: return@background update { it.copy(message = "Gagal mencatat hitung fisik.") }
+            val closed = runCatching { cash.close(id, count) }.isSuccess
+            update { it.copy(message = if (closed) "Sesi ditutup. Terima kasih." else "Hitung fisik tersimpan, closing ditolak. Periksa penghalang.") }
+        }
+    }
+
+    private fun rupiah(value: Long) = "Rp" + "%,d".format(value).replace(',', '.')
+}
+
+// ---------- QRIS verification
+
+data class QrisState(
+    val status: String = "awaiting_verification",
+    val orders: List<QrisOrder> = emptyList(),
+    val selected: QrisOrder? = null,
+    val refunds: List<QrisRefund>? = null,
+    val message: String = "",
+    val busy: Boolean = false,
+    val isAdmin: Boolean = false,
+    val announceQueue: String? = null,
+    val issues: Map<String, String> = emptyMap(),
+)
+
+class QrisController(
+    private val auth: AuthRepository,
+    private val orders: OrderRepository,
+    private val payments: PaymentRepository,
+    runner: (() -> Unit) -> Unit = { it() },
+) : Controller<QrisState>(QrisState(), runner) {
+    private var loadingList = false
+
+    fun start() {
+        update { it.copy(message = "Memuat pesanan…") }
+        background { update { s -> s.copy(isAdmin = runCatching { auth.currentStaff()?.role == StaffRole.ADMIN }.getOrDefault(false)) } }
+        loadList(true)
+    }
+
+    fun selectStatus(status: String) { update { it.copy(status = status) }; loadList(true) }
+
+    /** Poll tick or manual refresh; ignored while a detail is open or a load is already in flight. */
+    fun loadList(manual: Boolean) {
+        if (state.selected != null || loadingList) return
+        loadingList = true
+        val requested = state.status
+        background {
+            val result = runCatching { orders.list(requested) }
+            loadingList = false
+            if (state.selected != null || requested != state.status) return@background
+            result.fold({ list -> update { it.copy(orders = list, message = "") } },
+                { e -> if (manual) update { it.copy(orders = emptyList(), message = message(e, "Gagal memuat pesanan.")) } })
+        }
+    }
+
+    fun open(code: String) {
+        update { it.copy(selected = PLACEHOLDER.copy(code = code), message = "Memuat $code…", refunds = null) }
+        background {
+            runCatching { orders.get(code) }.fold({ o -> update { it.copy(selected = o, message = "") } },
+                { e -> update { it.copy(selected = null, message = message(e, "Gagal memuat pesanan.")) } })
+        }
+    }
+
+    fun back() { update { it.copy(selected = null, refunds = null, message = "") }; loadList(true) }
+    fun noMessage() = update { it.copy(message = "") }
+    fun info(text: String) = update { it.copy(message = text) }
+
+    fun verify(order: QrisOrder, reference: String, amountRp: Long) = change(order) { payments.verifyQris(order.id, reference, amountRp) }
+    fun markNotFound(order: QrisOrder) = change(order) { payments.markNotFound(order.id) }
+    fun cancel(order: QrisOrder, reason: String) = change(order) { payments.cancelNotFound(order.id, reason) }
+    fun latePayment(order: QrisOrder, reference: String, amountRp: Long) = change(order) { payments.latePayment(order.id, reference, amountRp) }
+    fun linkDouble(order: QrisOrder, reference: String) = change(order) { payments.linkDoublePayment(order.id, reference) }
+    fun correct(order: QrisOrder, reason: String, kind: String, amountRp: Long, items: String) =
+        change(order) { payments.addCorrection(order.id, reason, kind, amountRp, items) }
+
+    fun noteIssue(order: QrisOrder, text: String) = update { it.copy(issues = it.issues + (order.id to text)) }
+
+    fun loadRefunds(order: QrisOrder) = background {
+        runCatching { payments.refunds(order.id) }.fold({ list -> update { it.copy(refunds = list, message = "") } },
+            { e -> update { it.copy(message = message(e, "Gagal memuat refund.")) } })
+    }
+
+    fun completeRefund(order: QrisOrder, refund: QrisRefund, method: String, reference: String) = background {
+        runCatching { payments.completeRefund(refund.id, method, reference) }.fold({ loadRefunds(order) },
+            { e -> update { it.copy(message = message(e, "Gagal menyelesaikan refund.")) } })
+    }
+
+    fun dismissQueue() { update { it.copy(announceQueue = null, selected = null) }; loadList(true) }
+
+    /** One mutating call at a time; announces the queue number when this action issued it. */
+    private fun change(order: QrisOrder, action: () -> QrisOrder) {
+        if (!claim({ it.busy }, { it.copy(busy = true, message = "Memproses…") })) return
+        background {
+            runCatching(action).fold({ updated ->
+                val firstQueue = updated.queueNumber != null && order.queueNumber == null
+                update { it.copy(busy = false, selected = updated, message = partialMessage(updated),
+                    announceQueue = if (firstQueue && updated.remainingDueRp <= 0) updated.queueNumber.toString() else it.announceQueue) }
+            }, { e -> update { it.copy(busy = false, message = message(e, "Aksi gagal.")) } })
+        }
+    }
+
+    private fun partialMessage(order: QrisOrder) =
+        if (order.remainingDueRp > 0 && order.paidRp > 0) "Pembayaran parsial berhasil. Sisa ${order.remainingDueRp}. Verifikasi penerimaan berikutnya dengan referensi berbeda." else ""
+
+    private companion object { val PLACEHOLDER = QrisOrder("", "", null, "", emptyList(), 0, 0, 0, 0, null) }
+}
+
+// ---------- Work queue
+
+data class WorkCard(val order: WorkOrder, val group: WorkGroupProgress)
+data class TicketPreview(val card: WorkCard, val lines: List<String>)
+
+data class WorkState(
+    val cards: List<WorkCard> = emptyList(),
+    val message: String = "",
+    val ticket: TicketPreview? = null,
+)
+
+class WorkQueueController(
+    private val fulfillment: FulfillmentRepository,
+    private val print: PrintRepository,
+    private val sync: SyncRepository,
+    runner: (() -> Unit) -> Unit = { it() },
+) : Controller<WorkState>(WorkState(), runner) {
+
+    fun refresh() {
+        update { it.copy(message = "Memuat…") }
+        background {
+            runCatching { fulfillment.queuedOrders() }.fold({ orders ->
+                val cards = orders.flatMap { o -> WorkRules.groupsOf(o).filter { !it.done }.map { WorkCard(o, it) } }
+                update { it.copy(cards = cards, message = if (cards.isEmpty()) "Tidak ada pesanan menunggu pengerjaan." else "") }
+            }, { e -> update { it.copy(message = message(e, "Gagal memuat antrean.")) } })
+        }
+    }
+
+    fun syncNow() {
+        update { it.copy(message = "Sinkronisasi…") }
+        background {
+            runCatching { sync.pull(); sync.push() }.fold({ refresh() },
+                { e -> update { it.copy(message = message(e, "Sinkronisasi gagal.")) } })
+        }
+    }
+
+    fun produce(card: WorkCard) = act { fulfillment.recordProduction(card.order.id, card.group.groupId) }
+    fun deliver(card: WorkCard) = act { fulfillment.recordDelivery(card.order.id, card.group.groupId) }
+
+    fun printTicket(card: WorkCard, reprint: Boolean) {
+        val lines = TicketBuilder.kitchenTicket(card.order, card.group.groupName, reprint)
+        update { it.copy(ticket = TicketPreview(card, lines)) }
+        background {
+            runCatching {
+                print.queue(card.order, card.group, lines, reprint)
+                fulfillment.recordDispatch(card.order.id, card.group.groupId, reprint)
+            }.onFailure { e -> update { it.copy(message = message(e, "Gagal mengantre cetak.")) } }
+        }
+    }
+
+    fun markPrinted(card: WorkCard) = background { print.markPrinted(card.order, card.group) }
+    fun dismissTicket() = update { it.copy(ticket = null) }
+
+    private fun act(block: () -> Unit) = background {
+        runCatching(block).onFailure { e -> update { it.copy(message = message(e, "Aksi gagal.")) } }
+        refresh()
+    }
+}
+
+// ---------- Emergency note
+
+data class EmergencyState(val busy: Boolean = false, val message: String = "")
+
+class EmergencyNoteController(
+    private val fulfillment: FulfillmentRepository,
+    private val ids: IdGenerator,
+    runner: (() -> Unit) -> Unit = { it() },
+) : Controller<EmergencyState>(EmergencyState(), runner) {
+    private var noteId: String? = null
+
+    fun save(code: String, items: String) {
+        if (code.isBlank() || items.isBlank()) return update { it.copy(message = "Kode pesanan asal dan rincian kejadian wajib diisi.") }
+        if (!claim({ it.busy }, { it.copy(busy = true, message = "") })) return
+        background {
+            val id = noteId ?: ids.next().also { noteId = it }
+            runCatching { fulfillment.recordEmergencyNote(id, code.trim(), items.trim()) }.fold(
+                { noteId = null; update { EmergencyState(message = "Catatan darurat tersimpan.") } },
+                { e -> update { EmergencyState(message = message(e, "Gagal menyimpan.")) } })
+        }
+    }
+}

@@ -1,0 +1,77 @@
+package com.thekujie.pos.domain
+
+data class QrisOption(val name: String, val priceRp: Long)
+data class QrisItem(val name: String, val quantity: Int, val notes: String, val options: List<QrisOption>, val unitPriceRp: Long, val lineTotalRp: Long)
+data class QrisOrder(
+    val id: String,
+    val code: String,
+    val tableName: String?,
+    val serviceType: String,
+    val items: List<QrisItem>,
+    val takeawayFeeRp: Long,
+    val totalDueRp: Long,
+    val paidRp: Long,
+    val remainingDueRp: Long,
+    val queueNumber: Int?,
+    val orderStatus: String = "awaiting_verification",
+    val paymentStatus: String = "unpaid",
+    val cancelReason: String = ""
+)
+
+data class QrisRefund(val id: String, val amountRp: Long, val reason: String, val status: String, val doneMethod: String, val doneRef: String)
+
+
+data class Staff(val id: String, val username: String, val name: String, val role: StaffRole)
+data class SessionInfo(val id: String, val status: SessionStatus, val openingCashRp: Long, val closingCashRp: Long?)
+data class MenuEntry(val id: String, val name: String, val priceRp: Long)
+data class PosSettings(val roundingMode: String, val roundingMultipleRp: Long, val takeawayFeeRp: Long)
+data class ClosingStatus(val barrierCount: Int)
+
+sealed interface OpenOutcome {
+    data class Opened(val session: SessionInfo) : OpenOutcome
+    data object AlreadyOpen : OpenOutcome
+    data class Failed(val message: String) : OpenOutcome
+}
+
+/** [actionId] and [orderId] are minted once per sale attempt; retries and the offline fallback reuse them. */
+data class CashSaleDraft(
+    val actionId: String,
+    val orderId: String,
+    val serviceType: String,
+    val items: List<Pair<String, Int>>,
+    val acceptedTotalRp: Long,
+    val cashTenderedRp: Long,
+) {
+    fun sameContent(other: CashSaleDraft) = copy(actionId = other.actionId, orderId = other.orderId) == other
+}
+
+/** Server definitively refused the sale: nothing was applied, so the draft may be discarded. */
+class SaleRejected(message: String) : Exception(message)
+
+sealed interface SaleOutcome {
+    data class Accepted(val queueNumber: Int?) : SaleOutcome
+    data object Queued : SaleOutcome
+}
+
+data class WorkItem(val name: String, val quantity: Int, val notes: String, val options: List<String>, val groupId: String)
+data class WorkOrder(val id: String, val code: String, val queueNumber: Int?, val tableName: String?, val items: List<WorkItem>)
+
+/** Pure ECO80BT 58mm ticket text. */
+object TicketBuilder {
+    const val WIDTH = 32
+
+    fun kitchenTicket(order: WorkOrder, groupName: String, reprint: Boolean): List<String> {
+        val lines = mutableListOf<String>()
+        if (reprint) lines.add("*** CETAK ULANG ***")
+        lines.add(order.queueNumber?.let { "ANTREAN $it" } ?: order.code)
+        lines.add(order.tableName?.let { "MEJA $it" } ?: "BAWA PULANG")
+        lines.add("== $groupName ==")
+        for (item in order.items) {
+            if (item.groupId.isNotBlank() && item.groupId != groupName) continue
+            lines.add("${item.quantity}x ${item.name}")
+            if (item.notes.isNotBlank()) lines.add("   catatan: ${item.notes}")
+            item.options.forEach { lines.add("   + $it") }
+        }
+        return lines
+    }
+}

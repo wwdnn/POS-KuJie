@@ -1,26 +1,10 @@
 package com.thekujie.pos.data
 
+import com.thekujie.pos.domain.QrisItem
+import com.thekujie.pos.domain.QrisOption
+import com.thekujie.pos.domain.QrisOrder
+import com.thekujie.pos.domain.QrisRefund
 import org.json.JSONObject
-
-data class QrisOption(val name: String, val priceRp: Long)
-data class QrisItem(val name: String, val quantity: Int, val notes: String, val options: List<QrisOption>, val unitPriceRp: Long, val lineTotalRp: Long)
-data class QrisOrder(
-    val id: String,
-    val code: String,
-    val tableName: String?,
-    val serviceType: String,
-    val items: List<QrisItem>,
-    val takeawayFeeRp: Long,
-    val totalDueRp: Long,
-    val paidRp: Long,
-    val remainingDueRp: Long,
-    val queueNumber: Int?,
-    val orderStatus: String = "awaiting_verification",
-    val paymentStatus: String = "unpaid",
-    val cancelReason: String = ""
-)
-
-data class QrisRefund(val id: String, val amountRp: Long, val reason: String, val status: String, val doneMethod: String, val doneRef: String)
 
 object QrisRefundParser {
     fun refund(json: JSONObject): QrisRefund = QrisRefund(

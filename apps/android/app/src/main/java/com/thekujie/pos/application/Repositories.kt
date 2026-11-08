@@ -1,0 +1,78 @@
+package com.thekujie.pos.application
+
+import com.thekujie.pos.domain.ClosingStatus
+import com.thekujie.pos.domain.CashSaleDraft
+import com.thekujie.pos.domain.LoginCredentials
+import com.thekujie.pos.domain.MenuEntry
+import com.thekujie.pos.domain.OpenOutcome
+import com.thekujie.pos.domain.OpeningSummary
+import com.thekujie.pos.domain.PosSettings
+import com.thekujie.pos.domain.QrisOrder
+import com.thekujie.pos.domain.QrisRefund
+import com.thekujie.pos.domain.SaleOutcome
+import com.thekujie.pos.domain.SessionInfo
+import com.thekujie.pos.domain.Staff
+import com.thekujie.pos.domain.WorkGroupProgress
+import com.thekujie.pos.domain.WorkOrder
+
+/** Feature repository contracts. All calls block; controllers decide the thread. Failures throw. */
+interface AuthRepository {
+    fun login(credentials: LoginCredentials): Staff
+    /** null when signed out or the server rejected the token. */
+    fun currentStaff(): Staff?
+    fun logout()
+}
+
+interface SessionRepository {
+    /** Server session, else the last local one (carries the previous closing cash); null on a fresh install. */
+    fun current(): SessionInfo?
+    fun open(summary: OpeningSummary, actionId: String, sessionId: String): OpenOutcome
+}
+
+interface CatalogRepository {
+    fun menu(): List<MenuEntry>
+    fun settings(): PosSettings
+}
+
+interface OrderRepository {
+    fun list(status: String): List<QrisOrder>
+    fun get(code: String): QrisOrder
+}
+
+interface PaymentRepository {
+    fun verifyQris(orderId: String, reference: String, amountRp: Long): QrisOrder
+    fun markNotFound(orderId: String): QrisOrder
+    fun cancelNotFound(orderId: String, reason: String): QrisOrder
+    fun latePayment(orderId: String, reference: String, amountRp: Long): QrisOrder
+    fun linkDoublePayment(orderId: String, reference: String): QrisOrder
+    fun refunds(orderId: String): List<QrisRefund>
+    fun completeRefund(refundId: String, method: String, reference: String): QrisRefund
+    fun addCorrection(orderId: String, reason: String, kind: String, amountRp: Long, itemLines: String): QrisOrder
+}
+
+interface FulfillmentRepository {
+    fun queuedOrders(): List<WorkOrder>
+    fun recordProduction(orderId: String, groupId: String)
+    fun recordDelivery(orderId: String, groupId: String)
+    fun recordDispatch(orderId: String, groupId: String, reprint: Boolean)
+    fun recordEmergencyNote(noteId: String, originalOrderCode: String, items: String)
+}
+
+interface CashRepository {
+    /** Online first; network failure or unknown commit falls back to the outbox with the same action ID. */
+    fun recordSale(draft: CashSaleDraft): SaleOutcome
+    fun closingCheck(sessionId: String): ClosingStatus
+    /** Returns the new count ID. */
+    fun recordCount(physicalRp: Long): String
+    fun close(sessionId: String, countId: String)
+}
+
+interface PrintRepository {
+    fun queue(order: WorkOrder, group: WorkGroupProgress, lines: List<String>, reprint: Boolean)
+    fun markPrinted(order: WorkOrder, group: WorkGroupProgress)
+}
+
+interface SyncRepository {
+    fun pull(): Int
+    fun push()
+}

@@ -1,0 +1,108 @@
+package com.thekujie.pos.application
+
+import com.thekujie.pos.data.ApiFailure
+import com.thekujie.pos.data.ApiResult
+import com.thekujie.pos.domain.*
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
+
+private class Ids : IdGenerator { var n = 0; override fun next() = "id${++n}" }
+
+private class FakeCash(var script: MutableList<() -> SaleOutcome>) : CashRepository {
+    val drafts = mutableListOf<CashSaleDraft>()
+    override fun recordSale(draft: CashSaleDraft): SaleOutcome { drafts += draft; return script.removeAt(0)() }
+    override fun closingCheck(sessionId: String) = ClosingStatus(2)
+    override fun recordCount(physicalRp: Long) = "count1"
+    override fun close(sessionId: String, countId: String) {}
+}
+
+private class FakeCatalog : CatalogRepository {
+    override fun menu() = listOf(MenuEntry("m1", "Kopi", 20000))
+    override fun settings() = PosSettings("up", 1000, 2000)
+}
+
+private class FakeSessions(var session: SessionInfo? = null, val open: () -> OpenOutcome = { OpenOutcome.Opened(SessionInfo("s", SessionStatus.AKTIF, 0, null)) }) : SessionRepository {
+    val opens = mutableListOf<Pair<String, String>>()
+    override fun current() = session
+    override fun open(summary: OpeningSummary, actionId: String, sessionId: String): OpenOutcome { opens += actionId to sessionId; return open() }
+}
+
+private class FakeAuth(var staff: Staff? = Staff("u", "k", "Kasir", StaffRole.KASIR), var fail: Boolean = false) : AuthRepository {
+    override fun login(credentials: LoginCredentials): Staff = if (fail) error("Kata sandi salah.") else staff!!
+    override fun currentStaff() = staff
+    override fun logout() {}
+}
+
+class ControllersTest {
+    private fun pos(cash: FakeCash, ids: Ids = Ids()) = PosCashController(FakeCatalog(), cash, FakeSessions(), ids).apply {
+        load(); add(MenuEntry("m1", "Kopi", 20000)); setTendered("50000")
+    }
+
+    @Test fun cashSaleKeepsActionIdWhenResendingSameCart() {
+        val cash = FakeCash(mutableListOf({ throw RuntimeException("timeout") }, { SaleOutcome.Accepted(7) }))
+        val c = pos(cash)
+        c.submit()
+        assertTrue(c.state.cart.isNotEmpty(), "failed sale keeps cart for retry")
+        c.submit()
+        assertEquals(2, cash.drafts.size)
+        assertEquals(cash.drafts[0].actionId, cash.drafts[1].actionId)
+        assertEquals(cash.drafts[0].orderId, cash.drafts[1].orderId)
+        assertTrue(c.state.cart.isEmpty()); assertEquals("Tersimpan. Antrean #7", c.state.message)
+    }
+
+    @Test fun changedCartGetsNewIdsAndRejectionDropsDraft() {
+        val cash = FakeCash(mutableListOf({ throw SaleRejected("Total berubah") }, { SaleOutcome.Queued }))
+        val c = pos(cash)
+        c.submit(); c.add(MenuEntry("m1", "Kopi", 20000)); c.setTendered("50000"); c.submit()
+        assertNotEquals(cash.drafts[0].actionId, cash.drafts[1].actionId)
+        assertEquals("Server tidak terjangkau. Penjualan disimpan lokal, akan disinkronkan.", c.state.message)
+    }
+
+    @Test fun shortTenderBlocksSubmitWithoutCallingRepository() {
+        val cash = FakeCash(mutableListOf())
+        val c = pos(cash); c.setTendered("1000"); c.submit()
+        assertTrue(cash.drafts.isEmpty()); assertTrue(c.state.message.startsWith("Uang diterima kurang"))
+    }
+
+    @Test fun busyBlocksSecondSubmit() {
+        val queue = mutableListOf<() -> Unit>()
+        val cash = FakeCash(mutableListOf({ SaleOutcome.Queued }))
+        val c = PosCashController(FakeCatalog(), cash, FakeSessions(), Ids(), runner = { queue += it })
+        c.add(MenuEntry("m1", "Kopi", 20000)); c.setTendered("50000")
+        c.submit(); c.submit()
+        assertEquals(1, queue.size, "second tap ignored while first is in flight")
+        queue.single()()
+        assertFalse(c.state.busy)
+    }
+
+    @Test fun loginValidatesThenReportsServerError() {
+        val c = LoginController(FakeAuth(fail = true))
+        c.submit(LoginCredentials("", "x")); assertEquals("Nama pengguna wajib diisi.", c.state.error)
+        c.submit(LoginCredentials("k", "x")); assertEquals("Kata sandi salah.", c.state.error); assertFalse(c.state.busy)
+        val ok = LoginController(FakeAuth()); ok.submit(LoginCredentials("k", "x")); assertTrue(ok.state.signedIn)
+    }
+
+    @Test fun mainSignsOutWhenNoStaffAndHidesCounterForOtherRoles() {
+        val out = MainController(FakeAuth(staff = null), FakeSessions(), Ids()); out.refresh()
+        assertTrue(out.state.signedOut)
+        val other = MainController(FakeAuth(Staff("u", "d", "Dapur", StaffRole.LAINNYA)), FakeSessions(), Ids()); other.refresh()
+        assertFalse(other.state.counterVisible); assertFalse(other.state.canOpen)
+    }
+
+    @Test fun openingRetryReusesIdsAndRequiresReasonForDifference() {
+        val closed = SessionInfo("s0", SessionStatus.DITUTUP, 0, 100000)
+        val sessions = FakeSessions(closed, open = { throw RuntimeException("timeout") })
+        val c = MainController(FakeAuth(), sessions, Ids()); c.refresh()
+        c.confirmOpening("90000", ""); assertEquals("Alasan selisih wajib diisi.", c.state.message); assertTrue(sessions.opens.isEmpty())
+        c.confirmOpening("90000", "salah hitung"); c.confirmOpening("90000", "salah hitung")
+        assertEquals(sessions.opens[0], sessions.opens[1])
+        assertEquals("timeout", c.state.message)
+    }
+
+    @Test fun apiFailureTypeCarriesResult() {
+        assertTrue(ApiFailure(ApiResult.Unauthorized, "x").result is ApiResult.Unauthorized)
+    }
+}

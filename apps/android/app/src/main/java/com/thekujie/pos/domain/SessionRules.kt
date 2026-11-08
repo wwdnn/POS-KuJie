@@ -3,7 +3,6 @@ package com.thekujie.pos.domain
 enum class StaffRole { KASIR, ADMIN, LAINNYA }
 enum class SessionStatus { BELUM_DIBUKA, AKTIF, BERHENTI_MENERIMA, CLOSING_TERTUNDA, DITUTUP }
 
-data class ActionEnvelope(val action_id: String, val type: String, val payload: Map<String, String>)
 data class LoginCredentials(val username: String, val password: String)
 data class OpeningSummary(val openingCash: Long, val previousClosingCash: Long?, val difference: Long?, val reason: String?)
 
@@ -15,7 +14,18 @@ object LoginValidator {
     }
 }
 
+data class OpeningPreview(val cashRp: Long?, val differenceRp: Long?) {
+    val needsReason get() = differenceRp != null && differenceRp != 0L
+}
+
 object SessionRules {
+    fun preview(cashText: String, previousClosingCash: Long?): OpeningPreview {
+        val cash = cashText.toLongOrNull()
+        return OpeningPreview(cash, if (cash != null && previousClosingCash != null) cash - previousClosingCash else null)
+    }
+
+    fun canUseCounter(role: StaffRole): Boolean = role == StaffRole.KASIR || role == StaffRole.ADMIN
+
     fun label(status: SessionStatus): String = when (status) {
         SessionStatus.BELUM_DIBUKA -> "POS belum dibuka"
         SessionStatus.AKTIF -> "Aktif menerima pesanan"

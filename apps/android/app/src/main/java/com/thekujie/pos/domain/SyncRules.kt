@@ -56,6 +56,10 @@ object WorkRules {
     fun canDeliver(progress: WorkGroupProgress): Boolean =
         progress.producedQty >= progress.totalQty && progress.deliveredQty < progress.totalQty
 
+    fun groupsOf(order: WorkOrder): List<WorkGroupProgress> =
+        order.items.groupingBy { it.groupId.ifBlank { "umum" } }.fold(0) { sum, item -> sum + item.quantity }
+            .map { (gid, qty) -> WorkGroupProgress(order.id, order.code, order.queueNumber, gid, gid, qty, 0, 0) }
+
     fun orderComplete(groups: List<WorkGroupProgress>): Boolean =
         groups.isNotEmpty() && groups.all { it.done }
 }

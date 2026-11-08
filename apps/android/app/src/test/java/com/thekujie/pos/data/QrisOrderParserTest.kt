@@ -1,5 +1,6 @@
 package com.thekujie.pos.data
 
+import com.thekujie.pos.domain.QrisOrder
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import org.json.JSONObject
