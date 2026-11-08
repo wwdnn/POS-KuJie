@@ -1,17 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent" android:layout_height="match_parent"
-    android:gravity="center" android:orientation="vertical" android:padding="32dp">
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:text="Masuk ke The Kujie POS" android:textSize="28sp" />
-    <EditText android:id="@+id/username" android:layout_width="320dp" android:layout_height="wrap_content"
-        android:hint="Nama pengguna" android:inputType="text" />
-    <EditText android:id="@+id/password" android:layout_width="320dp" android:layout_height="wrap_content"
-        android:hint="Kata sandi" android:inputType="textPassword" />
-    <TextView android:id="@+id/login_error" android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:textColor="#B00020" />
-    <TextView android:id="@+id/login_progress" android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:text="Mengirim…" android:visibility="gone" />
-    <Button android:id="@+id/login_button" android:layout_width="320dp" android:layout_height="wrap_content"
-        android:text="Masuk" />
+    android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/cream"
+    android:fitsSystemWindows="true" android:gravity="center">
+    <ScrollView android:layout_width="match_parent" android:layout_height="wrap_content" android:fillViewport="false">
+        <LinearLayout android:layout_width="360dp" android:layout_height="wrap_content" android:layout_gravity="center"
+            android:background="@drawable/bg_card" android:orientation="vertical" android:padding="@dimen/space_5">
+            <TextView style="@style/TextTitle" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="@string/login_title" />
+            <EditText android:id="@+id/username" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/space_4" android:minHeight="@dimen/touch" android:hint="@string/login_username"
+                android:autofillHints="username" android:inputType="text" android:imeOptions="actionNext" />
+            <EditText android:id="@+id/password" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:minHeight="@dimen/touch" android:hint="@string/login_password" android:autofillHints="password"
+                android:inputType="textPassword" android:imeOptions="actionDone" />
+            <CheckBox android:id="@+id/show_password" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:minHeight="@dimen/touch" android:text="@string/login_show_password" />
+            <TextView android:id="@+id/login_error" style="@style/TextBody" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:textColor="@color/error" />
+            <TextView android:id="@+id/login_progress" style="@style/TextCaption" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:text="@string/login_busy" android:visibility="gone" />
+            <Button android:id="@+id/login_button" style="@style/ButtonPrimary" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:layout_marginTop="@dimen/space_3" android:text="@string/login_submit" />
+        </LinearLayout>
+    </ScrollView>
 </LinearLayout>

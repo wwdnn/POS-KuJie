@@ -232,6 +232,11 @@ func (a *API) current(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	session, err := a.services.OperationalSession.Current(r.Context())
+	if errors.Is(err, application.ErrNoOpenSession) {
+		// Absence is a normal state: clients must overwrite any cached session with it.
+		respond(w, r, 200, domain.OperationalSession{Status: domain.NotOpen})
+		return
+	}
 	if err != nil {
 		problem(w, 500, "INTERNAL_ERROR", "Kesalahan server", "Sesi tidak dapat dibaca.")
 		return

@@ -96,3 +96,12 @@ Status verifikasi awal: unit test JVM ditulis tetapi belum dijalankan saat toolc
 - Rollback/transisi: layar kasir lama dipindah ke `LegacyMainActivity` dan dibuka dari tombol di panel POS, sampai T051/T052 menggantikannya. Panel Antrean membuka `WorkQueueActivity` lama.
 - Verifikasi: 40 unit test (5 tes shell baru), `lintDebug`, `assembleDebug`, `assembleRelease`, 5 tes instrumented di SM-A325F, `make lint`. Portrait gate diperiksa lewat screenshot di HP. Shell landscape setelah login belum dilihat (butuh login manual).
 - Belum: tablet fisik, panel Menu/Kas/Riwayat/Setting (placeholder, T054 sampai T057), isi panel POS dan Antrean (T052, T053).
+
+## T051. Login dan opening dalam arsitektur baru
+
+- Login: layout baru memakai token, field autofill, tombol tampilkan kata sandi, state sibuk/error. Login tidak membuka sesi otomatis.
+- Opening pindah ke panel POS di shell: status sesi, saldo closing sebelumnya, kas awal (Rp0 sah), alasan selisih wajib saat berbeda, ID aksi dan sesi dipakai ulang saat hasil tak pasti. Sesi yang sudah aktif hanya dilanjutkan, tombol buka tersembunyi. Role selain kasir/admin tidak bisa membuka.
+- `LegacyMainActivity` dan layoutnya dihapus (paritas tercapai). Panel POS membuka kasir tunai, panel Antrean membuka antrean dan verifikasi QRIS.
+- Server: `GET /staff/operational-sessions/current` mengembalikan 500 saat belum ada sesi. Sekarang 200 dengan status `not_open`, sesuai spec (menimpa cache klien). Tes server baru.
+- Verifikasi: 42 unit, `lintDebug`, `assembleRelease`, 5 instrumented, tes `httpapi` (termasuk buka sesi serentak), `make lint`. UAT layar dilakukan user di HP.
+- Catatan dev: server :8080 lama memakai DB `thekujie_test`. Server dev baru di :8081 (DB `thekujie_dev`), HP lewat `adb reverse 8081`.

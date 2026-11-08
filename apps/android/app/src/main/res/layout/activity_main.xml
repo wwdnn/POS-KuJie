@@ -65,7 +65,35 @@
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:id="@+id/panel_title" style="@style/TextTitle" />
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:id="@+id/panel_body" style="@style/TextBody"
                     android:layout_marginTop="@dimen/space_2" />
+                <LinearLayout android:id="@+id/session_box" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:orientation="vertical" android:visibility="gone">
+                    <TextView android:id="@+id/session_status" style="@style/TextChip" android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" android:layout_marginStart="0dp" android:layout_marginTop="@dimen/space_3" />
+                    <TextView android:id="@+id/session_error" style="@style/TextBody" android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" android:layout_marginTop="@dimen/space_2" android:textColor="@color/error" />
+                    <Button android:id="@+id/open_button" style="@style/ButtonPrimary" android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" android:layout_marginTop="@dimen/space_3" android:text="@string/open_session" />
+                    <LinearLayout android:id="@+id/opening_panel" android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_3" android:background="@drawable/bg_card" android:orientation="vertical"
+                        android:padding="@dimen/space_4" android:visibility="gone">
+                        <TextView style="@style/TextTitle" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                            android:text="@string/opening_title" />
+                        <TextView android:id="@+id/previous_balance" style="@style/TextBody" android:layout_width="wrap_content"
+                            android:layout_height="wrap_content" android:layout_marginTop="@dimen/space_2" />
+                        <EditText android:id="@+id/opening_cash" android:layout_width="match_parent" android:layout_height="wrap_content"
+                            android:minHeight="@dimen/touch" android:hint="@string/opening_cash_hint" android:inputType="number" />
+                        <EditText android:id="@+id/discrepancy_reason" android:layout_width="match_parent" android:layout_height="wrap_content"
+                            android:minHeight="@dimen/touch" android:hint="@string/opening_reason_hint" android:inputType="textMultiLine"
+                            android:visibility="gone" />
+                        <TextView android:id="@+id/opening_summary" style="@style/TextBody" android:layout_width="wrap_content"
+                            android:layout_height="wrap_content" android:layout_marginTop="@dimen/space_2" />
+                        <Button android:id="@+id/confirm_button" style="@style/ButtonPrimary" android:layout_width="wrap_content"
+                            android:layout_height="wrap_content" android:layout_marginTop="@dimen/space_3" android:text="@string/opening_confirm" />
+                    </LinearLayout>
+                </LinearLayout>
                 <Button android:layout_width="wrap_content" android:layout_height="wrap_content" android:id="@+id/panel_action" style="@style/ButtonPrimary"
+                    android:layout_marginTop="@dimen/space_4" android:visibility="gone" />
+                <Button android:layout_width="wrap_content" android:layout_height="wrap_content" android:id="@+id/panel_action2" style="@style/ButtonPrimary"
                     android:layout_marginTop="@dimen/space_4" android:visibility="gone" />
             </LinearLayout>
         </ScrollView>

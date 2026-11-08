@@ -7,17 +7,29 @@ import android.view.View
 import android.widget.Button
 import android.widget.TextView
 import com.thekujie.pos.R
+import com.thekujie.pos.application.IdGenerator
+import com.thekujie.pos.application.MainController
+import com.thekujie.pos.application.MainState
 import com.thekujie.pos.application.ShellController
 import com.thekujie.pos.data.PosServices
 import com.thekujie.pos.domain.Destination
 import com.thekujie.pos.domain.ShellState
 import com.thekujie.pos.domain.StaffRole
+import com.thekujie.pos.domain.SessionRules
+import android.text.Editable
+import android.text.TextWatcher
+import android.widget.EditText
+import java.text.NumberFormat
+import java.util.Locale
+import java.util.UUID
 import java.util.concurrent.Executors
 
 /** One shell Activity: sidebar swaps the content panel, never stacks Activities. */
 class MainActivity : Activity() {
     private val executor = Executors.newSingleThreadExecutor()
     private lateinit var controller: ShellController
+    private lateinit var session: MainController
+    private val rupiah = NumberFormat.getCurrencyInstance(Locale.forLanguageTag("id-ID"))
 
     private val nav = mapOf(
         Destination.POS to R.id.nav_pos, Destination.QUEUE to R.id.nav_queue, Destination.MENU to R.id.nav_menu,
@@ -34,13 +46,46 @@ class MainActivity : Activity() {
         controller = ShellController(repositories.auth, repositories.sync, start ?: Destination.POS, executor.runner())
         nav.forEach { (destination, id) -> findViewById<View>(id).setOnClickListener { controller.select(destination) } }
         findViewById<View>(R.id.logout_button).setOnClickListener { controller.logout() }
+        session = MainController(repositories.auth, repositories.session, IdGenerator { UUID.randomUUID().toString() }, executor.runner())
+        findViewById<View>(R.id.open_button).setOnClickListener { session.showOpening() }
+        findViewById<View>(R.id.confirm_button).setOnClickListener {
+            session.confirmOpening(cashText(), findViewById<EditText>(R.id.discrepancy_reason).text.toString())
+        }
+        findViewById<EditText>(R.id.opening_cash).addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = renderSession(session.state)
+            override fun afterTextChanged(s: Editable?) {}
+        })
         bind(controller, ::render)
-        controller.refresh()
+        session.onState = { state -> runOnUiThread { if (!isFinishing && !isDestroyed) renderSession(state) } }
+        refresh()
+    }
+
+    private fun refresh() { controller.refresh(); session.refresh() }
+
+    private fun cashText() = findViewById<EditText>(R.id.opening_cash).text.toString()
+
+    private fun renderSession(state: MainState) {
+        fun show(id: Int, visible: Boolean) { findViewById<View>(id).visibility = if (visible) View.VISIBLE else View.GONE }
+        val onPos = controller.state.destination == Destination.POS && controller.state.hasAccess
+        show(R.id.session_box, onPos)
+        findViewById<TextView>(R.id.session_status).text = SessionRules.label(state.status)
+        findViewById<TextView>(R.id.session_error).text = state.message
+        show(R.id.open_button, state.canOpen && !state.openingVisible)
+        show(R.id.opening_panel, state.canOpen && state.openingVisible)
+        findViewById<View>(R.id.confirm_button).isEnabled = !state.busy
+        findViewById<TextView>(R.id.previous_balance).text = getString(R.string.previous_balance,
+            state.previousClosingCash?.let(rupiah::format) ?: getString(R.string.unavailable))
+        val preview = SessionRules.preview(cashText(), state.previousClosingCash)
+        findViewById<TextView>(R.id.opening_summary).text = if (preview.cashRp == null) getString(R.string.opening_none)
+            else getString(R.string.opening_summary, rupiah.format(preview.cashRp),
+                preview.differenceRp?.let(rupiah::format) ?: getString(R.string.unavailable))
+        show(R.id.discrepancy_reason, preview.needsReason)
     }
 
     override fun onResume() {
         super.onResume()
-        if (::controller.isInitialized) controller.refresh()
+        if (::controller.isInitialized) refresh()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -60,10 +105,17 @@ class MainActivity : Activity() {
         val action = findViewById<Button>(R.id.panel_action)
         title.setText(titleOf(state.destination))
         action.visibility = View.GONE
+        val action2 = findViewById<Button>(R.id.panel_action2)
+        action2.visibility = View.GONE
+        renderSession(session.state)
         if (!state.hasAccess) { body.setText(R.string.no_access); return }
         when (state.destination) {
-            Destination.POS -> { body.setText(R.string.pos_body); showAction(action, R.string.open_legacy, LegacyMainActivity::class.java) }
-            Destination.QUEUE -> { body.setText(R.string.queue_body); showAction(action, R.string.open_queue, WorkQueueActivity::class.java) }
+            Destination.POS -> { body.setText(R.string.pos_body); showAction(action, R.string.open_pos, PosCashActivity::class.java) }
+            Destination.QUEUE -> {
+                body.setText(R.string.queue_body)
+                showAction(action, R.string.open_queue, WorkQueueActivity::class.java)
+                showAction(action2, R.string.open_verification, QrisVerificationActivity::class.java)
+            }
             else -> body.setText(R.string.soon)
         }
     }

@@ -102,6 +102,23 @@ class ControllersTest {
         assertEquals("timeout", c.state.message)
     }
 
+    @Test fun zeroOpeningIsValidAndExistingSessionContinuesWithoutOpening() {
+        val sessions = FakeSessions(null)
+        val first = MainController(FakeAuth(), sessions, Ids()); first.refresh()
+        first.confirmOpening("0", ""); assertEquals(1, sessions.opens.size)
+        val active = FakeSessions(SessionInfo("s1", SessionStatus.AKTIF, 0, null))
+        val resumed = MainController(FakeAuth(), active, Ids()); resumed.refresh()
+        assertFalse(resumed.state.canOpen); assertTrue(resumed.state.counterVisible)
+    }
+
+    @Test fun loginNeverOpensASession() {
+        val sessions = FakeSessions(null)
+        LoginController(FakeAuth()).submit(LoginCredentials("kasir", "rahasia"))
+        assertTrue(sessions.opens.isEmpty())
+        assertTrue(SessionRules.canOpen(SessionStatus.BELUM_DIBUKA, StaffRole.KASIR))
+        assertFalse(SessionRules.canOpen(SessionStatus.BELUM_DIBUKA, StaffRole.LAINNYA))
+    }
+
     @Test fun apiFailureTypeCarriesResult() {
         assertTrue(ApiFailure(ApiResult.Unauthorized, "x").result is ApiResult.Unauthorized)
     }

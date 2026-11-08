@@ -178,3 +178,12 @@ func authedJSON(t *testing.T, h http.Handler, method, path, token string, body a
 func fmtStatus(code int) string {
 	return http.StatusText(code) + "(" + strconv.Itoa(code) + ")"
 }
+
+// No shift is a normal state, not a failure: clients overwrite their cache with it.
+func TestCurrentSessionWithoutShiftIsNotOpen(t *testing.T) {
+	h, _ := newTestAPI(t)
+	w := doRequest(t, h, http.MethodGet, "/api/v1/staff/operational-sessions/current", loginAs(t, h, "admin"), "")
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"status":"not_open"`) {
+		t.Fatalf("current=%d %s", w.Code, w.Body.String())
+	}
+}

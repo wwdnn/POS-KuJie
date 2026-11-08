@@ -23,6 +23,12 @@ class LoginActivity : Activity() {
         val username = findViewById<EditText>(R.id.username)
         val password = findViewById<EditText>(R.id.password)
         val button = findViewById<Button>(R.id.login_button)
+        findViewById<android.widget.CheckBox>(R.id.show_password).setOnCheckedChangeListener { _, shown ->
+            val keep = password.selectionEnd
+            password.inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                if (shown) android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD else android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            password.setSelection(keep.coerceAtLeast(0))
+        }
         bind(controller) { state ->
             findViewById<TextView>(R.id.login_error).text = state.error
             findViewById<View>(R.id.login_progress).visibility = if (state.busy) View.VISIBLE else View.GONE

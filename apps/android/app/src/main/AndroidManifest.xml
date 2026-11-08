@@ -6,7 +6,6 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
-        <activity android:name=".ui.LegacyMainActivity" android:exported="false" android:screenOrientation="landscape" />
         <activity android:name=".ui.LoginActivity" android:exported="false" android:screenOrientation="landscape" />
         <activity android:name=".ui.QrisVerificationActivity" android:exported="false" android:screenOrientation="landscape" />
         <activity android:name=".ui.WorkQueueActivity" android:exported="false" android:screenOrientation="landscape" />
