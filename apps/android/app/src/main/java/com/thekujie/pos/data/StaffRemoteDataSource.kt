@@ -1,5 +1,6 @@
 package com.thekujie.pos.data
 
+import com.thekujie.pos.domain.Catalog
 import com.thekujie.pos.domain.LoginCredentials
 import com.thekujie.pos.domain.OpeningSummary
 import com.thekujie.pos.domain.PushOutcome
@@ -79,7 +80,7 @@ class StaffRemoteDataSource(private val client: ApiClient) {
         JSONObject().put("reason", reason).put("kind", kind).put("amount_rp", amountRp).put("item_lines", itemLines)) { QrisOrderParser.updated(it) }
 
     fun settings(): SettingsDto = client.call("GET", "/api/v1/staff/settings", parse = ApiParsers::settings).orThrow()
-    fun catalog(): List<CatalogMenu> = client.call("GET", "/api/v1/customer/catalog", authenticated = false, parse = ApiParsers::catalog).orThrow()
+    fun catalog(): Catalog = client.call("GET", "/api/v1/customer/catalog", authenticated = false, parse = ApiParsers::catalog).orThrow()
     fun closingCheck(sessionId: String): ClosingCheck = call("GET", "/operational-sessions/$sessionId/closing-check", parse = ApiParsers::closingCheck)
     fun recordCashCount(accountId: String, physicalRp: Long): CashCount =
         call("POST", "/cash-counts", JSONObject().put("account_id", accountId).put("physical_amount_rp", physicalRp), ApiParsers::cashCount)

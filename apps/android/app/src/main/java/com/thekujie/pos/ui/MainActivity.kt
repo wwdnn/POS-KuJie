@@ -10,6 +10,9 @@ import com.thekujie.pos.R
 import com.thekujie.pos.application.IdGenerator
 import com.thekujie.pos.application.MainController
 import com.thekujie.pos.application.MainState
+import com.thekujie.pos.application.PosCashController
+import com.thekujie.pos.domain.SessionStatus
+import android.widget.FrameLayout
 import com.thekujie.pos.application.ShellController
 import com.thekujie.pos.data.PosServices
 import com.thekujie.pos.domain.Destination
@@ -29,6 +32,8 @@ class MainActivity : Activity() {
     private val executor = Executors.newSingleThreadExecutor()
     private lateinit var controller: ShellController
     private lateinit var session: MainController
+    private var pos: PosPanel? = null
+    private var posController: PosCashController? = null
     private val rupiah = NumberFormat.getCurrencyInstance(Locale.forLanguageTag("id-ID"))
 
     private val nav = mapOf(
@@ -68,6 +73,10 @@ class MainActivity : Activity() {
     private fun renderSession(state: MainState) {
         fun show(id: Int, visible: Boolean) { findViewById<View>(id).visibility = if (visible) View.VISIBLE else View.GONE }
         val onPos = controller.state.destination == Destination.POS && controller.state.hasAccess
+        val workspace = onPos && state.status == SessionStatus.AKTIF
+        show(R.id.pos_host, workspace)
+        show(R.id.panel_scroll, !workspace)
+        if (workspace) startPos() else stopPos()
         show(R.id.session_box, onPos)
         findViewById<TextView>(R.id.session_status).text = SessionRules.label(state.status)
         findViewById<TextView>(R.id.session_error).text = state.message
@@ -81,6 +90,23 @@ class MainActivity : Activity() {
             else getString(R.string.opening_summary, rupiah.format(preview.cashRp),
                 preview.differenceRp?.let(rupiah::format) ?: getString(R.string.unavailable))
         show(R.id.discrepancy_reason, preview.needsReason)
+    }
+
+    /** Cashier workspace only while the session accepts orders; its controller lives as long as the workspace. */
+    private fun startPos() {
+        if (pos != null) return
+        val repositories = PosServices.repositories(this)
+        val posController = PosCashController(repositories.catalog, repositories.cash, repositories.session,
+            IdGenerator { UUID.randomUUID().toString() }, executor.runner())
+        val panel = PosPanel(this, posController, findViewById<FrameLayout>(R.id.pos_host))
+        this.posController = posController; pos = panel
+        bind(posController, panel::render)
+        posController.load()
+    }
+
+    private fun stopPos() {
+        posController?.onState = {}
+        pos?.dismiss(); pos = null; posController = null
     }
 
     override fun onResume() {
@@ -110,7 +136,7 @@ class MainActivity : Activity() {
         renderSession(session.state)
         if (!state.hasAccess) { body.setText(R.string.no_access); return }
         when (state.destination) {
-            Destination.POS -> { body.setText(R.string.pos_body); showAction(action, R.string.open_pos, PosCashActivity::class.java) }
+            Destination.POS -> body.setText(R.string.pos_body)
             Destination.QUEUE -> {
                 body.setText(R.string.queue_body)
                 showAction(action, R.string.open_queue, WorkQueueActivity::class.java)
@@ -142,6 +168,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        stopPos()
         executor.shutdown()
         super.onDestroy()
     }

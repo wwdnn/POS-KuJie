@@ -17,7 +17,6 @@
     <string name="role_cashier">Kasir</string>
     <string name="role_other">Tanpa akses kasir</string>
     <string name="logout">Keluar</string>
-    <string name="open_pos">Buka kasir tunai</string>
     <string name="open_queue">Buka antrean</string>
     <string name="soon">Halaman ini menyusul.</string>
     <string name="pos_body">Buka sesi kas sebelum menerima pesanan.</string>

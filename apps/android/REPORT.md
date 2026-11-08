@@ -113,3 +113,13 @@ Status verifikasi awal: unit test JVM ditulis tetapi belum dijalankan saat toolc
 - `ApiFailure` kini membawa penyebab parse agar diagnosis tidak buta.
 - `.gitignore` memakai `data/` yang diam-diam mengabaikan semua paket `data/` Android (ApiClient, Repositories, tes T040 sampai T042 belum pernah ter-commit). Diganti `/data/` dan folder backup server; semua berkas itu masuk commit ini.
 - Gate: unit, `lintDebug`, `assembleRelease`, `connectedDebugAndroidTest` (6 tes), `go test -p 1 ./...` (setelah menghapus skema `preview` sisa), `make lint`.
+
+## T052: kasir tunai sesuai mockup
+
+- Panel kasir tunai menyatu di shell saat sesi aktif: status sesi, pencarian, kategori dari server, grid tiga kolom, foto menu atau placeholder mockup, pagination, keranjang, pilihan dine in/takeaway, total, pembulatan, dan tombol pembayaran.
+- Dialog item mengikuti mockup: grup wajib amber, grup opsional biru, radio/checkbox sesuai batas server, harga opsi, catatan, jumlah, subtotal, validasi pilihan wajib, serta edit pilihan dari keranjang.
+- Dialog pembayaran tunai mengikuti mockup: metode Tunai aktif dan QRIS nonaktif, input serta preset uang, total, kekurangan/kembalian, dan konfirmasi hanya aktif saat uang cukup.
+- Payload penjualan membawa opsi dan catatan. Harga baris mencakup tambahan, pilihan identik digabung, pilihan berbeda tetap terpisah. Katalog, kategori, grup, batas, dan harga bersumber dari API.
+- Parser role kasir diperbaiki agar nilai `cashier` dari server benar-benar mendapat akses kasir. Activity kasir lama dan layout duplikat dihapus.
+- Verifikasi visual pada SM-A325F dibandingkan dengan mockup 1280×800 untuk panel, dialog opsi, keranjang, dan dialog pembayaran. Struktur, warna, proporsi, state wajib, serta kembalian sesuai.
+- Verifikasi: 45 unit test, `lintDebug`, `assembleRelease`, dan 6 instrumented test pada SM-A325F terhadap server dev nyata. Tes live membuktikan katalog/grup opsi dari API, penjualan dengan opsi, idempotensi, pull sync, antrean lokal, serta outbox kosong.

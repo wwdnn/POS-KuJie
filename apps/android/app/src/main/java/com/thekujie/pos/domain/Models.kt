@@ -23,7 +23,17 @@ data class QrisRefund(val id: String, val amountRp: Long, val reason: String, va
 
 data class Staff(val id: String, val username: String, val name: String, val role: StaffRole)
 data class SessionInfo(val id: String, val status: SessionStatus, val openingCashRp: Long, val closingCashRp: Long?)
-data class MenuEntry(val id: String, val name: String, val priceRp: Long)
+data class MenuEntry(
+    val id: String, val name: String, val priceRp: Long,
+    val categoryId: String = "", val imageUrl: String = "", val optionGroupIds: List<String> = emptyList(),
+)
+data class MenuCategory(val id: String, val name: String)
+data class OptionChoice(val id: String, val name: String, val priceRp: Long)
+/** [required] groups need at least [min] picks; [max] == 1 renders as radio, otherwise checkboxes. */
+data class OptionGroup(val id: String, val name: String, val min: Int, val max: Int, val choices: List<OptionChoice>) {
+    val required get() = min >= 1
+}
+data class Catalog(val categories: List<MenuCategory>, val items: List<MenuEntry>, val groups: List<OptionGroup>)
 data class PosSettings(val roundingMode: String, val roundingMultipleRp: Long, val takeawayFeeRp: Long)
 data class ClosingStatus(val barrierCount: Int)
 
@@ -33,12 +43,14 @@ sealed interface OpenOutcome {
     data class Failed(val message: String) : OpenOutcome
 }
 
+data class SaleLine(val menuId: String, val quantity: Int, val optionIds: List<String>, val notes: String)
+
 /** [actionId] and [orderId] are minted once per sale attempt; retries and the offline fallback reuse them. */
 data class CashSaleDraft(
     val actionId: String,
     val orderId: String,
     val serviceType: String,
-    val items: List<Pair<String, Int>>,
+    val items: List<SaleLine>,
     val acceptedTotalRp: Long,
     val cashTenderedRp: Long,
 ) {

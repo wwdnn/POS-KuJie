@@ -1,5 +1,10 @@
 package com.thekujie.pos.data
 
+import com.thekujie.pos.domain.Catalog
+import com.thekujie.pos.domain.MenuCategory
+import com.thekujie.pos.domain.MenuEntry
+import com.thekujie.pos.domain.OptionChoice
+import com.thekujie.pos.domain.OptionGroup
 import com.thekujie.pos.domain.PushOutcome
 import org.json.JSONObject
 
@@ -7,7 +12,6 @@ data class SettingsDto(val cashRoundingMode: String, val roundingMultipleRp: Lon
 data class ClosingCheck(val barrierCount: Int)
 data class CashCount(val countId: String)
 data class CashSaleResult(val queueNumber: Int?)
-data class CatalogMenu(val id: String, val name: String, val priceRp: Long)
 data class SyncPage(val epoch: String, val nextCursor: String, val hasMore: Boolean, val orders: List<LocalOrder>)
 
 object ApiParsers {
@@ -19,11 +23,22 @@ object ApiParsers {
 
     fun cashCount(root: JSONObject) = CashCount(root.getJSONObject("data").getString("count_id"))
 
-    /** Only items a cashier can sell: active and currently available. */
-    fun catalog(root: JSONObject): List<CatalogMenu> = root.getJSONObject("data").getJSONArray("items").let { items ->
-        (0 until items.length()).map { items.getJSONObject(it) }
-            .filter { it.optBoolean("active", true) && it.optBoolean("available", true) }
-            .map { CatalogMenu(it.getString("menu_id"), it.getString("name"), it.getLong("price_rp")) }
+    /** Only items a cashier can sell: active and currently available. Inactive options and groups are dropped. */
+    fun catalog(root: JSONObject): Catalog = root.getJSONObject("data").let { d ->
+        fun rows(key: String) = d.optJSONArray(key).let { a -> (0 until (a?.length() ?: 0)).map { a!!.getJSONObject(it) } }
+        Catalog(
+            rows("categories").filter { it.optBoolean("active", true) }.map { MenuCategory(it.getString("category_id"), it.getString("name")) },
+            rows("items").filter { it.optBoolean("active", true) && it.optBoolean("available", true) }.map {
+                MenuEntry(it.getString("menu_id"), it.getString("name"), it.getLong("price_rp"), it.optString("category_id"),
+                    it.optString("thumb_url"), it.optJSONArray("option_group_ids")?.let { a -> (0 until a.length()).map(a::getString) }.orEmpty())
+            },
+            rows("option_groups").map { g ->
+                val options = g.optJSONArray("options")
+                OptionGroup(g.getString("group_id"), g.getString("name"), g.optInt("min", 0), g.optInt("max", 0),
+                    (0 until (options?.length() ?: 0)).map { options!!.getJSONObject(it) }.filter { it.optBoolean("active", true) }
+                        .map { OptionChoice(it.getString("option_id"), it.getString("name"), it.optLong("price_rp", 0)) })
+            },
+        )
     }
 
     fun pushOutcomes(root: JSONObject): List<PushOutcome> = root.getJSONObject("data").getJSONArray("results").let { rows ->

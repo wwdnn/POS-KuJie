@@ -1,6 +1,9 @@
 package com.thekujie.pos.application
 
 import com.thekujie.pos.domain.CashSaleDraft
+import com.thekujie.pos.domain.Catalog
+import com.thekujie.pos.domain.OptionGroup
+import com.thekujie.pos.domain.SaleLine
 import com.thekujie.pos.domain.LoginCredentials
 import com.thekujie.pos.domain.LoginValidator
 import com.thekujie.pos.domain.MenuEntry
@@ -104,23 +107,36 @@ class MainController(
 
 data class ClosingStep(val sessionId: String, val barrierText: String)
 
+/** Item dialog draft: [index] is the cart line being edited, null for a new line. */
+data class ItemDraft(val entry: MenuEntry, val picked: Set<String> = emptySet(), val notes: String = "", val quantity: Int = 1, val index: Int? = null)
+
 data class PosState(
-    val menu: List<MenuEntry> = emptyList(),
+    val catalog: Catalog = Catalog(emptyList(), emptyList(), emptyList()),
+    val categoryId: String = "",
+    val query: String = "",
     val settings: PosSettings = PosSettings("none", 0, 2000),
     val cart: List<PosRules.CartLine> = emptyList(),
     val takeaway: Boolean = false,
     val tenderedText: String = "",
+    val item: ItemDraft? = null,
+    val paying: Boolean = false,
     val busy: Boolean = false,
     val message: String = "",
     val closing: ClosingStep? = null,
     val askCount: String? = null,
+    val page: Int = 0,
 ) {
     private val rounding get() = PosRules.Rounding(settings.roundingMode, settings.roundingMultipleRp)
+    val menu get() = catalog.items.filter { (categoryId.isEmpty() || it.categoryId == categoryId) && it.name.contains(query.trim(), ignoreCase = true) }
+    val groupsOf: (MenuEntry) -> List<OptionGroup> = { e -> e.optionGroupIds.mapNotNull { id -> catalog.groups.find { it.id == id } } }
     val beforeRp get() = PosRules.cartTotal(cart, takeaway, settings.takeawayFeeRp)
     val totals get() = PosRules.round(beforeRp, rounding)
     val tenderedRp get() = tenderedText.toLongOrNull()
     val changeRp get() = tenderedRp?.let { PosRules.change(totals.afterRp, it) }
     val roundingLabel get() = rounding
+    val itemCount get() = cart.sumOf { it.quantity }
+    /** Unit price of the open draft: base plus picked options. */
+    val draftUnitRp get() = item?.let { d -> d.entry.priceRp + groupsOf(d.entry).flatMap { it.choices }.filter { it.id in d.picked }.sumOf { it.priceRp } } ?: 0L
 }
 
 class PosCashController(
@@ -135,18 +151,65 @@ class PosCashController(
 
     fun load() = background {
         val settings = runCatching { catalog.settings() }.getOrNull()
-        val menu = runCatching { catalog.menu() }.getOrNull()
-        update { it.copy(settings = settings ?: it.settings, menu = menu ?: it.menu) }
+        val loaded = runCatching { catalog.catalog() }.getOrNull()
+        update { it.copy(settings = settings ?: it.settings, catalog = loaded ?: it.catalog) }
     }
 
-    fun add(entry: MenuEntry) = update { s ->
-        val line = s.cart.find { it.menuId == entry.id }
-        s.copy(cart = if (line == null) s.cart + PosRules.CartLine(entry.id, entry.name, entry.priceRp, 1)
-            else s.cart.map { if (it === line) it.copy(quantity = it.quantity + 1) else it })
+    fun selectCategory(id: String) = update { it.copy(categoryId = id, page = 0) }
+    fun search(text: String) = update { it.copy(query = text, page = 0) }
+    fun selectPage(page: Int) = update { it.copy(page = page.coerceAtLeast(0)) }
+
+    /** Opens the item dialog for a new line. */
+    fun openItem(entry: MenuEntry) = update { it.copy(item = ItemDraft(entry)) }
+
+    fun editLine(index: Int) = update { s ->
+        val line = s.cart.getOrNull(index) ?: return@update s
+        val entry = s.catalog.items.find { it.id == line.menuId } ?: return@update s
+        s.copy(item = ItemDraft(entry, line.optionIds.toSet(), line.notes, line.quantity, index))
     }
 
-    fun toggleTakeaway() = update { it.copy(takeaway = !it.takeaway) }
+    fun closeItem() = update { it.copy(item = null) }
+    fun setNotes(text: String) = update { s -> s.copy(item = s.item?.copy(notes = text)) }
+    fun setDraftQuantity(delta: Int) = update { s -> s.copy(item = s.item?.let { it.copy(quantity = (it.quantity + delta).coerceAtLeast(1)) }) }
+
+    /** Radio groups (max 1) swap the pick; checkbox groups toggle and stop at max. */
+    fun pick(group: OptionGroup, optionId: String) = update { s ->
+        val d = s.item ?: return@update s
+        val inGroup = group.choices.map { it.id }.toSet()
+        val current = d.picked.intersect(inGroup)
+        val next = when {
+            optionId in current -> if (group.min >= 1 && group.max == 1) current else current - optionId
+            group.max == 1 -> setOf(optionId)
+            group.max > 0 && current.size >= group.max -> current
+            else -> current + optionId
+        }
+        s.copy(item = d.copy(picked = d.picked - inGroup + next))
+    }
+
+    fun saveItem() = update { s ->
+        val d = s.item ?: return@update s
+        val groups = s.groupsOf(d.entry)
+        PosRules.brokenGroup(groups, d.picked)?.let { return@update s.copy(message = "Pilihan $it belum lengkap.") }
+        val chosen = groups.flatMap { it.choices }.filter { it.id in d.picked }
+        val line = PosRules.CartLine(d.entry.id, d.entry.name, s.draftUnitRp, d.quantity, chosen.map { it.id }, chosen.joinToString(" · ") { it.name }, d.notes.trim())
+        val others = s.cart.filterIndexed { i, _ -> i != d.index }
+        val merge = others.indexOfFirst { it.sameChoice(line) }
+        val cart = when {
+            d.index != null && merge < 0 -> s.cart.mapIndexed { i, old -> if (i == d.index) line else old }
+            merge < 0 -> s.cart + line
+            else -> others.mapIndexed { i, old -> if (i == merge) old.copy(quantity = old.quantity + line.quantity) else old }
+        }
+        s.copy(cart = cart, item = null, message = "")
+    }
+
+    fun step(index: Int, delta: Int) = update { s ->
+        s.copy(cart = s.cart.mapIndexedNotNull { i, l -> if (i != index) l else l.copy(quantity = l.quantity + delta).takeIf { it.quantity > 0 } })
+    }
+
+    fun toggleTakeaway(takeaway: Boolean) = update { it.copy(takeaway = takeaway) }
     fun setTendered(text: String) = update { it.copy(tenderedText = text) }
+    fun openPay() = update { if (it.cart.isEmpty()) it.copy(message = "Keranjang masih kosong.") else it.copy(paying = true, message = "") }
+    fun closePay() = update { it.copy(paying = false, tenderedText = "") }
 
     fun submit() {
         val s = state
@@ -157,14 +220,14 @@ class PosCashController(
         }
         if (!claim({ it.busy }, { it.copy(busy = true, message = "Menyimpan penjualan tunai…") })) return
         val fresh = CashSaleDraft("", "", if (s.takeaway) "takeaway" else "dine_in",
-            s.cart.map { it.menuId to it.quantity }, s.beforeRp, tendered)
+            s.cart.map { SaleLine(it.menuId, it.quantity, it.optionIds, it.notes) }, s.beforeRp, tendered)
         // Same content on retry keeps the IDs, so a lost response can never become a second sale.
         val draft = pending?.takeIf { it.sameContent(fresh.copy(actionId = it.actionId, orderId = it.orderId)) }
             ?: fresh.copy(actionId = ids.next(), orderId = "cash-" + ids.next()).also { pending = it }
         background {
             runCatching { cash.recordSale(draft) }.fold({ outcome ->
                 pending = null
-                update { it.copy(busy = false, cart = emptyList(), tenderedText = "", message = when (outcome) {
+                update { it.copy(busy = false, paying = false, cart = emptyList(), tenderedText = "", message = when (outcome) {
                     is SaleOutcome.Accepted -> "Tersimpan. ${outcome.queueNumber?.let { n -> "Antrean #$n" } ?: ""}"
                     SaleOutcome.Queued -> "Server tidak terjangkau. Penjualan disimpan lokal, akan disinkronkan." }) }
             }, { e ->

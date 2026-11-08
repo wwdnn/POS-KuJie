@@ -23,9 +23,21 @@ object PosRules {
 
     fun tenderValid(afterRp: Long, tenderedRp: Long): Boolean = tenderedRp >= afterRp
 
-    data class CartLine(val menuId: String, val name: String, val unitPriceRp: Long, val quantity: Int) {
+    /** [unitPriceRp] already includes the picked options; [optionLabel] is the cashier-facing summary. */
+    data class CartLine(
+        val menuId: String, val name: String, val unitPriceRp: Long, val quantity: Int,
+        val optionIds: List<String> = emptyList(), val optionLabel: String = "", val notes: String = "",
+    ) {
         val lineTotalRp get() = unitPriceRp * quantity
+        /** Same dish with same choices merges into one line. */
+        fun sameChoice(o: CartLine) = menuId == o.menuId && optionIds.toSet() == o.optionIds.toSet() && notes == o.notes
     }
+
+    /** Null when the picks satisfy every group's min/max, else the first broken group name. */
+    fun brokenGroup(groups: List<OptionGroup>, picked: Set<String>): String? = groups.firstOrNull { g ->
+        val n = g.choices.count { it.id in picked }
+        n < g.min || (g.max > 0 && n > g.max)
+    }?.name
 
     fun cartTotal(lines: List<CartLine>, takeaway: Boolean, takeawayFeeRp: Long): Long =
         lines.sumOf { it.lineTotalRp } + if (takeaway) takeawayFeeRp else 0

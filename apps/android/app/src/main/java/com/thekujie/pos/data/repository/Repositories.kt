@@ -19,6 +19,7 @@ import com.thekujie.pos.data.ApiFailure
 import com.thekujie.pos.data.StaffRemoteDataSource
 import com.thekujie.pos.data.StaffUser
 import com.thekujie.pos.data.SyncEngine
+import com.thekujie.pos.domain.Catalog
 import com.thekujie.pos.domain.CashSaleDraft
 import com.thekujie.pos.domain.ClosingStatus
 import com.thekujie.pos.domain.LoginCredentials
@@ -41,7 +42,7 @@ import java.time.Instant
 import org.json.JSONArray
 import org.json.JSONObject
 
-private fun StaffUser.toStaff() = Staff(id, username, displayName, runCatching { StaffRole.valueOf(role) }.getOrDefault(StaffRole.LAINNYA))
+private fun StaffUser.toStaff() = Staff(id, username, displayName, when (role.uppercase()) { "ADMIN" -> StaffRole.ADMIN; "CASHIER" -> StaffRole.KASIR; else -> StaffRole.LAINNYA })
 
 private fun OperationalSession.toInfo() = SessionInfo(
     id, runCatching { SessionStatus.valueOf(status) }.getOrDefault(SessionStatus.BELUM_DIBUKA), openingCash, closingCash)
@@ -80,7 +81,7 @@ class SessionRepositoryImpl(private val remote: StaffRemoteDataSource, private v
 }
 
 class CatalogRepositoryImpl(private val remote: StaffRemoteDataSource) : CatalogRepository {
-    override fun menu(): List<MenuEntry> = remote.catalog().map { MenuEntry(it.id, it.name, it.priceRp) }
+    override fun catalog(): Catalog = remote.catalog()
     override fun settings(): PosSettings = remote.settings().let { PosSettings(it.cashRoundingMode, it.roundingMultipleRp, it.takeawayFeeRp) }
 }
 
@@ -131,7 +132,10 @@ class CashRepositoryImpl(private val remote: StaffRemoteDataSource, private val 
         val payload = JSONObject()
             .put("order_id", draft.orderId)
             .put("service_type", draft.serviceType)
-            .put("items", JSONArray(draft.items.map { JSONObject().put("menu_id", it.first).put("quantity", it.second) }))
+            .put("items", JSONArray(draft.items.map {
+                JSONObject().put("menu_id", it.menuId).put("quantity", it.quantity)
+                    .put("option_ids", JSONArray(it.optionIds)).put("notes", it.notes)
+            }))
             .put("accepted_total_rp", draft.acceptedTotalRp)
             .put("cash_tendered_rp", draft.cashTenderedRp)
         val action = JSONObject().put("action_id", draft.actionId).put("type", TYPE)

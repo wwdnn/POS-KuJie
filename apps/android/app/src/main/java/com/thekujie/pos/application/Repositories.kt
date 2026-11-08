@@ -1,6 +1,7 @@
 package com.thekujie.pos.application
 
 import com.thekujie.pos.domain.ClosingStatus
+import com.thekujie.pos.domain.Catalog
 import com.thekujie.pos.domain.CashSaleDraft
 import com.thekujie.pos.domain.LoginCredentials
 import com.thekujie.pos.domain.MenuEntry
@@ -30,7 +31,7 @@ interface SessionRepository {
 }
 
 interface CatalogRepository {
-    fun menu(): List<MenuEntry>
+    fun catalog(): Catalog
     fun settings(): PosSettings
 }
 

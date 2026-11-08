@@ -20,7 +20,7 @@ private class FakeCash(var script: MutableList<() -> SaleOutcome>) : CashReposit
 }
 
 private class FakeCatalog : CatalogRepository {
-    override fun menu() = listOf(MenuEntry("m1", "Kopi", 20000))
+    override fun catalog() = Catalog(listOf(MenuCategory("c", "Kopi")), listOf(MenuEntry("m1", "Kopi", 20000, "c", "", listOf("g1"))), listOf(OptionGroup("g1", "Gula", 1, 1, listOf(OptionChoice("a", "Normal", 0), OptionChoice("b", "Less", 0))), OptionGroup("g2", "Tambahan", 0, 2, emptyList())))
     override fun settings() = PosSettings("up", 1000, 2000)
 }
 
@@ -36,9 +36,11 @@ private class FakeAuth(var staff: Staff? = Staff("u", "k", "Kasir", StaffRole.KA
     override fun logout() {}
 }
 
+private fun PosCashController.addKopi() { openItem(state.catalog.items[0]); pick(state.catalog.groups[0], "a"); saveItem() }
+
 class ControllersTest {
     private fun pos(cash: FakeCash, ids: Ids = Ids()) = PosCashController(FakeCatalog(), cash, FakeSessions(), ids).apply {
-        load(); add(MenuEntry("m1", "Kopi", 20000)); setTendered("50000")
+        load(); addKopi(); setTendered("50000")
     }
 
     @Test fun cashSaleKeepsActionIdWhenResendingSameCart() {
@@ -56,7 +58,7 @@ class ControllersTest {
     @Test fun changedCartGetsNewIdsAndRejectionDropsDraft() {
         val cash = FakeCash(mutableListOf({ throw SaleRejected("Total berubah") }, { SaleOutcome.Queued }))
         val c = pos(cash)
-        c.submit(); c.add(MenuEntry("m1", "Kopi", 20000)); c.setTendered("50000"); c.submit()
+        c.submit(); c.addKopi(); c.setTendered("50000"); c.submit()
         assertNotEquals(cash.drafts[0].actionId, cash.drafts[1].actionId)
         assertEquals("Server tidak terjangkau. Penjualan disimpan lokal, akan disinkronkan.", c.state.message)
     }
@@ -71,7 +73,7 @@ class ControllersTest {
         val queue = mutableListOf<() -> Unit>()
         val cash = FakeCash(mutableListOf({ SaleOutcome.Queued }))
         val c = PosCashController(FakeCatalog(), cash, FakeSessions(), Ids(), runner = { queue += it })
-        c.add(MenuEntry("m1", "Kopi", 20000)); c.setTendered("50000")
+        c.load(); queue.removeAt(0)(); c.addKopi(); c.setTendered("50000")
         c.submit(); c.submit()
         assertEquals(1, queue.size, "second tap ignored while first is in flight")
         queue.single()()
@@ -121,5 +123,32 @@ class ControllersTest {
 
     @Test fun apiFailureTypeCarriesResult() {
         assertTrue(ApiFailure(ApiResult.Unauthorized, "x").result is ApiResult.Unauthorized)
+    }
+
+    @Test fun requiredGroupBlocksSaveAndRadioSwapsPick() {
+        val c = pos(FakeCash(mutableListOf()))
+        val kopi = c.state.catalog.items[0]; val gula = c.state.catalog.groups[0]
+        c.openItem(kopi); c.saveItem()
+        assertEquals("Pilihan Gula belum lengkap.", c.state.message)
+        c.pick(gula, "a"); c.pick(gula, "b")
+        assertEquals(setOf("b"), c.state.item!!.picked)
+        c.pick(gula, "b")
+        assertEquals(setOf("b"), c.state.item!!.picked, "required radio cannot be cleared")
+    }
+
+    @Test fun sameChoiceMergesAndEditReplacesLine() {
+        val c = pos(FakeCash(mutableListOf()))
+        c.addKopi()
+        assertEquals(1, c.state.cart.size); assertEquals(2, c.state.cart[0].quantity)
+        c.editLine(0); c.pick(c.state.catalog.groups[0], "b"); c.setDraftQuantity(-1); c.saveItem()
+        assertEquals(listOf("b"), c.state.cart[0].optionIds); assertEquals(1, c.state.cart[0].quantity)
+        c.step(0, -1)
+        assertTrue(c.state.cart.isEmpty())
+    }
+
+    @Test fun categoryAndSearchFilterMenu() {
+        val c = pos(FakeCash(mutableListOf()))
+        c.selectCategory("x"); assertTrue(c.state.menu.isEmpty())
+        c.selectCategory("c"); c.search("kop"); assertEquals(1, c.state.menu.size)
     }
 }

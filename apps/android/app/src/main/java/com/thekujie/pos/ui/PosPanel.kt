@@ -1,0 +1,581 @@
+package com.thekujie.pos.ui
+
+import android.app.Activity
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.View
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import com.thekujie.pos.BuildConfig
+import com.thekujie.pos.R
+import com.thekujie.pos.application.ItemDraft
+import com.thekujie.pos.application.PosCashController
+import com.thekujie.pos.application.PosState
+import com.thekujie.pos.domain.MenuEntry
+import com.thekujie.pos.domain.OptionGroup
+import java.net.URL
+import java.text.NumberFormat
+import java.util.Locale
+import java.util.concurrent.Executors
+
+/** Cashier POS workspace, pixel-matched to mockup/kujie-cashier.html (see [PosUi] for the scale rule). */
+class PosPanel(private val activity: Activity, private val controller: PosCashController, private val host: FrameLayout) {
+    private val ui = PosUi(activity)
+    private val images = Executors.newFixedThreadPool(2)
+    private val search = EditText(activity)
+    private val body = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+    private var itemDialog: ItemDialog? = null
+    private var payDialog: PayDialog? = null
+    private var lastMessage = ""
+    private var built = false
+
+    private fun build() {
+        built = true
+        host.removeAllViews()
+        host.addView(body, FrameLayout.LayoutParams(-1, -1))
+        search.apply {
+            hint = "Cari menu…"; setSingleLine(); background = null; setPadding(0, 0, 0, 0)
+            textSize = ui.sp(12); setTextColor(ui.color(R.color.ink)); setHintTextColor(ui.color(R.color.pos_hint))
+            inputType = InputType.TYPE_CLASS_TEXT
+            addTextChangedListener(afterChange { controller.search(it) })
+        }
+    }
+
+    fun render(state: PosState) {
+        if (!built) build()
+        body.removeAllViews()
+        body.setPadding(ui.px(18), ui.px(12), ui.px(18), ui.px(12))
+        body.orientation = LinearLayout.HORIZONTAL
+        body.addView(left(state), ui.lp(0, -1, weight = 1f))
+        body.addView(cart(state), ui.lp(ui.px(315), -1, start = 18))
+        syncDialogs(state)
+        if (state.message.isNotEmpty() && state.message != lastMessage && state.item == null) Toast.makeText(activity, state.message, Toast.LENGTH_SHORT).show()
+        lastMessage = state.message
+        closingDialogs(state)
+    }
+
+    private var closingShown: Any? = null
+    private var countShown = false
+
+    private fun closingDialogs(state: PosState) {
+        val closing = state.closing
+        if (closing != null && closing !== closingShown) {
+            android.app.AlertDialog.Builder(activity).setTitle("Closing sesi").setMessage(closing.barrierText)
+                .setPositiveButton("Hitung fisik laci") { _, _ -> controller.beginCount() }
+                .setNegativeButton("Batal") { _, _ -> controller.dismissDialogs() }
+                .setOnCancelListener { controller.dismissDialogs() }.show()
+        }
+        closingShown = closing
+        val asking = state.askCount != null
+        if (asking && !countShown) {
+            val input = EditText(activity).apply { hint = "Uang fisik di laci (Rp)"; inputType = InputType.TYPE_CLASS_NUMBER }
+            android.app.AlertDialog.Builder(activity).setTitle("Hitung fisik laci").setView(input)
+                .setPositiveButton("Catat") { _, _ -> controller.recordCountAndClose(input.text.toString()) }
+                .setNegativeButton("Batal") { _, _ -> controller.dismissDialogs() }
+                .setOnCancelListener { controller.dismissDialogs() }.show()
+        }
+        countShown = asking
+    }
+
+    fun dismiss() { itemDialog?.dismiss(); payDialog?.dismiss(); images.shutdownNow() }
+
+    private fun syncDialogs(state: PosState) {
+        val draft = state.item
+        if (draft == null) { itemDialog?.dismiss(); itemDialog = null }
+        else {
+            val shown = itemDialog
+            if (shown == null || !shown.matches(draft)) { shown?.dismiss(); itemDialog = ItemDialog(draft).also { it.show() } }
+            itemDialog?.refresh(state)
+        }
+        if (state.paying) { if (payDialog == null) payDialog = PayDialog().also { it.show() }; payDialog?.refresh(state) }
+        else { payDialog?.dismiss(); payDialog = null }
+    }
+
+    // ---------- left column
+
+    private fun left(state: PosState): View {
+        val column = ui.column()
+        column.addView(sessionBar(state), ui.lp(-1, -2))
+        (search.parent as? android.view.ViewGroup)?.removeView(search)
+        val box = ui.row(icon(R.drawable.ic_search, R.color.ink, 16), search.also { }, gravity = Gravity.CENTER_VERTICAL).apply {
+            background = ui.shape(R.color.paper, R.color.line, 14); setPadding(ui.px(12), 0, ui.px(12), 0)
+        }
+        (box.getChildAt(1)).layoutParams = ui.lp(0, -2, start = 8, weight = 1f)
+        column.addView(box, ui.lp(-1, ui.px(48), top = 12))
+        column.addView(categories(state), ui.lp(-1, -2, top = 14))
+        val scroll = ScrollView(activity).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER }
+        val page = ui.column(grid(state), pager(state))
+        scroll.addView(page)
+        column.addView(scroll, ui.lp(-1, 0, top = 14, weight = 1f))
+        return column
+    }
+
+    private fun sessionBar(state: PosState): View {
+        val label = ui.row(
+            icon(R.drawable.ic_check_circle, R.color.pos_session_text, 14),
+            ui.text("Aktif menerima pesanan", 11, R.color.pos_session_text, 800).also { it.layoutParams = ui.lp(-2, -2, start = 6) },
+        )
+        val sub = ui.text("Ketuk untuk detail sesi dan closing", 11, R.color.pos_session_sub)
+        return ui.row(label, sub.also { it.layoutParams = ui.lp(-2, -2, start = 12) }, ui.spacer(), icon(R.drawable.ic_chevron_right, R.color.pos_session_text, 14)).apply {
+            background = ui.shape(R.color.pos_session_bg, R.color.pos_session_line, 11)
+            setPadding(ui.px(12), ui.px(9), ui.px(12), ui.px(9))
+            isClickable = true; setOnClickListener { controller.startClosing() }
+            contentDescription = "Detail sesi dan closing"
+        }
+    }
+
+    private fun categories(state: PosState): View {
+        val row = ui.row()
+        fun chip(label: String, id: String) {
+            val on = state.categoryId == id
+            row.addView(ui.button(label, 11, if (on) R.color.paper else R.color.pos_chip_text, if (on) R.color.leaf else R.color.pos_chip_bg, radius = 30) {
+                controller.selectCategory(id)
+            }, ui.lp(-2, ui.px(36), start = if (row.childCount == 0) 0 else 6))
+        }
+        chip("Semua", "")
+        state.catalog.categories.forEach { chip(it.name, it.id) }
+        return HorizontalScrollView(activity).apply { isHorizontalScrollBarEnabled = false; addView(row) }
+    }
+
+    private fun grid(state: PosState): View {
+        val items = state.menu
+        val shown = items.drop(state.page * PAGE).take(PAGE)
+        val grid = ui.column()
+        if (items.isEmpty()) grid.addView(ui.text(if (state.catalog.items.isEmpty()) "Menu belum dimuat." else "Tidak ada menu yang cocok.", 13, R.color.muted), ui.lp(-2, -2, top = 8))
+        shown.chunked(COLUMNS).forEachIndexed { r, rowItems ->
+            val row = ui.row(gravity = Gravity.TOP)
+            for (c in 0 until COLUMNS) {
+                val cell: View = rowItems.getOrNull(c)?.let { card(it, state) } ?: View(activity)
+                row.addView(cell, ui.lp(0, -2, start = if (c == 0) 0 else 11, weight = 1f))
+            }
+            grid.addView(row, ui.lp(-1, -2, top = if (r == 0) 0 else 11))
+        }
+        return grid
+    }
+
+    private fun card(entry: MenuEntry, state: PosState): View {
+        val category = state.catalog.categories.find { it.id == entry.categoryId }?.name.orEmpty()
+        val art = FrameLayout(activity).apply { background = ui.shape(R.color.pos_art_bg, radius = 12) }
+        val photo = ImageView(activity).apply { scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true; outlineProvider = roundOutline(12) }
+        val placeholder = icon(R.drawable.ic_utensils, R.color.pos_art_icon, 28)
+        art.addView(placeholder, FrameLayout.LayoutParams(ui.px(28), ui.px(28), Gravity.CENTER))
+        art.addView(photo, FrameLayout.LayoutParams(-1, -1))
+        load(entry.imageUrl, photo)
+        val plus = ui.text("+", 20, R.color.paper, 900, Gravity.CENTER).apply { background = ui.shape(R.color.leaf, radius = 9) }
+        val price = ui.row(ui.text(ui.rupiah(entry.priceRp), 13, R.color.pos_price, 900), ui.spacer(), plus.also { it.layoutParams = ui.lp(ui.px(31), ui.px(31)) })
+        val card = ui.column(
+            art.also { it.layoutParams = ui.lp(-1, ui.px(168)) },
+            ui.text(entry.name, 13, R.color.ink, 900).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; layoutParams = ui.lp(-1, -2, top = 10) },
+            ui.text(category, 11, R.color.muted).apply { layoutParams = ui.lp(-1, -2, top = 3) },
+            price.also { it.layoutParams = ui.lp(-1, -2, top = 6) },
+        )
+        return card.apply {
+            background = ui.shape(R.color.paper, R.color.pos_card_line, 18)
+            setPadding(ui.px(11), ui.px(11), ui.px(11), ui.px(11))
+            isClickable = true; contentDescription = "${entry.name}, ${ui.rupiah(entry.priceRp)}"
+            setOnClickListener { controller.openItem(entry) }
+        }
+    }
+
+    private fun pager(state: PosState): View {
+        val count = state.menu.size
+        val pages = maxOf(1, (count + PAGE - 1) / PAGE)
+        val from = if (count == 0) 0 else state.page * PAGE + 1
+        val numbers = ui.row()
+        fun square(label: String, on: Boolean, enabled: Boolean, target: Int) = ui.text(label, 12, if (on) R.color.paper else R.color.ink, 800, Gravity.CENTER).apply {
+            background = ui.shape(if (on) R.color.leaf else R.color.paper, if (on) R.color.leaf else R.color.line, 10)
+            alpha = if (enabled) 1f else 0.4f; isClickable = enabled
+            setOnClickListener { controller.selectPage(target) }
+        }
+        numbers.addView(square("‹", false, state.page > 0, state.page - 1), ui.lp(ui.px(35), ui.px(35)))
+        for (i in 0 until pages) numbers.addView(square("${i + 1}", i == state.page, true, i), ui.lp(ui.px(35), ui.px(35), start = 5))
+        numbers.addView(square("›", false, state.page < pages - 1, state.page + 1), ui.lp(ui.px(35), ui.px(35), start = 5))
+        return ui.row(ui.text("$from–${minOf(count, (state.page + 1) * PAGE)} dari $count menu", 11, R.color.muted), ui.spacer(), numbers).apply {
+            setPadding(0, ui.px(12), 0, ui.px(4))
+        }
+    }
+
+    // ---------- cart
+
+    private fun cart(state: PosState): View {
+        val head = ui.row(
+            ui.text("Ringkasan pesanan", 16, R.color.ink, 900),
+            ui.text("${state.itemCount} item", 10, R.color.pos_session_text, 800).apply {
+                background = ui.shape(R.color.pos_pill_bg, radius = 8); setPadding(ui.px(8), ui.px(5), ui.px(8), ui.px(5)); layoutParams = ui.lp(-2, -2, start = 8)
+            },
+        ).apply { setBackgroundColor(ui.color(R.color.pos_cart_head)); setPadding(ui.px(16), ui.px(14), ui.px(16), ui.px(14)) }
+
+        val segment = ui.row(
+            segmentButton("Dine in", R.drawable.ic_utensils, !state.takeaway) { controller.toggleTakeaway(false) },
+            segmentButton("Takeaway", R.drawable.ic_bag, state.takeaway) { controller.toggleTakeaway(true) },
+        ).apply { background = ui.shape(R.color.pos_segment_bg, radius = 12); setPadding(ui.px(4), ui.px(4), ui.px(4), ui.px(4)) }
+        (segment.getChildAt(0)).layoutParams = ui.lp(0, ui.px(42), weight = 1f)
+        (segment.getChildAt(1)).layoutParams = ui.lp(0, ui.px(42), start = 4, weight = 1f)
+
+        val lines = ui.column()
+        if (state.cart.isEmpty()) lines.addView(ui.text("Keranjang masih kosong.", 12, R.color.muted).apply { setPadding(0, ui.px(16), 0, 0) })
+        state.cart.forEachIndexed { i, line -> lines.addView(lineView(i, line), ui.lp(-1, -2)) }
+        val scroll = ScrollView(activity).apply { isVerticalScrollBarEnabled = false; addView(lines) }
+
+        val totals = state.totals
+        val total = ui.column(
+            ui.row(ui.text("Total tagihan", 15, R.color.ink, 900), ui.spacer(), ui.text(ui.rupiah(totals.afterRp), 23, R.color.ink, 900)),
+        )
+        if (state.takeaway && state.settings.takeawayFeeRp > 0) total.addView(extra("Biaya takeaway", ui.rupiah(state.settings.takeawayFeeRp)), ui.lp(-1, -2, top = 4))
+        if (totals.deltaRp != 0L) total.addView(extra("Pembulatan", (if (totals.deltaRp > 0) "+" else "−") + ui.rupiah(kotlin.math.abs(totals.deltaRp))), ui.lp(-1, -2, top = 4))
+        val pay = ui.button("Pembayaran", 13, R.color.paper, R.color.leaf, radius = 13, padV = 10) { controller.openPay() }.apply {
+            isEnabled = state.cart.isNotEmpty() && !state.busy
+            alpha = if (isEnabled) 1f else 0.45f
+        }
+
+        val bodyColumn = ui.column(
+            ui.text("Jenis layanan", 11, R.color.ink, 800),
+            segment.also { it.layoutParams = ui.lp(-1, -2, top = 6) },
+            scroll.also { it.layoutParams = ui.lp(-1, 0, top = 4, weight = 1f) },
+            total.apply { setPadding(0, ui.px(14), 0, ui.px(9)); layoutParams = ui.lp(-1, -2) },
+            pay.also { it.layoutParams = ui.lp(-1, ui.px(46)) },
+        ).apply { setPadding(ui.px(16), ui.px(16), ui.px(16), ui.px(16)) }
+        // Divider above the total row (1px line, like the mockup border-top).
+        return ui.column(head, bodyColumn.also { it.layoutParams = ui.lp(-1, 0, weight = 1f) }).apply {
+            background = ui.shape(R.color.paper, R.color.pos_cart_line, 22); clipToOutline = true; outlineProvider = roundOutline(22)
+        }
+    }
+
+    private fun extra(label: String, value: String) = ui.row(ui.text(label, 11, R.color.muted), ui.spacer(), ui.text(value, 11, R.color.muted, 700))
+
+    private fun segmentButton(label: String, iconRes: Int, on: Boolean, click: () -> Unit): View {
+        val tint = if (on) R.color.paper else R.color.ink
+        return ui.row(icon(iconRes, tint, 14), ui.text(label, 12, tint, 800).also { it.layoutParams = ui.lp(-2, -2, start = 7) }, gravity = Gravity.CENTER).apply {
+            background = ui.shape(if (on) R.color.leaf else android.R.color.transparent, radius = 9)
+            isClickable = true; setOnClickListener { click() }
+        }
+    }
+
+    private fun lineView(index: Int, line: com.thekujie.pos.domain.PosRules.CartLine): View {
+        val title = ui.row(
+            ui.text(line.name, 13, R.color.ink, 700).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
+            ui.text(ui.rupiah(line.lineTotalRp), 12, R.color.ink, 700),
+        )
+        val note = listOf(line.optionLabel, line.notes).filter { it.isNotEmpty() }.joinToString(" · ")
+        val edit = ui.button("Ubah pilihan", 11, R.color.pos_blue, R.color.pos_blue_bg, radius = 9, padH = 9, padV = 7) { controller.editLine(index) }
+        val actions = ui.row(edit, ui.spacer(), stepper(line.quantity, { controller.step(index, -1) }, { controller.step(index, 1) }))
+        return ui.column(title).apply {
+            if (note.isNotEmpty()) addView(ui.text(note, 11, R.color.pos_note), ui.lp(-1, -2, top = 3))
+            addView(actions, ui.lp(-1, -2, top = 8))
+            setPadding(0, ui.px(13), 0, ui.px(13))
+            background = bottomLine()
+        }
+    }
+
+    private fun stepper(value: Int, minus: () -> Unit, plus: () -> Unit): View {
+        fun step(label: String, click: () -> Unit) = ui.text(label, 18, R.color.ink, 800, Gravity.CENTER).apply {
+            background = ui.shape(R.color.soft, radius = 9); isClickable = true; setOnClickListener { click() }
+            contentDescription = if (label == "+") "Tambah" else "Kurangi"
+        }
+        val box = ui.text("$value", 15, R.color.pos_qty_text, 900, Gravity.CENTER).apply { background = ui.shape(R.color.pos_qty_bg, R.color.pos_blue_line, 9) }
+        return ui.row(step("−", minus), box, step("+", plus)).apply {
+            (getChildAt(0)).layoutParams = ui.lp(ui.px(34), ui.px(36))
+            (getChildAt(1)).layoutParams = ui.lp(ui.px(47), ui.px(36), start = 4)
+            (getChildAt(2)).layoutParams = ui.lp(ui.px(34), ui.px(36), start = 4)
+        }
+    }
+
+    private fun bottomLine() = android.graphics.drawable.LayerDrawable(arrayOf(ColorDrawable(ui.color(R.color.pos_cart_line)), ColorDrawable(ui.color(R.color.paper)))).apply {
+        setLayerInset(1, 0, 0, 0, 1)
+        setLayerGravity(0, Gravity.BOTTOM); setLayerHeight(0, 1)
+    }
+
+    // ---------- shared view helpers
+
+    private fun icon(res: Int, color: Int, size: Int) = ImageView(activity).apply {
+        setImageResource(res); setColorFilter(ui.color(color)); layoutParams = LinearLayout.LayoutParams(ui.px(size), ui.px(size))
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    private fun roundOutline(radius: Int) = object : android.view.ViewOutlineProvider() {
+        override fun getOutline(view: View, outline: android.graphics.Outline) { outline.setRoundRect(0, 0, view.width, view.height, ui.px(radius).toFloat()) }
+    }
+
+    private fun afterChange(block: (String) -> Unit) = object : TextWatcher {
+        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+        override fun afterTextChanged(s: Editable?) = block(s.toString())
+    }
+
+    private val cache = object : android.util.LruCache<String, android.graphics.Bitmap>(40) {}
+
+    /** Photo is optional: empty URL keeps the placeholder icon. Relative paths resolve against the API host. */
+    private fun load(path: String, into: ImageView) {
+        if (path.isEmpty()) return
+        val url = if (path.startsWith("http")) path else BuildConfig.API_BASE_URL.trimEnd('/') + path
+        cache.get(url)?.let { into.setImageBitmap(it); return }
+        images.execute {
+            val bitmap = runCatching { URL(url).openStream().use(BitmapFactory::decodeStream) }.getOrNull() ?: return@execute
+            cache.put(url, bitmap)
+            into.post { into.setImageBitmap(bitmap) }
+        }
+    }
+
+    private fun newDialog(content: View, widthDp: Int): android.app.Dialog = android.app.Dialog(activity).apply {
+        requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        setContentView(content)
+        window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        window?.setLayout(minOf(ui.px(widthDp), (activity.resources.displayMetrics.widthPixels * 0.94f).toInt()), -2)
+        setCanceledOnTouchOutside(false)
+    }
+
+    private fun modalHeader(title: View, onClose: () -> Unit) = ui.row(
+        title.also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
+        ui.text("×", 22, R.color.ink, 400, Gravity.CENTER).apply {
+            background = ui.shape(R.color.soft, radius = 17).also { (it as GradientDrawable).shape = GradientDrawable.OVAL }
+            isClickable = true; contentDescription = "Tutup"; setOnClickListener { onClose() }
+            layoutParams = ui.lp(ui.px(34), ui.px(34))
+        },
+    ).apply { setPadding(0, 0, 0, ui.px(17)) }
+
+    private fun availableHeight(fixedDp: Int) = minOf(ui.px(415), (activity.resources.displayMetrics.heightPixels * 0.92f).toInt() - ui.px(fixedDp))
+
+    // ---------- item dialog (options)
+
+    private inner class ItemDialog(private val draft: ItemDraft) {
+        private val dialog: android.app.Dialog
+        private val rows = mutableMapOf<String, Triple<View, View, TextView?>>()
+        private val groupHints = mutableMapOf<String, TextView>()
+        private val notes = EditText(activity)
+        private val quantity = ui.text("1", 15, R.color.pos_qty_text, 900, Gravity.CENTER)
+        private val price = ui.text("", 30, R.color.ink, 900)
+        private val status = ui.column()
+        private val save = ui.button(if (draft.index == null) "Tambah ke pesanan" else "Simpan perubahan", 12, R.color.paper, R.color.leaf, radius = 13, padV = 10) { controller.saveItem() }
+        private var groups = emptyList<OptionGroup>()
+
+        fun matches(other: ItemDraft) = other.entry.id == draft.entry.id && other.index == draft.index
+        fun show() = dialog.show()
+        fun dismiss() = dialog.dismiss()
+
+        init {
+            val state = controller.state
+            groups = state.groupsOf(draft.entry)
+            val category = state.catalog.categories.find { it.id == draft.entry.categoryId }?.name.orEmpty()
+            val heading = ui.row(
+                ui.row(icon(R.drawable.ic_utensils, R.color.pos_session_text, 22), gravity = Gravity.CENTER).apply {
+                    background = ui.shape(R.color.pos_method_bg, radius = 14); layoutParams = ui.lp(ui.px(49), ui.px(49))
+                },
+                ui.column(
+                    ui.text(draft.entry.name, 26, R.color.ink, 900),
+                    ui.text("$category · ${ui.rupiah(draft.entry.priceRp)} / porsi", 12, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 2) },
+                ).also { it.layoutParams = ui.lp(0, -2, start = 13, weight = 1f) },
+            )
+            val left = ui.column()
+            left.addView(ui.row(icon(R.drawable.ic_tune, R.color.pos_hint, 12), ui.text("Pilih variasi dan tambahan", 11, R.color.pos_hint).also { it.layoutParams = ui.lp(-2, -2, start = 5) }), ui.lp(-1, -2))
+            groups.forEach { left.addView(fieldset(it), ui.lp(-1, -2, top = 14)) }
+            notes.apply {
+                hint = "Contoh: tanpa daun bawang"; setText(draft.notes); minLines = 2; gravity = Gravity.TOP
+                textSize = ui.sp(14); setTextColor(ui.color(R.color.ink)); setHintTextColor(ui.color(R.color.pos_hint))
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                background = ui.shape(R.color.paper, R.color.pos_optional_line, 12); setPadding(ui.px(12), ui.px(10), ui.px(12), ui.px(10))
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                addTextChangedListener(afterChange { controller.setNotes(it) })
+            }
+            left.addView(ui.row(ui.text("Catatan", 12, R.color.ink, 800), badge("Opsional", false)), ui.lp(-1, -2, top = 14))
+            left.addView(notes, ui.lp(-1, -2, top = 8))
+            val optionScroll = ScrollView(activity).apply { isVerticalScrollBarEnabled = false; addView(left); setPadding(0, ui.px(3), ui.px(12), ui.px(14)); clipToPadding = false }
+
+            val minus = ui.text("−", 18, R.color.ink, 800, Gravity.CENTER).apply { background = ui.shape(R.color.soft, radius = 9); isClickable = true; setOnClickListener { controller.setDraftQuantity(-1) } }
+            val plus = ui.text("+", 18, R.color.ink, 800, Gravity.CENTER).apply { background = ui.shape(R.color.soft, radius = 9); isClickable = true; setOnClickListener { controller.setDraftQuantity(1) } }
+            quantity.background = ui.shape(R.color.pos_qty_bg, R.color.pos_blue_line, 9)
+            val qty = ui.row(ui.text("Jumlah", 12, R.color.ink, 800), ui.spacer(), minus, quantity, plus)
+            minus.layoutParams = ui.lp(ui.px(34), ui.px(36)); quantity.layoutParams = ui.lp(ui.px(47), ui.px(36), start = 4); plus.layoutParams = ui.lp(ui.px(34), ui.px(36), start = 4)
+            val side = ui.column(
+                ui.text("Jumlah pesanan", 14, R.color.ink, 900),
+                qty.also { it.layoutParams = ui.lp(-1, -2, top = 10) },
+                View(activity).apply { setBackgroundColor(ui.color(R.color.pos_dashed)); layoutParams = ui.lp(-1, 1, top = 14) },
+                ui.text("Subtotal item", 11, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 14) },
+                price.also { it.layoutParams = ui.lp(-1, -2, top = 2) },
+                status.also { it.layoutParams = ui.lp(-1, -2, top = 8) },
+                save.also { it.layoutParams = ui.lp(-1, ui.px(46), top = 8) },
+            ).apply { background = ui.shape(R.color.pos_side_bg, R.color.pos_side_line, 18); setPadding(ui.px(17), ui.px(17), ui.px(17), ui.px(17)) }
+            val sideScroll = ScrollView(activity).apply { isVerticalScrollBarEnabled = false; addView(side) }
+
+            val height = availableHeight(22 * 2 + 72)
+            val grid = ui.row(optionScroll.also { it.layoutParams = ui.lp(0, height, weight = 1f) }, sideScroll.also { it.layoutParams = ui.lp(ui.px(245), height, start = 20) }, gravity = Gravity.TOP)
+            val root = ui.column(modalHeader(heading) { controller.closeItem() }, grid).apply {
+                background = ui.shape(R.color.cream, radius = 25); setPadding(ui.px(22), ui.px(22), ui.px(22), ui.px(22))
+            }
+            dialog = newDialog(root, 790).apply { setOnCancelListener { controller.closeItem() } }
+        }
+
+        private fun badge(label: String, required: Boolean) = ui.text(label, 10, if (required) R.color.pos_amber_text else R.color.pos_blue, if (required) 900 else 800, Gravity.CENTER).apply {
+            background = ui.shape(if (required) R.color.pos_amber_badge else R.color.pos_optional_badge, radius = 6)
+            setPadding(ui.px(6), ui.px(2), ui.px(6), ui.px(2)); layoutParams = ui.lp(-2, -2, start = 6)
+        }
+
+        private fun fieldset(group: OptionGroup): View {
+            val required = group.required
+            val hint = ui.text(if (required) "Pilih salah satu agar pesanan dapat ditambahkan." else "Boleh dilewati. Harga ditambahkan per porsi.", 11, R.color.muted)
+            groupHints[group.id] = hint
+            val list = ui.column()
+            group.choices.forEach { choice ->
+                val indicator = View(activity)
+                val label = ui.text(choice.name, 12, R.color.ink, 700)
+                val priceText = ui.text(if (choice.priceRp == 0L) "Termasuk" else "+ ${ui.rupiah(choice.priceRp)}", 11, R.color.ink, 700)
+                val row = ui.row(indicator.also { it.layoutParams = ui.lp(ui.px(18), ui.px(18)) }, label.also { it.layoutParams = ui.lp(0, -2, start = 10, weight = 1f) }, priceText).apply {
+                    setPadding(ui.px(11), ui.px(10), ui.px(11), ui.px(10)); minimumHeight = ui.px(45); isClickable = true
+                    setOnClickListener { controller.pick(group, choice.id) }
+                }
+                rows[choice.id] = Triple(row, indicator, priceText)
+                list.addView(row, ui.lp(-1, -2, top = if (list.childCount == 0) 0 else 7))
+            }
+            val legend = ui.row(ui.text(group.name, 14, R.color.ink, 900), badge(if (required) "Wajib · pilih ${group.min}" else "Opsional", required))
+            return ui.column(legend, hint.also { it.layoutParams = ui.lp(-1, -2, top = 6) }, list.also { it.layoutParams = ui.lp(-1, -2, top = 9) }).apply {
+                background = ui.shape(if (required) R.color.pos_amber_bg else R.color.pos_optional_bg, if (required) R.color.pos_amber_line else R.color.pos_optional_line, 16)
+                setPadding(ui.px(13), ui.px(13), ui.px(13), ui.px(13))
+            }
+        }
+
+        fun refresh(state: PosState) {
+            val d = state.item ?: return
+            groups.forEach { group ->
+                val chosen = group.choices.filter { it.id in d.picked }
+                group.choices.forEach { c ->
+                    val (row, indicator, _) = rows.getValue(c.id)
+                    val on = c.id in d.picked
+                    row.background = if (on) selectedRow() else ui.shape(R.color.paper, R.color.pos_choice_line, 11)
+                    indicator.background = indicatorShape(on, group.max == 1)
+                }
+                groupHints.getValue(group.id).text = when {
+                    chosen.isNotEmpty() && group.required -> "✓ Terpilih: " + chosen.joinToString { it.name }
+                    group.required -> "Pilih salah satu agar pesanan dapat ditambahkan."
+                    group.max > 0 -> "Boleh dilewati. Maksimal ${group.max}. Harga ditambahkan per porsi."
+                    else -> "Boleh dilewati. Harga ditambahkan per porsi."
+                }
+            }
+            quantity.text = "${d.quantity}"
+            price.text = ui.rupiah(state.draftUnitRp * d.quantity)
+            val missing = com.thekujie.pos.domain.PosRules.brokenGroup(groups, d.picked)
+            save.isEnabled = missing == null; save.alpha = if (missing == null) 1f else 0.45f
+            status.removeAllViews()
+            status.addView(semantic(if (missing == null) "Pilihan wajib sudah lengkap." else "Pilih variasi wajib di sebelah kiri.", missing == null))
+        }
+
+        private fun selectedRow() = android.graphics.drawable.LayerDrawable(arrayOf(ui.shape(R.color.pos_method_bg, R.color.pos_method_line, 11), ui.shape(R.color.leaf, radius = 0))).apply {
+            setLayerInset(1, 0, ui.px(8), ui.px(1000), ui.px(8)); setLayerWidth(1, ui.px(3)); setLayerGravity(1, Gravity.START or Gravity.CENTER_VERTICAL)
+        }
+
+        private fun indicatorShape(on: Boolean, radio: Boolean) = GradientDrawable().apply {
+            if (radio) shape = GradientDrawable.OVAL else cornerRadius = ui.px(4).toFloat()
+            if (on) { setColor(ui.color(R.color.paper)); setStroke(ui.px(5), ui.color(R.color.leaf)) } else { setColor(ui.color(R.color.paper)); setStroke(ui.px(2), ui.color(R.color.pos_hint)) }
+        }
+
+        private fun semantic(message: String, ok: Boolean) = ui.row(ui.text(message, 12, if (ok) R.color.pos_change_text else R.color.pos_attention_text)).apply {
+            background = ui.shape(if (ok) R.color.pos_change_bg else R.color.pos_attention_bg, if (ok) R.color.pos_change_line else R.color.pos_amber_line, 13)
+            setPadding(ui.px(9), ui.px(9), ui.px(9), ui.px(9))
+        }
+    }
+
+    // ---------- payment dialog
+
+    private inner class PayDialog {
+        private val dialog: android.app.Dialog
+        private val money = EditText(activity)
+        private val error = ui.text("", 12, R.color.error)
+        private val summary = ui.text("", 11, R.color.muted)
+        private val total = ui.text("", 32, R.color.ink, 900)
+        private val changeLabel = ui.text("Kembalian", 11, R.color.pos_change_text)
+        private val change = ui.text("—", 27, R.color.pos_change_text, 900)
+        private val confirm = ui.button("Konfirmasi pembayaran", 12, R.color.paper, R.color.leaf, radius = 13, padV = 10) { controller.submit() }
+        private val presets = ui.row()
+        private var presetKey = ""
+        private var formatting = false
+
+        fun show() = dialog.show()
+        fun dismiss() = dialog.dismiss()
+
+        init {
+            val tunai = ui.row(icon(R.drawable.ic_wallet, R.color.ink, 18), ui.text("Tunai", 13, R.color.ink, 700).also { it.layoutParams = ui.lp(-2, -2, start = 9) }, gravity = Gravity.CENTER).apply {
+                background = ui.shape(R.color.pos_method_bg, R.color.pos_method_line, 14)
+            }
+            val qris = ui.row(ui.text("QRIS", 13, R.color.ink, 700), gravity = Gravity.CENTER).apply {
+                background = ui.shape(R.color.paper, R.color.line, 14); alpha = 0.5f; isClickable = true
+                setOnClickListener { Toast.makeText(activity, "QRIS di kasir menyusul. Pesanan QRIS pelanggan diverifikasi dari menu Antrean.", Toast.LENGTH_LONG).show() }
+            }
+            val methods = ui.row(tunai.also { it.layoutParams = ui.lp(0, ui.px(49), weight = 1f) }, qris.also { it.layoutParams = ui.lp(0, ui.px(49), start = 9, weight = 1f) })
+
+            money.apply {
+                setSingleLine(); inputType = InputType.TYPE_CLASS_NUMBER; background = null; hint = "0"
+                textSize = ui.sp(22); setTextColor(ui.color(R.color.pos_qty_text)); setHintTextColor(ui.color(R.color.pos_hint))
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                addTextChangedListener(afterChange { raw -> if (!formatting) { formatting = true; val digits = raw.filter(Char::isDigit).take(12); setText(group(digits)); setSelection(text.length); formatting = false; controller.setTendered(digits) } })
+            }
+            val field = ui.row(ui.text("Rp", 18, R.color.pos_qty_text, 800), money.also { it.layoutParams = ui.lp(0, -2, start = 6, weight = 1f) }).apply {
+                background = ui.shape(R.color.paper, R.color.pos_money_line, 13); setPadding(ui.px(13), 0, ui.px(13), 0)
+            }
+            val inputBox = ui.column(
+                ui.text("Uang tunai diterima", 13, R.color.pos_qty_text, 800),
+                field.also { it.layoutParams = ui.lp(-1, ui.px(60), top = 8) },
+                presets.also { it.layoutParams = ui.lp(-1, -2, top = 10) },
+                error.also { it.layoutParams = ui.lp(-1, -2, top = 9) },
+            ).apply { background = ui.shape(R.color.pos_input_bg, R.color.pos_blue_line, 15); setPadding(ui.px(14), ui.px(14), ui.px(14), ui.px(14)) }
+            val leftSide = ui.column(methods, inputBox.also { it.layoutParams = ui.lp(-1, -2, top = 12) })
+
+            val changeBox = ui.column(changeLabel, change).apply {
+                background = ui.shape(R.color.pos_change_bg, R.color.pos_change_line, 14); setPadding(ui.px(12), ui.px(12), ui.px(12), ui.px(12))
+            }
+            val side = ui.column(
+                summary,
+                ui.column(ui.text("Total tagihan", 11, R.color.muted), total).apply { layoutParams = ui.lp(-1, -2, top = 8); setPadding(0, 0, 0, ui.px(16)) },
+                changeBox,
+                ui.spacer().also { it.layoutParams = ui.lp(0, 0, weight = 1f) },
+                confirm.also { it.layoutParams = ui.lp(-1, ui.px(46), top = 12) },
+            ).apply { background = ui.shape(R.color.pos_pay_side_bg, R.color.pos_pay_side_line, 18); setPadding(ui.px(16), ui.px(16), ui.px(16), ui.px(16)) }
+
+            val height = minOf(ui.px(302), (activity.resources.displayMetrics.heightPixels * 0.92f).toInt() - ui.px(22 * 2 + 52))
+            val grid = ui.row(leftSide.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, side.also { it.layoutParams = ui.lp(ui.px(240), height, start = 20) }, gravity = Gravity.TOP)
+            val root = ui.column(modalHeader(ui.text("Pembayaran", 23, R.color.ink, 900)) { controller.closePay() }, grid).apply {
+                background = ui.shape(R.color.cream, radius = 25); setPadding(ui.px(22), ui.px(22), ui.px(22), ui.px(22))
+            }
+            dialog = newDialog(root, 710).apply { setOnCancelListener { controller.closePay() }; window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE) }
+        }
+
+        fun refresh(state: PosState) {
+            val due = state.totals.afterRp
+            summary.text = "${if (state.takeaway) "Takeaway" else "Dine in"} · ${state.itemCount} item"
+            total.text = ui.rupiah(due)
+            val tendered = state.tenderedRp
+            val short = tendered != null && tendered < due
+            val ok = tendered != null && !short && tendered > 0
+            changeLabel.text = if (short) "Kekurangan" else "Kembalian"
+            change.text = when { tendered == null || tendered <= 0 -> "—"; short -> ui.rupiah(due - tendered); else -> ui.rupiah(tendered - due) }
+            error.text = if (short) "Kurang ${ui.rupiah(due - tendered!!)}." else if (state.busy) state.message else if (state.message.startsWith("Penjualan") || state.message.contains("gagal")) state.message else ""
+            confirm.isEnabled = ok && !state.busy; confirm.alpha = if (confirm.isEnabled) 1f else 0.45f
+            val key = "$due"
+            if (key != presetKey) { presetKey = key; buildPresets(due) }
+            if (state.tenderedText.isEmpty() && money.text.isNotEmpty()) money.setText("")
+        }
+
+        private fun buildPresets(due: Long) {
+            presets.removeAllViews()
+            listOf(due, ceil(due, 50000), ceil(due, 100000)).distinct().forEachIndexed { i, amount ->
+                presets.addView(ui.button(if (i == 0) "Uang pas" else ui.rupiah(amount), 11, R.color.pos_qty_text, R.color.paper, R.color.pos_money_line, radius = 9, padH = 10, padV = 8) {
+                    money.setText(group("$amount"))
+                }, ui.lp(-2, ui.px(35), start = if (i == 0) 0 else 6))
+            }
+        }
+
+        private fun ceil(value: Long, step: Long) = (value + step - 1) / step * step
+        private fun group(digits: String) = if (digits.isEmpty()) "" else NumberFormat.getIntegerInstance(Locale.forLanguageTag("id-ID")).format(digits.toLong())
+    }
+
+    private companion object { const val PAGE = 6; const val COLUMNS = 3 }
+}
