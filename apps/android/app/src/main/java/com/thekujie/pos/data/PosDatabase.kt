@@ -9,6 +9,8 @@ import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Entity(tableName = "staff_users", indices = [Index(value = ["username"], unique = true)])
 data class StaffUser(@PrimaryKey val id: String, val username: String, val displayName: String, val role: String)
@@ -62,7 +64,7 @@ interface MasterDataDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) fun upsertTables(values: List<TableEntity>)
 }
 
-@Database(entities = [StaffUser::class, OperationalSession::class, MenuCategory::class, MenuItem::class, OptionGroup::class, Option::class, CashAccount::class, TableEntity::class, SyncOutbox::class, SyncState::class, LocalOrder::class, PrintTicket::class], version = 3, exportSchema = false)
+@Database(entities = [StaffUser::class, OperationalSession::class, MenuCategory::class, MenuItem::class, OptionGroup::class, Option::class, CashAccount::class, TableEntity::class, SyncOutbox::class, SyncState::class, LocalOrder::class, PrintTicket::class, Draft::class, DeviceCounter::class], version = 4, exportSchema = true)
 abstract class PosDatabase : RoomDatabase() {
     abstract fun staffDao(): StaffDao
     abstract fun sessionDao(): SessionDao
@@ -71,4 +73,17 @@ abstract class PosDatabase : RoomDatabase() {
     abstract fun syncStateDao(): SyncStateDao
     abstract fun localOrderDao(): LocalOrderDao
     abstract fun printDao(): PrintDao
+    abstract fun draftDao(): DraftDao
+    abstract fun counterDao(): CounterDao
+
+    companion object {
+        /** v3 -> v4: drafts + persistent device sequence, seeded from the highest outbox sequence. */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `drafts` (`id` TEXT NOT NULL, `kind` TEXT NOT NULL, `payloadJson` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `device_counter` (`id` INTEGER NOT NULL, `value` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+                db.execSQL("INSERT INTO device_counter (id, value) SELECT 1, COALESCE(MAX(sequence), 0) FROM sync_outbox")
+            }
+        }
+    }
 }

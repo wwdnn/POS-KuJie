@@ -9,6 +9,6 @@ object PosServices {
 
     fun repository(context: Context): StaffRepository = repository ?: synchronized(this) {
         repository ?: StaffRepository(remote, Room.databaseBuilder(context.applicationContext,
-            PosDatabase::class.java, "the-kujie-pos.db").build()).also { repository = it }
+            PosDatabase::class.java, "the-kujie-pos.db").addMigrations(PosDatabase.MIGRATION_3_4).build()).also { repository = it }
     }
 }

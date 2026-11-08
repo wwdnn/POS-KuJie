@@ -20,16 +20,29 @@ class SyncEngine(
     private val remote: StaffRemoteDataSource,
     private val database: PosDatabase,
 ) {
-    fun enqueue(type: String, payload: JSONObject, dependsOn: List<String> = emptyList()): PendingAction {
-        val action = PendingAction(
-            actionId = UUID.randomUUID().toString(),
-            type = type,
-            sequence = System.currentTimeMillis(),
-            payloadJson = payload.toString(),
-            dependsOn = dependsOn,
-        )
-        database.outboxDao().insert(SyncOutbox(action.actionId, action.type, action.sequence, action.payloadJson, action.dependsOn.joinToString(","), action.createdAt))
-        return action
+    /**
+     * Draft + outbox row + next sequence commit in one transaction. Pass the same [actionId]
+     * on retry: the existing row is returned untouched.
+     */
+    fun enqueue(
+        type: String,
+        payload: JSONObject,
+        dependsOn: List<String> = emptyList(),
+        actionId: String = UUID.randomUUID().toString(),
+        draft: Draft? = null,
+    ): PendingAction {
+        var row: SyncOutbox? = null
+        database.runInTransaction {
+            row = database.outboxDao().find(actionId)
+            if (row == null) {
+                database.counterDao().seed(DeviceCounter(1, 0))
+                database.counterDao().bump()
+                row = SyncOutbox(actionId, type, database.counterDao().value(), payload.toString(), dependsOn.joinToString(","), System.currentTimeMillis())
+                database.outboxDao().insert(row!!)
+                draft?.let { database.draftDao().put(it) }
+            }
+        }
+        return row!!.toPending()
     }
 
     /** Push up to [max] pending actions; returns outcomes keyed by action id. */
@@ -50,7 +63,7 @@ class SyncEngine(
         val results = body.getJSONObject("data").getJSONArray("results")
         val outcomes = mutableMapOf<String, PushOutcome>()
         val archive = mutableListOf<String>()
-        val drop = mutableListOf<String>()
+        val rejected = mutableListOf<String>()
         val now = System.currentTimeMillis()
         for (i in 0 until results.length()) {
             val row = results.getJSONObject(i)
@@ -59,11 +72,14 @@ class SyncEngine(
             when {
                 outcome.applied || outcome.needsReview -> archive.add(outcome.actionId)
                 outcome.needsRetry -> Unit
-                else -> drop.add(outcome.actionId)
+                else -> rejected.add(outcome.actionId)
             }
         }
-        if (archive.isNotEmpty()) database.outboxDao().archive(archive)
-        if (drop.isNotEmpty()) database.outboxDao().delete(drop)
+        // ACK is atomic; rejected/unknown rows stay for review, never deleted.
+        database.runInTransaction {
+            if (archive.isNotEmpty()) database.outboxDao().archive(archive)
+            rejected.forEach { database.outboxDao().mark(it, "rejected") }
+        }
         database.outboxDao().purgeArchived(now - SyncRules.ARCHIVE_MS)
         return outcomes
     }
@@ -71,17 +87,27 @@ class SyncEngine(
     /** Pull server changes since the stored cursor; applies orders locally. */
     fun pull(limit: Int = 100): Int {
         var applied = 0
-        var cursor = database.syncStateDao().get()?.cursor ?: ""
+        val saved = database.syncStateDao().get()
+        var cursor = saved?.cursor ?: ""
+        var epoch = saved?.epoch ?: ""
         while (true) {
             val page = remote.syncChanges(cursor, limit)
             val data = page.getJSONObject("data")
-            val changes = data.getJSONArray("changes")
-            for (i in 0 until changes.length()) {
-                applyChange(changes.getJSONObject(i))
-                applied++
+            val newEpoch = data.getString("epoch")
+            if (epoch.isNotEmpty() && newEpoch != epoch) {
+                // Epoch changed (restore): re-bootstrap from scratch; outbox/print queue untouched.
+                database.syncStateDao().put(SyncState(1, "", newEpoch))
+                cursor = ""; epoch = newEpoch
+                continue
             }
+            val changes = data.getJSONArray("changes")
             cursor = data.getString("next_cursor")
-            database.syncStateDao().put(SyncState(1, cursor, data.getString("epoch")))
+            epoch = newEpoch
+            database.runInTransaction {
+                for (i in 0 until changes.length()) applyChange(changes.getJSONObject(i))
+                database.syncStateDao().put(SyncState(1, cursor, newEpoch))
+            }
+            applied += changes.length()
             if (!data.getBoolean("has_more")) break
         }
         return applied

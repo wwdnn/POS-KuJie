@@ -59,3 +59,11 @@ Status verifikasi awal: unit test JVM ditulis tetapi belum dijalankan saat toolc
 - Screenshot aktual: `/Users/wwdnn/.hermes/cache/scratch/thekujie-android-latest.png`.
 - Temuan visual: form login masih berupa UI dasar, ruang kosong besar, dan letterbox hitam pada HP. Belum parity mockup tablet.
 - Belum diverifikasi: login dengan backend, opening, POS, pembayaran, antrean, fulfillment, offline/restart, closing, printer Bluetooth.
+
+## T040. Room migration dan durable outbox
+
+- Room v4, `exportSchema=true`, schema di `app/schemas/`; `MIGRATION_3_4` eksplisit (tabel `drafts`, `device_counter` diisi dari sequence outbox tertinggi), tanpa destructive migration.
+- `enqueue`: draf + outbox + sequence persisten dalam satu transaksi; `actionId` yang sama saat retry mengembalikan baris lama.
+- ACK dalam satu transaksi; outcome rejected/unknown ditandai `rejected`, tidak dihapus. Pull: changes + cursor + epoch satu transaksi per halaman; epoch berubah reset cursor, outbox/print queue utuh.
+- Terverifikasi: `testDebugUnitTest`, `lintDebug`, `assembleDebug`, `assembleDebugAndroidTest` sukses.
+- Belum: `OutboxInstrumentedTest` (migrasi v3 ke v4, 100 aksi) belum dijalankan, HP RR8RC0EWJ4R berstatus `unauthorized`. Jalankan `./gradlew :app:connectedDebugAndroidTest` setelah USB debugging diizinkan.

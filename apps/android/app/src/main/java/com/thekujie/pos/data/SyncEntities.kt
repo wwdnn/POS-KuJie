@@ -55,14 +55,35 @@ data class PrintTicket(
     val printedAt: Long? = null,
 )
 
+@Entity(tableName = "drafts")
+data class Draft(@PrimaryKey val id: String, val kind: String, val payloadJson: String, val updatedAt: Long)
+
+@Entity(tableName = "device_counter")
+data class DeviceCounter(@PrimaryKey val id: Int, val value: Long)
+
+@Dao
+interface DraftDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE) fun put(draft: Draft)
+    @Query("SELECT * FROM drafts WHERE id = :id") fun find(id: String): Draft?
+    @Query("DELETE FROM drafts WHERE id = :id") fun delete(id: String)
+}
+
+@Dao
+interface CounterDao {
+    @Insert(onConflict = OnConflictStrategy.IGNORE) fun seed(row: DeviceCounter)
+    @Query("UPDATE device_counter SET value = value + 1 WHERE id = 1") fun bump()
+    @Query("SELECT value FROM device_counter WHERE id = 1") fun value(): Long
+}
+
 @Dao
 interface OutboxDao {
     @Query("SELECT * FROM sync_outbox WHERE state = 'pending' ORDER BY sequence LIMIT :limit") fun pending(limit: Int): List<SyncOutbox>
     @Query("SELECT COUNT(*) FROM sync_outbox WHERE state = 'pending'") fun pendingCount(): Int
-    @Query("DELETE FROM sync_outbox WHERE actionId IN (:ids)") fun delete(ids: List<String>)
     @Query("DELETE FROM sync_outbox WHERE state = 'archived' AND createdAt < :before") fun purgeArchived(before: Long)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) fun insert(action: SyncOutbox)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) fun insert(action: SyncOutbox): Long
+    @Query("SELECT * FROM sync_outbox WHERE actionId = :id") fun find(id: String): SyncOutbox?
     @Query("UPDATE sync_outbox SET state = 'archived' WHERE actionId IN (:ids)") fun archive(ids: List<String>)
+    @Query("UPDATE sync_outbox SET state = :state WHERE actionId = :id") fun mark(id: String, state: String)
 }
 
 @Dao
