@@ -1,5 +1,4 @@
 package com.thekujie.pos.ui
-import com.thekujie.pos.BuildConfig
 import com.thekujie.pos.R
 
 import android.app.Activity
@@ -14,7 +13,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.thekujie.pos.data.PosServices
 import com.thekujie.pos.domain.PosRules
-import org.json.JSONObject
 import java.text.NumberFormat
 import java.util.Locale
 import java.util.UUID
@@ -52,21 +50,15 @@ class PosCashActivity : Activity() {
         executor.execute {
             val repository = PosServices.repository(this)
             val settings = runCatching { repository.settings() }.getOrNull()
-            val catalog = runCatching {
-                val data = JSONObject(java.net.URL(BuildConfig.API_BASE_URL + "/api/v1/customer/catalog").readText())
-                data.getJSONArray("menus")
-            }.getOrNull()
+            val catalog = runCatching { repository.catalog() }.getOrNull()
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 if (settings != null) {
-                    rounding = PosRules.Rounding(settings.optString("cash_rounding_mode", "none"), settings.optLong("rounding_multiple_rp", 0))
-                    takeawayFeeRp = settings.optLong("takeaway_fee_rp", 2000)
+                    rounding = PosRules.Rounding(settings.cashRoundingMode, settings.roundingMultipleRp)
+                    takeawayFeeRp = settings.takeawayFeeRp
                 }
                 if (catalog != null) {
-                    menu = (0 until catalog.length()).map { i ->
-                        val m = catalog.getJSONObject(i)
-                        Triple(m.getString("menu_id"), m.getString("name"), m.getLong("price_rp"))
-                    }
+                    menu = catalog.map { Triple(it.id, it.name, it.priceRp) }
                     buildMenuButtons()
                 }
                 updateTotals()
@@ -137,7 +129,7 @@ class PosCashActivity : Activity() {
                 result.fold(onSuccess = {
                     cart.clear()
                     findViewById<EditText>(R.id.cash_tendered).setText("")
-                    error.text = "Tersimpan. ${(it.optJSONObject("order") ?: JSONObject()).optLong("queue_number", 0).let { n -> if (n > 0) "Antrean #$n" else "" }}"
+                    error.text = "Tersimpan. ${it.queueNumber?.let { n -> "Antrean #$n" } ?: ""}"
                     updateTotals()
                 }, onFailure = {
                     // online failed: queue offline for later sync
@@ -175,7 +167,7 @@ class PosCashActivity : Activity() {
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 if (check == null) { findViewById<TextView>(R.id.pos_error).text = "Closing check gagal. Jaringan bermasalah."; return@runOnUiThread }
-                val barriers = check.optJSONArray("barriers")?.length() ?: 0
+                val barriers = check.barrierCount
                 AlertDialog.Builder(this)
                     .setTitle("Closing sesi")
                     .setMessage(PosRules.barrierText(barriers))
@@ -198,7 +190,7 @@ class PosCashActivity : Activity() {
                 executor.execute {
                     val repository = PosServices.repository(this)
                     val count = runCatching { repository.recordCashCount("drawer", physical, null) }.getOrNull()
-                    val closed = count?.let { runCatching { repository.closeSession(sessionId, it.getString("count_id")) }.getOrNull() }
+                    val closed = count?.let { runCatching { repository.closeSession(sessionId, it.countId) }.getOrNull() }
                     runOnUiThread {
                         if (isFinishing || isDestroyed) return@runOnUiThread
                         findViewById<TextView>(R.id.pos_error).text = when {

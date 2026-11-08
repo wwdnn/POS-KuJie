@@ -67,3 +67,13 @@ Status verifikasi awal: unit test JVM ditulis tetapi belum dijalankan saat toolc
 - ACK dalam satu transaksi; outcome rejected/unknown ditandai `rejected`, tidak dihapus. Pull: changes + cursor + epoch satu transaksi per halaman; epoch berubah reset cursor, outbox/print queue utuh.
 - Terverifikasi: `testDebugUnitTest`, `lintDebug`, `assembleDebug`, `assembleDebugAndroidTest` sukses.
 - `connectedDebugAndroidTest` di SM-A325F Android 13: 2 tes lulus (migrasi v3 ke v4 menjaga outbox dan mengisi sequence, 100 aksi berurutan, retry `actionId` sama tidak menggandakan). Schema `3.json` dibuat dari commit sebelum T040.
+
+## T041. Secure auth dan typed API client
+
+- Satu `ApiClient` (timeout, header auth, request ID, mapping error). Hasil: Success, HttpError, Conflict, NetworkError, ParseError, UnknownCommit (tulis terkirim tanpa respons), Unauthorized.
+- Server hanya menerbitkan satu token tanpa endpoint refresh, jadi 401 menghapus token sekali (serialized, banyak request paralel hanya memicu satu sign-out) lalu kembali ke login. Keputusan disetujui; endpoint refresh belum ada di server.
+- `SecureTokenStore`: AES-GCM Keystore, SharedPreferences hanya IV dan ciphertext. Data tak terbaca memaksa logout, tanpa fallback plaintext.
+- `StaffRemoteDataSource` memakai `ApiClient` dan mengembalikan DTO typed (`SettingsDto`, `CatalogMenu`, `ClosingCheck`, `CashCount`, `CashSaleResult`, `SyncPage`). `PosCashActivity` tidak lagi memakai `URL.readText()` atau JSON. Change type sync tak dikenal diabaikan.
+- Cleartext hanya di manifest debug (`src/debug`); manifest release mati.
+- Verifikasi: 28 unit test JVM (ApiClient, 401 paralel, UnknownCommit, parser, manifest), `lintDebug`, `assembleDebug`, `assembleRelease`, 5 tes instrumented di SM-A325F (Keystore round trip, ciphertext korup, migrasi, outbox). `make lint` bersih.
+- Belum: Activity lain (QRIS, WorkQueue, Emergency, Ticket) masih membaca `JSONObject` dari `itemsJson`/payload outbox, dirapikan di T042. Login ke backend nyata di HP belum dicoba.

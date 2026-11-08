@@ -1,11 +1,10 @@
 package com.thekujie.pos.data
 
 import com.thekujie.pos.domain.ActionEnvelope
-import com.thekujie.pos.BuildConfig
 import com.thekujie.pos.domain.LoginCredentials
 import com.thekujie.pos.domain.OpeningSummary
-import java.net.HttpURLConnection
-import java.net.URL
+import com.thekujie.pos.domain.PushOutcome
+import java.net.URLEncoder
 import java.time.Instant
 import java.util.UUID
 import org.json.JSONArray
@@ -17,30 +16,38 @@ sealed interface ActionResult {
     data class Failed(val message: String) : ActionResult
 }
 
-class StaffRemoteDataSource {
-    companion object {
-        private val BASE_URL = BuildConfig.API_BASE_URL + "/api/v1/staff"
-    }
-
-    private var token: String? = null
+class StaffRemoteDataSource(private val client: ApiClient) {
+    private fun <T> call(method: String, path: String, body: JSONObject? = null, parse: (JSONObject) -> T): T =
+        client.call(method, "/api/v1/staff$path", body, parse = parse).orThrow()
 
     fun login(credentials: LoginCredentials): StaffUser {
-        val body = JSONObject()
-            .put("username", credentials.username)
-            .put("password", credentials.password)
-        val data = request("POST", "/auth/login", body).getJSONObject("data")
-        token = data.getString("token")
-        return user(data.getJSONObject("user"))
+        val body = JSONObject().put("username", credentials.username).put("password", credentials.password)
+        val (token, user) = client.call("POST", "/api/v1/staff/auth/login", body, authenticated = false) {
+            val data = it.getJSONObject("data")
+            data.getString("token") to user(data.getJSONObject("user"))
+        }.orThrow()
+        client.saveToken(token)
+        return user
     }
 
+    fun logout() {
+        if (client.hasToken) client.call("POST", "/api/v1/staff/auth/logout") { }
+        client.clearToken()
+    }
+
+    /** null when signed out or the token was rejected: caller shows the login screen. */
     fun me(): StaffUser? {
-        if (token == null) return null
-        return user(request("GET", "/me").getJSONObject("data"))
+        if (!client.hasToken) return null
+        return when (val result = client.call("GET", "/api/v1/staff/me") { user(it.getJSONObject("data")) }) {
+            is ApiResult.Success -> result.value
+            ApiResult.Unauthorized -> null
+            else -> result.orThrow()
+        }
     }
 
     fun currentSession(): OperationalSession? {
-        if (token == null) return null
-        return session(request("GET", "/operational-sessions/current").getJSONObject("data"))
+        if (!client.hasToken) return null
+        return call("GET", "/operational-sessions/current") { session(it.getJSONObject("data")) }
     }
 
     fun sendAction(action: ActionEnvelope): ActionResult {
@@ -51,34 +58,43 @@ class StaffRemoteDataSource {
                 if (key == "physical_amount_rp") value.toLong() else value
             }))
             .put("occurred_at", Instant.now().toString())
-        return try {
-            ActionResult.Opened(session(request("POST", "/actions", body).getJSONObject("data"))!!)
-        } catch (error: ApiException) {
-            if (error.status == 409) ActionResult.AlreadyOpen else ActionResult.Failed(error.message ?: "Aksi gagal.")
+        return when (val result = client.call("POST", "/api/v1/staff/actions", body) { session(it.getJSONObject("data"))!! }) {
+            is ApiResult.Success -> ActionResult.Opened(result.value)
+            is ApiResult.Conflict -> ActionResult.AlreadyOpen
+            is ApiResult.HttpError -> ActionResult.Failed(result.message)
+            else -> result.orThrow().let { ActionResult.Failed("Aksi gagal.") }
         }
     }
 
-    fun awaitingVerification(): List<QrisOrder> = QrisOrderParser.list(request("GET", "/orders?status=awaiting_verification"))
+    fun awaitingVerification(): List<QrisOrder> = orders("awaiting_verification")
+    fun orders(status: String): List<QrisOrder> = call("GET", "/orders?status=$status") { QrisOrderParser.list(it) }
+    fun order(code: String): QrisOrder = call("GET", "/orders/$code") { QrisOrderParser.order(it.getJSONObject("data")) }
 
-    fun orders(status: String): List<QrisOrder> = QrisOrderParser.list(request("GET", "/orders?status=$status"))
+    fun verifyQris(id: String, reference: String, amountRp: Long): QrisOrder = call("POST", "/orders/$id/verify-qris",
+        JSONObject().put("provider_reference", reference).put("amount_rp", amountRp)) { QrisOrderParser.verified(it) }
 
-    fun order(code: String): QrisOrder = QrisOrderParser.order(request("GET", "/orders/$code").getJSONObject("data"))
+    fun markNotFound(id: String): QrisOrder = call("POST", "/orders/$id/mark-not-found") { QrisOrderParser.updated(it) }
+    fun cancelNotFound(id: String, reason: String): QrisOrder = call("POST", "/orders/$id/cancel-not-found", JSONObject().put("reason", reason)) { QrisOrderParser.updated(it) }
+    fun latePayment(id: String, reference: String, amountRp: Long): QrisOrder = call("POST", "/orders/$id/late-payment", JSONObject().put("provider_reference", reference).put("amount_rp", amountRp)) { QrisOrderParser.verified(it) }
+    fun linkDoublePayment(id: String, reference: String): QrisOrder = call("POST", "/orders/$id/link-double-payment", JSONObject().put("provider_reference", reference)) { QrisOrderParser.verified(it) }
+    fun refunds(id: String): List<QrisRefund> = call("GET", "/orders/$id/refunds") { QrisRefundParser.list(it) }
+    fun completeRefund(id: String, method: String, ref: String): QrisRefund = call("POST", "/refunds/$id/complete", JSONObject().put("method", method).put("ref", ref)) { QrisRefundParser.completed(it) }
+    fun addCorrection(id: String, reason: String, kind: String, amountRp: Long, itemLines: String): QrisOrder = call("POST", "/orders/$id/corrections",
+        JSONObject().put("reason", reason).put("kind", kind).put("amount_rp", amountRp).put("item_lines", itemLines)) { QrisOrderParser.updated(it) }
+    fun progress(id: String): String = call("GET", "/orders/$id/progress") { it.getJSONObject("data").getJSONArray("items").toString() }
 
-    fun verifyQris(id: String, reference: String, amountRp: Long): QrisOrder = QrisOrderParser.verified(
-        request("POST", "/orders/$id/verify-qris", JSONObject()
-            .put("provider_reference", reference).put("amount_rp", amountRp))
-    )
+    fun settings(): SettingsDto = client.call("GET", "/api/v1/settings", parse = ApiParsers::settings).orThrow()
+    fun catalog(): List<CatalogMenu> = client.call("GET", "/api/v1/customer/catalog", authenticated = false, parse = ApiParsers::catalog).orThrow()
+    fun closingCheck(sessionId: String): ClosingCheck = call("GET", "/operational-sessions/$sessionId/closing-check", parse = ApiParsers::closingCheck)
+    fun recordCashCount(body: JSONObject): CashCount = call("POST", "/cash-counts", body, ApiParsers::cashCount)
+    fun closeSession(sessionId: String, body: JSONObject) { call("POST", "/operational-sessions/$sessionId/close", body) { } }
 
-    fun markNotFound(id: String): QrisOrder = QrisOrderParser.updated(request("POST", "/orders/$id/mark-not-found"))
-    fun cancelNotFound(id: String, reason: String): QrisOrder = QrisOrderParser.updated(request("POST", "/orders/$id/cancel-not-found", JSONObject().put("reason", reason)))
-    fun latePayment(id: String, reference: String, amountRp: Long): QrisOrder = QrisOrderParser.verified(request("POST", "/orders/$id/late-payment", JSONObject().put("provider_reference", reference).put("amount_rp", amountRp)))
-    fun linkDoublePayment(id: String, reference: String): QrisOrder = QrisOrderParser.verified(request("POST", "/orders/$id/link-double-payment", JSONObject().put("provider_reference", reference)))
-    fun refunds(id: String): List<QrisRefund> = QrisRefundParser.list(request("GET", "/orders/$id/refunds"))
-    fun completeRefund(id: String, method: String, ref: String): QrisRefund = QrisRefundParser.completed(request("POST", "/refunds/$id/complete", JSONObject().put("method", method).put("ref", ref)))
-    fun addCorrection(id: String, reason: String, kind: String, amountRp: Long, itemLines: String): QrisOrder = QrisOrderParser.updated(request("POST", "/orders/$id/corrections", JSONObject().put("reason", reason).put("kind", kind).put("amount_rp", amountRp).put("item_lines", itemLines)))
-    fun progress(id: String): JSONArray = request("GET", "/orders/$id/progress").getJSONObject("data").getJSONArray("items")
-    fun syncPush(batch: JSONObject): JSONObject = request("POST", "/../sync/push", batch)
-    fun syncChanges(cursor: String, limit: Int): JSONObject = request("GET", "/../sync/changes?cursor=$cursor&limit=$limit")
+    fun syncPush(actions: org.json.JSONArray): List<PushOutcome> =
+        client.call("POST", "/api/v1/sync/push", JSONObject().put("actions", actions), parse = ApiParsers::pushOutcomes).orThrow()
+    fun cashSalePush(action: JSONObject): CashSaleResult =
+        client.call("POST", "/api/v1/sync/push", JSONObject().put("actions", org.json.JSONArray().put(action)), parse = ApiParsers::cashSale).orThrow()
+    fun syncChanges(cursor: String, limit: Int): SyncPage =
+        client.call("GET", "/api/v1/sync/changes?cursor=${URLEncoder.encode(cursor, "UTF-8")}&limit=$limit", parse = ApiParsers::syncPage).orThrow()
 
     private fun user(value: JSONObject): StaffUser = StaffUser(
         value.getString("user_id"),
@@ -102,43 +118,6 @@ class StaffRemoteDataSource {
             Instant.parse(value.getString("opened_at")).toEpochMilli()
         )
     }
-
-    fun request(method: String, path: String, body: JSONObject? = null): JSONObject {
-        val connection = (URL(BASE_URL + path).openConnection() as HttpURLConnection)
-        try {
-            connection.requestMethod = method
-            connection.connectTimeout = 10000
-            connection.readTimeout = 10000
-            connection.setRequestProperty("Accept", "application/json")
-            token?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
-            if (body != null) {
-                connection.doOutput = true
-                connection.setRequestProperty("Content-Type", "application/json")
-                connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-            }
-            val status = connection.responseCode
-            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-            val json = JSONObject(response)
-            if (status !in 200..299) {
-                val message = when (json.optString("code")) {
-                    "QRIS_VERIFICATION_FAILED" -> "Verifikasi QRIS gagal. Referensi sudah dipakai atau pesanan sudah diverifikasi. Periksa mutasi dan coba lagi."
-                    "NOT_FOUND" -> "Pesanan tidak ditemukan. Muat ulang daftar pesanan."
-                    else -> json.optString("detail", "Permintaan gagal.")
-                }
-                throw ApiException(status, message)
-            }
-            return json
-        } catch (error: ApiException) {
-            throw error
-        } catch (error: Exception) {
-            throw IllegalStateException("Jaringan bermasalah. Periksa koneksi lalu coba lagi.", error)
-        } finally {
-            connection.disconnect()
-        }
-    }
-
-    private class ApiException(val status: Int, message: String) : Exception(message)
 }
 
 class StaffRepository(private val remote: StaffRemoteDataSource, private val database: PosDatabase) {
@@ -181,8 +160,10 @@ class StaffRepository(private val remote: StaffRemoteDataSource, private val dat
         return result
     }
 
+    fun logout() = remote.logout()
+
     // P6: cashier POS cash sale, offline-first via outbox.
-    fun cashSale(orderId: String, tableId: String?, serviceType: String, items: List<Pair<String, Int>>, acceptedTotalRp: Long, cashTenderedRp: Long, offline: Boolean): JSONObject {
+    fun cashSale(orderId: String, tableId: String?, serviceType: String, items: List<Pair<String, Int>>, acceptedTotalRp: Long, cashTenderedRp: Long, offline: Boolean): CashSaleResult {
         val payload = JSONObject()
             .put("order_id", orderId)
             .put("service_type", serviceType)
@@ -192,29 +173,26 @@ class StaffRepository(private val remote: StaffRemoteDataSource, private val dat
         tableId?.let { payload.put("table_id", it) }
         return if (offline) {
             syncEngine.enqueue("order.record_cash_sale", payload)
-            JSONObject().put("queued", true)
+            CashSaleResult(true, null)
         } else {
-            val batch = JSONObject().put("actions", JSONArray().put(JSONObject()
+            remote.cashSalePush(JSONObject()
                 .put("action_id", UUID.randomUUID().toString())
                 .put("type", "order.record_cash_sale")
                 .put("occurred_at", Instant.now().toString())
-                .put("payload", payload)))
-            remote.syncPush(batch).getJSONObject("data").getJSONArray("results").getJSONObject(0)
+                .put("payload", payload))
         }
     }
 
-    fun settings(): JSONObject = remote.request("GET", "/../settings").getJSONObject("data")
+    fun settings(): SettingsDto = remote.settings()
+    fun catalog(): List<CatalogMenu> = remote.catalog()
+    fun closingCheck(sessionId: String): ClosingCheck = remote.closingCheck(sessionId)
 
-    fun closingCheck(sessionId: String): JSONObject = remote.request("GET", "/operational-sessions/$sessionId/closing-check").getJSONObject("data")
-
-    fun recordCashCount(accountId: String, physicalRp: Long, reason: String?): JSONObject {
+    fun recordCashCount(accountId: String, physicalRp: Long, reason: String?): CashCount {
         val body = JSONObject().put("account_id", accountId).put("physical_amount_rp", physicalRp)
         reason?.let { body.put("difference_reason", it) }
-        return remote.request("POST", "/cash-counts", body).getJSONObject("data")
+        return remote.recordCashCount(body)
     }
 
-    fun closeSession(sessionId: String, finalCountId: String): JSONObject =
-        remote.request("POST", "/operational-sessions/$sessionId/close",
-            JSONObject().put("final_count_id", finalCountId).put("declared_paper_entries_complete", true))
-            .getJSONObject("data")
+    fun closeSession(sessionId: String, finalCountId: String) =
+        remote.closeSession(sessionId, JSONObject().put("final_count_id", finalCountId).put("declared_paper_entries_complete", true))
 }
