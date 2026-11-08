@@ -2,6 +2,8 @@ package com.thekujie.pos.ui
 
 import android.content.Context
 import android.graphics.Typeface
+import android.os.Build
+import com.thekujie.pos.R
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
@@ -13,16 +15,19 @@ import java.text.NumberFormat
 import java.util.Locale
 
 /**
- * POS sizes are the mockup's measured px (1280x800 tablet). Phones (smallest width < 600dp) get the same
- * layout scaled, so proportions never drift from the mockup.
+ * POS sizes are the mockup's measured px, used 1:1 as dp/sp: the mockup at 914x411 is the phone layout
+ * (no scaling), Nunito bundled in res/font like the mockup's font.
  */
 class PosUi(val context: Context) {
     private val density = context.resources.displayMetrics.density
-    private val scale = if (context.resources.configuration.smallestScreenWidthDp >= 600) 1f else 0.78f
     private val money = NumberFormat.getCurrencyInstance(Locale.forLanguageTag("id-ID")).apply { maximumFractionDigits = 0 }
 
-    fun px(dp: Number) = (dp.toFloat() * scale * density).toInt()
-    fun sp(size: Number) = size.toFloat() * scale
+    fun px(dp: Number) = (dp.toFloat() * density).toInt()
+    fun sp(size: Number) = size.toFloat()
+    /** Mockup font weights 400/600/700/800/900 map to bundled Nunito instances. */
+    fun font(weight: Int): Typeface = context.resources.getFont(
+        when { weight >= 900 -> R.font.nunito_900; weight >= 800 -> R.font.nunito_800; weight >= 700 -> R.font.nunito_700; weight >= 600 -> R.font.nunito_600; else -> R.font.nunito_400 })
+
     fun color(@ColorRes id: Int) = context.getColor(id)
     fun rupiah(value: Long): String = money.format(value).replace("Rp ", "Rp").replace(" ", "")
 
@@ -32,10 +37,11 @@ class PosUi(val context: Context) {
         if (stroke != null) setStroke(maxOf(1, (strokeDp.toFloat() * density).toInt()), color(stroke))
     }
 
-    fun text(value: CharSequence, size: Number, @ColorRes color: Int, weight: Int = 400, gravity: Int = Gravity.START) = TextView(context).apply {
+    fun text(value: CharSequence, size: Number, @ColorRes color: Int, weight: Int = 400, gravity: Int = Gravity.START, lh: Float = 1.5f) = TextView(context).apply {
         text = value; textSize = sp(size); setTextColor(color(color)); this.gravity = gravity
-        typeface = if (weight >= 700) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        typeface = font(weight)
         includeFontPadding = false
+        if (Build.VERSION.SDK_INT >= 28) lineHeight = px(size.toFloat() * lh)
     }
 
     fun row(vararg children: View, gravity: Int = Gravity.CENTER_VERTICAL) = LinearLayout(context).apply {

@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">The Kujie POS</string>
     <string name="pos_placeholder">The Kujie POS</string>
-    <string name="brand">The Kujie</string>
+    <string name="brand">Ku Jie</string>
     <string name="nav_pos">POS</string>
     <string name="nav_queue">Antrean</string>
     <string name="nav_menu">Menu</string>

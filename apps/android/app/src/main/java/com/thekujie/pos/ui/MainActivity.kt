@@ -50,7 +50,13 @@ class MainActivity : Activity() {
         val repositories = PosServices.repositories(this)
         controller = ShellController(repositories.auth, repositories.sync, start ?: Destination.POS, executor.runner())
         nav.forEach { (destination, id) -> findViewById<View>(id).setOnClickListener { controller.select(destination) } }
-        findViewById<View>(R.id.logout_button).setOnClickListener { controller.logout() }
+        findViewById<View>(R.id.user_button).setOnClickListener { view ->
+            android.widget.PopupMenu(this, view).apply {
+                if (posController != null) menu.add(0, 1, 0, "Tutup sesi")
+                menu.add(0, 2, 1, "Logout")
+                setOnMenuItemClickListener { if (it.itemId == 1) posController?.startClosing() else controller.logout(); true }
+            }.show()
+        }
         session = MainController(repositories.auth, repositories.session, IdGenerator { UUID.randomUUID().toString() }, executor.runner())
         findViewById<View>(R.id.open_button).setOnClickListener { session.showOpening() }
         findViewById<View>(R.id.confirm_button).setOnClickListener {
@@ -122,10 +128,9 @@ class MainActivity : Activity() {
     private fun render(state: ShellState) {
         if (state.signedOut) { startActivity(Intent(this, LoginActivity::class.java)); finish(); return }
         nav.forEach { (destination, id) -> findViewById<View>(id).isSelected = destination == state.destination }
-        findViewById<TextView>(R.id.conn_chip).setText(if (state.online) R.string.conn_online else R.string.conn_offline)
-        findViewById<TextView>(R.id.sync_chip).text =
-            if (state.pendingSync == 0) getString(R.string.sync_clean) else getString(R.string.sync_pending, state.pendingSync)
-        findViewById<TextView>(R.id.user_label).text = state.staff?.let { "${it.name} · ${getString(roleLabel(it.role))}" }.orEmpty()
+        findViewById<TextView>(R.id.user_avatar).text = state.staff?.name?.take(1)?.uppercase().orEmpty()
+        findViewById<TextView>(R.id.user_name).text = state.staff?.name.orEmpty()
+        findViewById<TextView>(R.id.user_role).text = state.staff?.let { getString(roleLabel(it.role)) }.orEmpty()
         val title = findViewById<TextView>(R.id.panel_title)
         val body = findViewById<TextView>(R.id.panel_body)
         val action = findViewById<Button>(R.id.panel_action)

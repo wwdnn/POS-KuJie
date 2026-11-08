@@ -20,19 +20,31 @@
         <item name="android:layout_marginStart">@dimen/space_2</item>
     </style>
     <style name="NavItem">
-        <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:minHeight">@dimen/touch</item>
+        <item name="android:layout_width">62dp</item>
+        <item name="android:layout_height">63dp</item>
+        <item name="android:layout_marginBottom">10dp</item>
         <item name="android:gravity">center</item>
         <item name="android:orientation">vertical</item>
-        <item name="android:padding">@dimen/space_2</item>
+        <item name="android:paddingHorizontal">2dp</item>
+        <item name="android:paddingVertical">8dp</item>
         <item name="android:background">@drawable/bg_nav_item</item>
         <item name="android:clickable">true</item>
         <item name="android:focusable">true</item>
     </style>
-    <style name="NavLabel" parent="TextCaption">
+    <style name="NavLabel">
         <item name="android:textColor">@color/nav_label</item>
+        <item name="android:textSize">10sp</item>
+        <item name="android:fontFamily">@font/nunito_700</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:layout_marginTop">6dp</item>
         <item name="android:gravity">center</item>
+    </style>
+    <style name="Brand">
+        <item name="android:textColor">@color/ink</item>
+        <item name="android:textSize">23sp</item>
+        <item name="android:fontFamily">@font/nunito_900</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:letterSpacing">-0.03</item>
     </style>
     <style name="ButtonPrimary" parent="android:Widget.Material.Button">
         <item name="android:minHeight">@dimen/touch</item>

@@ -130,3 +130,10 @@ Status verifikasi awal: unit test JVM ditulis tetapi belum dijalankan saat toolc
 - Nominal tunai Rp0 ditolak; kolom kembalian berubah warna saat kurang.
 - Layar sukses: nomor antrean, kembalian, Pesanan baru. Empty state produk dan keranjang.
 - Belum: font Nunito, skala ponsel, state fokus (putaran visual berikut).
+
+## T052 putaran 3: visual disamakan dengan mockup (belum diterima user)
+- Ukuran mockup dipakai 1:1 (dp/sp, tanpa skala 0.78), font Nunito 400/600/700/800/900 dibundel, latar putih.
+- Shell baru: header 68dp hijau muda + logo + chip akun (popup Tutup sesi/Logout), sidebar 82dp ikon Lucide 21dp, tombol nav 62x63 dengan bayangan.
+- Session bar di atas dua kolom, kolom kiri dan keranjang (601dp) ikut scroll seperti mockup 914x411.
+- Ikon diganti set Lucide stroke 1.7. Logo dari mockup.
+- Gate: unit test, lint, assembleRelease lulus. Cek screenshot HP hanya lewat vision, belum bukti final.
