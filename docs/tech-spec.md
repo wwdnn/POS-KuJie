@@ -828,7 +828,7 @@ Target satu toko:
 - 100 sync action selesai <=30 detik
 - server error <1% selama 5 menit
 
-Order validation O(I x O), dengan batas awal 50 item/order dan 20 opsi/item. Lookup katalog O(1). List/history memakai keyset dan indeks, bukan scan/offset.
+Order validation O(I x O), dengan batas awal 50 item/order dan 20 opsi/item. Lookup katalog O(1). Katalog pelanggan dikirim utuh dan di-gzip (±290 byte/menu mentah). Web merender 40 menu pertama per filter lalu "Tampilkan lebih banyak", ditambah `content-visibility: auto`. Terukur 2.000 menu tanpa batas render: 34 ribu node DOM, INP 960 ms; dengan batas: 769 node, INP 72 ms. Batas desain: 2.000 menu per katalog; lebih dari itu pindah ke pagination API. List/history memakai keyset dan indeks, bukan scan/offset.
 
 PostgreSQL pool dibatasi setelah pengukuran pada Ubuntu 2 vCPU/RAM 2 GB. Rekomendasi awal untuk uji: maksimum 20 koneksi API+worker, worker integrasi 2 concurrent. Nilai produksi dipilih dari load/soak, bukan dikunci tanpa bukti.
 

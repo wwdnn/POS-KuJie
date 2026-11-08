@@ -87,7 +87,7 @@ func (a *API) routes(logger *slog.Logger) http.Handler {
 	a.mountPrint(mux)
 	a.mountUsers(mux)
 	var h http.Handler = mux
-	return recoverMiddleware(logger, loggingMiddleware(logger, h))
+	return recoverMiddleware(logger, loggingMiddleware(logger, gzipCatalog(h)))
 }
 
 func requestID() string { b := make([]byte, 16); _, _ = rand.Read(b); return hex.EncodeToString(b) }
