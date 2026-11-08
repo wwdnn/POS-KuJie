@@ -114,5 +114,7 @@ class SyncEngine(
     }
 
     /** Current server cursor as seen by this device. */
+    fun pendingCount(): Int = database.outboxDao().pendingCount()
+
     fun cursor(): String = database.syncStateDao().get()?.cursor ?: ""
 }

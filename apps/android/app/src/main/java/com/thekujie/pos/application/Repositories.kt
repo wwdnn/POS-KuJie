@@ -75,4 +75,5 @@ interface PrintRepository {
 interface SyncRepository {
     fun pull(): Int
     fun push()
+    fun pendingCount(): Int
 }

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:padding="32dp">
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="Status sesi kasir" android:textSize="28sp" />
+        <TextView android:id="@+id/session_status" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="Memuat status…" android:textSize="22sp" />
+        <Button android:id="@+id/verification_button" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="Verifikasi QRIS" android:visibility="gone" />
+        <Button android:id="@+id/work_button" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="Antrean pengerjaan" android:visibility="gone" />
+        <Button android:id="@+id/pos_button" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="Kasir tunai" android:visibility="gone" />
+        <Button android:id="@+id/open_button" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="Buka sesi" android:visibility="gone" />
+        <LinearLayout android:id="@+id/opening_panel" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
+            <TextView android:id="@+id/previous_balance" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+            <EditText android:id="@+id/opening_cash" android:layout_width="320dp" android:layout_height="wrap_content"
+                android:hint="Kas awal laci (Rp, boleh 0)" android:inputType="number" />
+            <EditText android:id="@+id/discrepancy_reason" android:layout_width="400dp" android:layout_height="wrap_content"
+                android:hint="Alasan selisih" android:inputType="textMultiLine" android:visibility="gone" />
+            <TextView android:id="@+id/opening_summary" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+            <Button android:id="@+id/confirm_button" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="Konfirmasi buka sesi" />
+        </LinearLayout>
+        <TextView android:id="@+id/session_error" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:textColor="#B00020" />
+    </LinearLayout>
+</ScrollView>

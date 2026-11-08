@@ -86,3 +86,13 @@ Status verifikasi awal: unit test JVM ditulis tetapi belum dijalankan saat toolc
 - Penjualan tunai: ID aksi dan ID pesanan dibuat sekali per percobaan dan dipakai ulang saat kirim ulang dengan keranjang sama. Jaringan putus atau hasil tak pasti masuk outbox dengan ID yang sama (server dedupe), tidak lagi membuat penjualan kedua. Penolakan pasti dari server membuang draf. Tombol ganda diblok oleh `claim`. Pembukaan sesi dan catatan darurat memakai pola ID yang sama.
 - Verifikasi: 35 unit test JVM (termasuk 8 tes controller dengan repository palsu), `lintDebug`, `assembleDebug`, `assembleRelease`, 5 tes instrumented di SM-A325F. `make lint` bersih.
 - Belum: UI belum dicoba manual di HP (klik tiap layar). Polling QRIS 5 detik masih di Activity. Layout visual penuh di T050+.
+
+## T050. Design resources, shell, portrait gate
+
+- Resources: `colors`, `dimens` (+ `values-sw600dp` untuk header 68 dp dan sidebar 82 dp), `styles`, `strings`, ikon vektor, shape drawable. Token mengikuti `tokens.css` web. Font lokal belum ada (lisensi Nunito belum dicek), memakai font sistem.
+- `MainActivity` jadi shell satu Activity: sidebar enam destination (POS, Antrean, Menu, Kas, Riwayat, Setting) dengan state aktif dan label aksesibel, header (identitas, chip koneksi, chip sync pending, user, role, keluar). Pindah halaman mengganti panel, tidak menumpuk Activity. Destination aktif dipulihkan setelah rotasi/process death lewat saved state.
+- `ShellState` (domain) dan `ShellController` (application). Gagal jaringan hanya mengubah chip menjadi Offline, tidak logout. Token ditolak server kembali ke login. Role di luar kasir/admin melihat pemberitahuan tanpa akses.
+- `layout-port/activity_main.xml` hanya logo, arahan putar, dan catatan data aman. `screenOrientation=landscape` dihapus dari `MainActivity`. Login dan layar lama tetap landscape.
+- Rollback/transisi: layar kasir lama dipindah ke `LegacyMainActivity` dan dibuka dari tombol di panel POS, sampai T051/T052 menggantikannya. Panel Antrean membuka `WorkQueueActivity` lama.
+- Verifikasi: 40 unit test (5 tes shell baru), `lintDebug`, `assembleDebug`, `assembleRelease`, 5 tes instrumented di SM-A325F, `make lint`. Portrait gate diperiksa lewat screenshot di HP. Shell landscape setelah login belum dilihat (butuh login manual).
+- Belum: tablet fisik, panel Menu/Kas/Riwayat/Setting (placeholder, T054 sampai T057), isi panel POS dan Antrean (T052, T053).

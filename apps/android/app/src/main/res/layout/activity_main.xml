@@ -1,32 +1,73 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent" android:layout_height="match_parent">
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/shell_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@color/cream" android:fitsSystemWindows="true" android:orientation="horizontal">
+    <ScrollView android:layout_width="@dimen/sidebar_width" android:layout_height="match_parent"
+        android:background="@color/paper" android:scrollbars="none">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="vertical" android:padding="32dp">
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:text="Status sesi kasir" android:textSize="28sp" />
-        <TextView android:id="@+id/session_status" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:text="Memuat status…" android:textSize="22sp" />
-        <Button android:id="@+id/verification_button" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:text="Verifikasi QRIS" android:visibility="gone" />
-        <Button android:id="@+id/work_button" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:text="Antrean pengerjaan" android:visibility="gone" />
-        <Button android:id="@+id/pos_button" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:text="Kasir tunai" android:visibility="gone" />
-        <Button android:id="@+id/open_button" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:text="Buka sesi" android:visibility="gone" />
-        <LinearLayout android:id="@+id/opening_panel" android:layout_width="match_parent"
-            android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
-            <TextView android:id="@+id/previous_balance" android:layout_width="wrap_content" android:layout_height="wrap_content" />
-            <EditText android:id="@+id/opening_cash" android:layout_width="320dp" android:layout_height="wrap_content"
-                android:hint="Kas awal laci (Rp, boleh 0)" android:inputType="number" />
-            <EditText android:id="@+id/discrepancy_reason" android:layout_width="400dp" android:layout_height="wrap_content"
-                android:hint="Alasan selisih" android:inputType="textMultiLine" android:visibility="gone" />
-            <TextView android:id="@+id/opening_summary" android:layout_width="wrap_content" android:layout_height="wrap_content" />
-            <Button android:id="@+id/confirm_button" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:text="Konfirmasi buka sesi" />
+        android:orientation="vertical" android:padding="@dimen/space_1">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:id="@+id/nav_pos" style="@style/NavItem"
+            android:contentDescription="@string/nav_pos">
+            <ImageView android:layout_width="@dimen/icon" android:layout_height="@dimen/icon"
+                android:src="@drawable/ic_pos" android:importantForAccessibility="no" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" style="@style/NavLabel" android:text="@string/nav_pos" />
         </LinearLayout>
-        <TextView android:id="@+id/session_error" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:textColor="#B00020" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:id="@+id/nav_queue" style="@style/NavItem"
+            android:contentDescription="@string/nav_queue">
+            <ImageView android:layout_width="@dimen/icon" android:layout_height="@dimen/icon"
+                android:src="@drawable/ic_queue" android:importantForAccessibility="no" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" style="@style/NavLabel" android:text="@string/nav_queue" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:id="@+id/nav_menu" style="@style/NavItem"
+            android:contentDescription="@string/nav_menu">
+            <ImageView android:layout_width="@dimen/icon" android:layout_height="@dimen/icon"
+                android:src="@drawable/ic_menu" android:importantForAccessibility="no" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" style="@style/NavLabel" android:text="@string/nav_menu" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:id="@+id/nav_cash" style="@style/NavItem"
+            android:contentDescription="@string/nav_cash">
+            <ImageView android:layout_width="@dimen/icon" android:layout_height="@dimen/icon"
+                android:src="@drawable/ic_cash" android:importantForAccessibility="no" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" style="@style/NavLabel" android:text="@string/nav_cash" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:id="@+id/nav_history" style="@style/NavItem"
+            android:contentDescription="@string/nav_history">
+            <ImageView android:layout_width="@dimen/icon" android:layout_height="@dimen/icon"
+                android:src="@drawable/ic_history" android:importantForAccessibility="no" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" style="@style/NavLabel" android:text="@string/nav_history" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:id="@+id/nav_settings" style="@style/NavItem"
+            android:contentDescription="@string/nav_settings">
+            <ImageView android:layout_width="@dimen/icon" android:layout_height="@dimen/icon"
+                android:src="@drawable/ic_settings" android:importantForAccessibility="no" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" style="@style/NavLabel" android:text="@string/nav_settings" />
+        </LinearLayout>
     </LinearLayout>
-</ScrollView>
+    </ScrollView>
+    <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+        android:orientation="vertical">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="@dimen/header_height"
+            android:background="@color/paper" android:gravity="center_vertical" android:orientation="horizontal"
+            android:paddingHorizontal="@dimen/space_4">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" style="@style/TextTitle" android:text="@string/brand"
+                android:textSize="@dimen/text_brand" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:id="@+id/conn_chip" style="@style/TextChip" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:id="@+id/sync_chip" style="@style/TextChip" />
+            <View android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:id="@+id/user_label" style="@style/TextBody" android:maxLines="1" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:id="@+id/logout_button" style="@style/TextChip"
+                android:minHeight="@dimen/touch" android:gravity="center" android:text="@string/logout"
+                android:clickable="true" android:focusable="true" />
+        </LinearLayout>
+        <ScrollView android:layout_width="match_parent" android:layout_height="match_parent">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical" android:padding="@dimen/space_5">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:id="@+id/panel_title" style="@style/TextTitle" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:id="@+id/panel_body" style="@style/TextBody"
+                    android:layout_marginTop="@dimen/space_2" />
+                <Button android:layout_width="wrap_content" android:layout_height="wrap_content" android:id="@+id/panel_action" style="@style/ButtonPrimary"
+                    android:layout_marginTop="@dimen/space_4" android:visibility="gone" />
+            </LinearLayout>
+        </ScrollView>
+    </LinearLayout>
+</LinearLayout>

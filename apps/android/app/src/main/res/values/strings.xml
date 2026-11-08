@@ -2,4 +2,28 @@
 <resources>
     <string name="app_name">The Kujie POS</string>
     <string name="pos_placeholder">The Kujie POS</string>
+    <string name="brand">The Kujie</string>
+    <string name="nav_pos">POS</string>
+    <string name="nav_queue">Antrean</string>
+    <string name="nav_menu">Menu</string>
+    <string name="nav_cash">Kas</string>
+    <string name="nav_history">Riwayat</string>
+    <string name="nav_settings">Setting</string>
+    <string name="conn_online">Terhubung</string>
+    <string name="conn_offline">Offline</string>
+    <string name="sync_clean">Sinkron</string>
+    <string name="sync_pending">%d menunggu sinkron</string>
+    <string name="role_admin">Admin</string>
+    <string name="role_cashier">Kasir</string>
+    <string name="role_other">Tanpa akses kasir</string>
+    <string name="logout">Keluar</string>
+    <string name="open_legacy">Buka layar kasir</string>
+    <string name="open_queue">Buka antrean</string>
+    <string name="soon">Halaman ini menyusul.</string>
+    <string name="pos_body">Sesi kasir, kasir tunai, dan verifikasi QRIS dibuka dari layar kasir.</string>
+    <string name="queue_body">Antrean pengerjaan per grup.</string>
+    <string name="no_access">Akun ini tidak punya akses kasir.</string>
+    <string name="rotate_title">Putar perangkat</string>
+    <string name="rotate_body">The Kujie POS dipakai dalam posisi landscape. Putar perangkat untuk melanjutkan.</string>
+    <string name="secure_note">Data tersimpan aman di perangkat.</string>
 </resources>

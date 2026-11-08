@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="leaf">#327A32</color>
+    <color name="ink">#203C2C</color>
+    <color name="cream">#F6F8EF</color>
+    <color name="paper">#FFFFFF</color>
+    <color name="soft">#E4F3D4</color>
+    <color name="line">#D8E5CE</color>
+    <color name="muted">#586E50</color>
+    <color name="error">#A33E32</color>
+    <color name="attention">#8B5A14</color>
+    <color name="success">#356231</color>
+</resources>
