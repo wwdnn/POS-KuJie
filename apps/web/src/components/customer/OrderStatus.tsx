@@ -1,6 +1,8 @@
-import { formatRupiah, type Order } from '@/lib/api';
+import { useEffect, useState } from 'preact/hooks';
+import { formatRupiah, type Order, type ReceiptPayment } from '@/lib/api';
+import { delivered, methodLabel, refundLine, summarize } from '@/lib/orderView';
 
-type Props = { order: Order; seconds: number; busy: boolean; open: boolean; onBack: () => void; ordersHref: string; onClaim: () => void; onRepeat: (order: Order) => void };
+type Props = { order: Order; seconds: number; busy: boolean; open: boolean; onBack: () => void; ordersHref: string; onClaim: () => void; onRepeat: (order: Order) => void; loadReceipt: (orderId: string) => Promise<ReceiptPayment[]> };
 
 function Breakdown({ order }: { order: Order }) {
     const lines = order.items ?? [];
@@ -10,6 +12,24 @@ function Breakdown({ order }: { order: Order }) {
         <ul>{lines.map(line => <li key={line.item_id}>{line.quantity}× {line.name}<span>{formatRupiah(line.line_total_rp)}</span></li>)}
             {order.takeaway_fee_rp > 0 && <li>Biaya bawa pulang<span>{formatRupiah(order.takeaway_fee_rp)}</span></li>}</ul>
         <p><strong>Total tagihan {formatRupiah(order.total_due_rp)}</strong></p></details>;
+}
+function Receipt({ order, load }: { order: Order; load: (orderId: string) => Promise<ReceiptPayment[]> }) {
+    const [payments, setPayments] = useState<ReceiptPayment[] | null>(null);
+    const [failed, setFailed] = useState(false);
+    useEffect(() => { if (!order.receipt_available) return; let live = true; load(order.order_id).then(p => { if (live) setPayments(p); }).catch(() => { if (live) setFailed(true); }); return () => { live = false; }; }, [order.order_id, order.receipt_available]);
+    if (!order.receipt_available) return null;
+    return <details class="pay-detail" open><summary>Struk</summary>
+        {failed && <p role="alert">Struk belum bisa dimuat. Coba buka lagi sebentar lagi.</p>}
+        <ul>{(payments ?? []).map((p, i) => <li key={i}>{methodLabel(p.method)} · {new Date(p.verified_at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}<span>{formatRupiah(p.amount_rp)}</span></li>)}</ul></details>;
+}
+function Done({ order, load }: { order: Order; load: (orderId: string) => Promise<ReceiptPayment[]> }) {
+    const s = summarize(order);
+    const refund = refundLine(order);
+    return <div role="status"><h1>{delivered(order) ? 'Pesanan selesai' : 'Pembayaran berhasil'}</h1>
+        {order.queue_number ? <p>Nomor antrean: <strong>{order.queue_number}</strong></p> : <p>Menunggu nomor antrean</p>}
+        <p>Pesanan: {s.progress}</p>
+        {refund && <p>{refund}{order.refund && order.refund.total_rp > 0 ? ': ' + formatRupiah(order.refund.total_rp) : ''}</p>}
+        <Breakdown order={order} /><Receipt order={order} load={load} /></div>;
 }
 function Qris({ order }: { order: Order }) {
     const pay = order.payment_instructions;
@@ -26,10 +46,10 @@ function HowTo() {
         <li>Masukkan total yang tertera, lalu selesaikan pembayaran.</li>
         <li>Kembali ke halaman ini dan tekan Saya sudah bayar.</li></ol></details>;
 }
-export function OrderStatus({ order, seconds, busy, open, onBack, ordersHref, onClaim, onRepeat }: Props) {
+export function OrderStatus({ order, seconds, busy, open, onBack, ordersHref, onClaim, onRepeat, loadReceipt }: Props) {
     const expired = order.order_status === 'expired' || order.order_status === 'cancelled' || (seconds === 0 && order.payment_status !== 'not_found' && order.order_status === 'awaiting_payment');
     return <section class="checkout-sheet" aria-label="Status pembayaran"><button onClick={onBack}>← Kembali ke menu</button> <a href={ordersHref}>Pesanan Saya</a>
-        {order.payment_status === 'verified' ? <div role="status"><h1>Pembayaran berhasil</h1>{order.queue_number ? <p>Nomor antrean: <strong>{order.queue_number}</strong></p> : <p>Menunggu nomor antrean</p>}<Breakdown order={order} /></div>
+        {order.payment_status === 'verified' ? <Done order={order} load={loadReceipt} />
         : order.order_status === 'awaiting_verification' ? <div role="status"><h1>Pembayaranmu sedang diperiksa</h1><p>Kasir akan mencocokkan uang masuk. Kamu tidak perlu membayar ulang.</p><p>Menunggu verifikasi kasir. Nomor antrean muncul setelah pembayaran dinyatakan sah.</p><Breakdown order={order} /></div>
         : expired ? <div role="status"><h1>Waktu pembayaran habis</h1><p>Tagihan ini tidak bisa dibayar lagi.</p>
             <details class="pay-detail" open><summary>Sudah terlanjur bayar?</summary><p>Tunjukkan kode <strong>{order.order_code}</strong> ke kasir. Jangan bayar ulang.</p></details>

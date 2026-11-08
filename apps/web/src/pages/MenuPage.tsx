@@ -156,7 +156,7 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
             {error ? <ErrorState title="Menu tidak dapat dibuka" detail={error + ' Silakan hubungi staf jika masalah berlanjut.'} onRetry={() => setRetry(value => value + 1)} /> :
             !table || !catalog || !status ? <Loading label="Memuat menu" /> :
             showOrders && !order ? <OrdersList orders={orders} open={open} now={now} onSelect={setOrder} onRepeat={repeatOrder} menuHref={menuHref} /> :
-            order ? <OrderStatus order={order} seconds={seconds} busy={busy} open={open} onBack={() => setOrder(null)} ordersHref={ordersHref} onClaim={claimPayment} onRepeat={repeatOrder} /> :
+            order ? <OrderStatus order={order} seconds={seconds} busy={busy} open={open} onBack={() => setOrder(null)} ordersHref={ordersHref} onClaim={claimPayment} onRepeat={repeatOrder} loadReceipt={api.receipt} /> :
             !confirmed && serviceType === 'dine_in' ? <TableConfirm table={table} open={open} ordersHref={ordersHref} hasOrders={orders.length > 0} onConfirm={() => setConfirmed(true)} onTakeaway={() => setServiceType('takeaway')} /> :
             showCart ? <CartView cart={cart} total={total} takeawayFee={takeawayFee} open={open} busy={busy} uncertain={uncertain} serviceType={serviceType} cartHref={cartHref} setCart={setCart} onServiceType={setServiceType} onSubmit={submitOrder} /> :
             <MenuBrowser table={table} open={open} orders={orders} ordersHref={ordersHref} catalog={catalog} category={category} query={query} items={items} onCategory={setCategory} onQuery={setQuery} onAdd={openItem} />}

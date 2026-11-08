@@ -11,9 +11,12 @@ export type Catalog = { categories: Category[]; items: MenuItem[] };
 export type ServiceStatus = { ordering_open: boolean; status: string; takeaway_fee_rp: number };
 export type CustomerSession = { session_id: string };
 export type ServiceType = 'dine_in' | 'takeaway';
-const ORDER_STATUS = ['awaiting_payment', 'awaiting_verification', 'expired', 'queued', 'cancelled'] as const;
-const PAYMENT_STATUS = ['unpaid', 'partial', 'verified', 'not_found'] as const;
-export type Order = { order_id: string; order_code: string; service_type: ServiceType; order_status: typeof ORDER_STATUS[number] | 'unknown'; payment_status: typeof PAYMENT_STATUS[number] | 'unknown'; total_due_rp: number; remaining_due_rp: number; queue_number: number | null; checkout: { started_at: string; deadline_at: string }; items?: { item_id: string; menu_id?: string; name: string; quantity: number; notes: string; options: { name: string; price_rp: number; option_id?: string; group_id?: string }[]; unit_price_rp: number; line_total_rp: number }[]; access_until?: string; cancel_reason?: string; takeaway_fee_rp: number; payment_instructions: PaymentInstructions | null };
+const ORDER_STATUS = ['awaiting_payment', 'awaiting_verification', 'expired', 'queued', 'cancelled', 'completed'] as const;
+const PAYMENT_STATUS = ['unpaid', 'partial', 'verified', 'not_found', 'late_arrival'] as const;
+export type Order = { order_id: string; order_code: string; service_type: ServiceType; order_status: typeof ORDER_STATUS[number] | 'unknown'; payment_status: typeof PAYMENT_STATUS[number] | 'unknown'; total_due_rp: number; remaining_due_rp: number; queue_number: number | null; checkout: { started_at: string; deadline_at: string }; items?: { item_id: string; menu_id?: string; name: string; quantity: number; notes: string; options: { name: string; price_rp: number; option_id?: string; group_id?: string }[]; unit_price_rp: number; line_total_rp: number }[]; access_until?: string; cancel_reason?: string; takeaway_fee_rp: number; payment_instructions: PaymentInstructions | null; fulfillment?: Progress[]; refund?: Refund; receipt_available?: boolean };
+export type Progress = { required_qty: number; produced_qty: number; delivered_qty: number };
+export type Refund = { status: 'none' | 'pending' | 'done'; total_rp: number; paid_rp: number; pending_rp: number };
+export type ReceiptPayment = { method: string; amount_rp: number; verified_at: string };
 export type PaymentInstructions = { merchant_name: string; qr_url: string };
 export type NewOrder = { order_id: string; service_type: ServiceType; accepted_total_rp: number; items: { item_id: string; menu_id: string; quantity: number; notes: string; option_ids: string[] }[] };
 type RawCatalog = { categories: { category_id: string; name: string; active: boolean }[]; items: { menu_id: string; category_id: string; name: string; description: string; image_url: string; price_rp: number; active: boolean; available: boolean; option_group_ids: string[] }[]; option_groups: { group_id: string; name: string; min: number; max: number; required: boolean; options: { option_id: string; name: string; price_rp: number; active: boolean }[] }[] };
@@ -67,6 +70,11 @@ function parseInstructions(v: unknown): PaymentInstructions | null {
     return { merchant_name: str(r.merchant_name, 'merchant_name'), qr_url: /^https?:\/\//.test(path) ? path : (import.meta.env.VITE_API_BASE || '').replace(/\/$/, '') + path };
 }
 export type SubmissionLookup = { state: 'created'; order: Order } | { state: 'not_found' };
+function parseRefund(v: unknown): Refund {
+    if (typeof v !== 'object' || v === null) return { status: 'none', total_rp: 0, paid_rp: 0, pending_rp: 0 };
+    const r = v as Record<string, unknown>;
+    return { status: r.status === 'pending' || r.status === 'done' ? r.status : 'none', total_rp: num(r.total_rp, 'total_rp'), paid_rp: num(r.paid_rp, 'paid_rp'), pending_rp: num(r.pending_rp, 'pending_rp') };
+}
 function parseOrder(v: unknown): Order {
     const o = rec(v, 'order');
     const checkout = rec(o.checkout, 'checkout');
@@ -79,6 +87,9 @@ function parseOrder(v: unknown): Order {
         queue_number: typeof o.queue_number === 'number' ? o.queue_number : null,
         takeaway_fee_rp: typeof o.takeaway_fee_rp === 'number' ? o.takeaway_fee_rp : 0,
         payment_instructions: parseInstructions(o.payment_instructions),
+        fulfillment: Array.isArray(o.fulfillment) ? o.fulfillment.map(p => { const r = rec(p, 'fulfillment'); return { required_qty: num(r.required_qty, 'required_qty'), produced_qty: num(r.produced_qty, 'produced_qty'), delivered_qty: num(r.delivered_qty, 'delivered_qty') }; }) : [],
+        refund: parseRefund(o.refund),
+        receipt_available: typeof o.receipt === 'object' && o.receipt !== null && (o.receipt as { available?: unknown }).available === true,
         checkout: { started_at: str(checkout.started_at, 'started_at'), deadline_at: str(checkout.deadline_at, 'deadline_at') },
         items: arr(o.items, 'items').map(item => { const i = rec(item, 'item'); return { ...(i as unknown as NonNullable<Order['items']>[number]), item_id: str(i.item_id, 'item_id'), name: str(i.name, 'name'), quantity: num(i.quantity, 'quantity'), unit_price_rp: num(i.unit_price_rp, 'unit_price_rp'), line_total_rp: num(i.line_total_rp, 'line_total_rp'), notes: typeof i.notes === 'string' ? i.notes : '', options: arr(i.options, 'options') as NonNullable<Order['items']>[number]['options'] }; }),
     };
@@ -113,6 +124,8 @@ export const api = {
     submission: (orderId: string): Promise<SubmissionLookup> => request<unknown>('/submissions/' + encodeURIComponent(orderId))
         .then(v => ({ state: 'created' as const, order: parseOrder(rec(v, 'submission').order) }))
         .catch(reason => { if (reason instanceof ApiError && reason.status === 404) return { state: 'not_found' as const }; throw reason; }),
+    receipt: (orderId: string): Promise<ReceiptPayment[]> => request<unknown>('/orders/' + encodeURIComponent(orderId) + '/receipt')
+        .then(v => arr(rec(v, 'receipt').payments, 'payments').map(p => { const r = rec(p, 'payment'); return { method: str(r.method, 'method'), amount_rp: num(r.amount_rp, 'amount_rp'), verified_at: str(r.verified_at, 'verified_at') }; })),
     getOrder: (orderId: string) => request<unknown>('/orders/' + encodeURIComponent(orderId)).then(parseOrder),
     orders: () => request<unknown>('/orders').then(v => ({ items: arr(rec(v, 'orders').items, 'items').map(parseOrder) })),
 };

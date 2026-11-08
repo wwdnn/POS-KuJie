@@ -99,3 +99,14 @@ Sisa: UI kasir Android (verifikasi menunggu HP fisik); halaman riwayat pelanggan
 - Tes: server 2 (instruksi di tiga endpoint, tanpa konfigurasi), web 58 hijau (`Payment.test.tsx` 10). Tes retry lama di `Orders.test.tsx` disesuaikan: kini ada cek submission.
 - Android: pakai `payment_instructions` dan `/submissions/{id}` yang sama.
 - Belum: simpan QR di Safari iOS (atribut download bisa membuka gambar, bukan menyimpan), server dan QR asli, aksesibilitas dengan pembaca layar.
+
+## T035 Pesanan Saya dan detail
+
+- Satu tempat penerjemah status (`lib/orderView.ts`): enum server jadi kalimat pelanggan, enum asing jadi "Status belum dikenali". Tidak ada panel dapur/bar.
+- Kartu: kode, antrean bila ada, status bayar, status pesanan, aksi sesuai status. Selesai hanya bila semua grup sudah diserahkan menurut server.
+- Detail: antrean, status, refund sebagai kalimat (diproses / sudah dikembalikan), struk (metode, waktu, nominal) dari `GET /orders/{id}/receipt`, hanya diminta setelah pembayaran sah.
+- Parser menerima `completed` dan `late_arrival`, ditambah `fulfillment`, `refund`, `receipt`.
+- Akses browser lain ditolak sudah dijaga server (detail dan struk 404, tes lama T021). Reload memakai daftar dari server.
+- Tes: `OrderView.test.tsx` 17 (matriks status, selesai parsial, tanpa enum mentah, aksi, struk, refund). Total web 75.
+- Perbaikan tes: `tokens.test.ts` gagal sebelumnya (`readFileSync` tidak ada di jsdom, terlewat saat T031 karena output terfilter), kini `@vitest-environment node`.
+- Belum: pesan beda "pelanggan offline" vs "kasir tidak terhubung" di daftar (hanya banner koneksi yang ada), uji perangkat fisik.
