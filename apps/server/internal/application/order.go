@@ -63,7 +63,8 @@ func NewOrderService(transactions TransactionRunner, repository OrderRepository)
 
 func (s *OrderService) Create(ctx context.Context, command CreateOrderCommand) (result domain.Order, err error) {
 	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
-		if command.OrderID == "" || command.CustomerSessionID == "" || len(command.Items) == 0 {
+		// Jalur meja hanya dine_in/takeaway; reserve punya pintu masuk sendiri (FR84).
+		if command.OrderID == "" || command.CustomerSessionID == "" || len(command.Items) == 0 || (command.ServiceType != domain.DineIn && command.ServiceType != domain.Takeaway) {
 			return ErrInvalidOrder
 		}
 		if existing, err := s.repository.ExistingOrder(ctx, command.OrderID, command.CustomerSessionID); err != nil {

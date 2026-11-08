@@ -83,3 +83,17 @@ func TestCreateOrderRequiresAcceptedServerTotal(t *testing.T) {
 		t.Fatal("repriced order must not be saved")
 	}
 }
+
+func TestCreateOrderRejectsNonTableServiceType(t *testing.T) {
+	repository := &orderRepositoryFake{menu: domain.MenuItem{ID: "menu-1", PriceRp: 18000, Active: true, Available: true}}
+	service := NewOrderService(&transactionFake{}, repository)
+	for _, kind := range []domain.ServiceType{"reserve", "", "foo"} {
+		_, err := service.Create(context.Background(), CreateOrderCommand{
+			OrderID: "order-1", CustomerSessionID: "customer-1", ServiceType: kind, AcceptedTotalRp: 18000,
+			Items: []CreateOrderItem{{ItemID: "item-1", MenuID: "menu-1", Quantity: 1}},
+		})
+		if !errors.Is(err, ErrInvalidOrder) {
+			t.Fatalf("service_type %q: error=%v", kind, err)
+		}
+	}
+}

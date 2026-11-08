@@ -40,9 +40,11 @@ func (r *OrderRepository) LockCustomerSession(ctx context.Context, customerSessi
 	return tableID, err
 }
 
+// An unclaimed order past its checkout deadline no longer blocks a new order (FR30);
+// it is only marked expired when claimed, so the guard must not wait for that write.
 func (r *OrderRepository) ActiveUnpaidOrder(ctx context.Context, customerSessionID string) (string, error) {
 	var orderID string
-	err := r.transactions.QueryRow(ctx, `select id from orders where customer_session_id=$1 and payment_status in ('unpaid','partial') and order_status not in ('cancelled','expired') order by created_at desc limit 1`, customerSessionID).Scan(&orderID)
+	err := r.transactions.QueryRow(ctx, `select id from orders where customer_session_id=$1 and payment_status in ('unpaid','partial') and order_status not in ('cancelled','expired') and not (order_status='awaiting_payment' and checkout_deadline_at<now()) order by created_at desc limit 1`, customerSessionID).Scan(&orderID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
