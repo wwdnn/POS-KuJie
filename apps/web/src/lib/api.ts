@@ -117,13 +117,15 @@ export const api = {
         };
     },
     serviceStatus: (signal?: AbortSignal) => request<unknown>('/service-status', {}, signal).then(parseStatus),
-    createSession: (tableId: string, signal?: AbortSignal) => request<unknown>('/sessions', { method: 'POST', body: JSON.stringify({ table_id: tableId }) }, signal).then(v => { const r = rec(v, 'session'); if (typeof r.csrf_token === 'string') csrf = r.csrf_token; return { session_id: str(r.session_id, 'session_id') }; }),
+    // Sesi menerbitkan CSRF-nya sendiri, jadi tidak boleh minta token lebih dulu (tanpa cookie, /csrf-token 401).
+    createSession: (tableId: string, signal?: AbortSignal) => send<unknown>('/sessions', { method: 'POST', body: JSON.stringify({ table_id: tableId }) }, signal).then(v => { const r = rec(v, 'session'); if (typeof r.csrf_token === 'string') csrf = r.csrf_token; return { session_id: str(r.session_id, 'session_id') }; }),
     createOrder: (order: NewOrder) => request<unknown>('/orders', { method: 'POST', headers: { 'Idempotency-Key': order.order_id }, body: JSON.stringify(order) }).then(parseOrder),
     claimPayment: (orderId: string) => request<unknown>('/orders/' + encodeURIComponent(orderId) + '/payment-claims', { method: 'POST' }).then(parseOrder),
     // Hasil kirim belum pasti: tanyakan server sebelum kirim ulang. 404 = pesanan memang belum ada.
     submission: (orderId: string): Promise<SubmissionLookup> => request<unknown>('/submissions/' + encodeURIComponent(orderId))
         .then(v => ({ state: 'created' as const, order: parseOrder(rec(v, 'submission').order) }))
-        .catch(reason => { if (reason instanceof ApiError && reason.status === 404) return { state: 'not_found' as const }; throw reason; }),
+        .catch(reason => { // 401 = sesi belum pernah terbentuk (kirim pertama putus sebelum sesi): berarti memang belum ada pesanan.
+            if (reason instanceof ApiError && (reason.status === 404 || reason.status === 401)) return { state: 'not_found' as const }; throw reason; }),
     receipt: (orderId: string): Promise<ReceiptPayment[]> => request<unknown>('/orders/' + encodeURIComponent(orderId) + '/receipt')
         .then(v => arr(rec(v, 'receipt').payments, 'payments').map(p => { const r = rec(p, 'payment'); return { method: str(r.method, 'method'), amount_rp: num(r.amount_rp, 'amount_rp'), verified_at: str(r.verified_at, 'verified_at') }; })),
     getOrder: (orderId: string) => request<unknown>('/orders/' + encodeURIComponent(orderId)).then(parseOrder),

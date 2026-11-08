@@ -52,6 +52,25 @@ func TestCustomerPaymentInstructionsFromConfig(t *testing.T) {
 	}
 }
 
+// Regression: the read path once skipped checkout_*, so the list and detail
+// showed a zero deadline and the web treated every unpaid order as expired.
+func TestCustomerReadsCarryCheckoutDeadline(t *testing.T) {
+	h, _, _ := qaFixture(t)
+	price, item := qaPrice(t, h), qaMenuItem(t, h)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("POST", "/api/v1/customer/sessions", strings.NewReader(`{"table_id":"T1"}`)))
+	cookie := cookiesOf(rec)
+	if w := guestCall(h, "POST", "/api/v1/customer/orders", cookie, "dl-1", guestBasket("dl-1", price, item, 1)); w.Code != 201 {
+		t.Fatalf("create: %d %s", w.Code, w.Body.String())
+	}
+	for _, path := range []string{"/api/v1/customer/orders", "/api/v1/customer/orders/dl-1"} {
+		body := guestCall(h, "GET", path, cookie, "", "").Body.String()
+		if strings.Contains(body, `"deadline_at":"0001-`) || !strings.Contains(body, `"deadline_at":"20`) {
+			t.Fatalf("%s zero deadline: %s", path, body)
+		}
+	}
+}
+
 func TestCustomerPaymentWithoutQRISConfigIsExplicit(t *testing.T) {
 	t.Setenv("QRIS_MERCHANT_NAME", "")
 	t.Setenv("QRIS_IMAGE_FILE", "")

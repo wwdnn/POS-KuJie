@@ -21,7 +21,8 @@ func NewQueryRepository(transactions *TransactionRunner) *QueryRepository {
 const orderColumns = `id,code,coalesce(operational_session_id,''),coalesce(customer_session_id,''),
 	coalesce(table_id,''),coalesce(table_name_snapshot,''),service_type,order_status,payment_status,
 	takeaway_fee_rp,total_rp,paid_rp,remaining_due_rp,queue_number,access_until,version,
-	source,rounding_mode,rounding_multiple_rp,rounding_before_rp,rounding_delta_rp,rounding_revision,created_at`
+	source,rounding_mode,rounding_multiple_rp,rounding_before_rp,rounding_delta_rp,rounding_revision,created_at,
+	checkout_started_at,checkout_deadline_at`
 
 // scanOrders reads a whole result set of orders and then fills their items in
 // one extra query per order. Orders are listed per screen (one kitchen group,
@@ -61,13 +62,14 @@ func scanOrderRow(row rowScanner) (*domain.Order, error) {
 	var order domain.Order
 	var tableID, tableName string
 	var queueNumber *int64
-	var accessUntil *time.Time
+	var accessUntil, checkoutStart, checkoutDeadline *time.Time
 	var rounding domain.RoundInfo
 	if err := row.Scan(&order.ID, &order.Code, &order.OperationalSessionID, &order.CustomerSessionID,
 		&tableID, &tableName, &order.ServiceType, &order.Status, &order.Payment,
 		&order.TakeawayFeeRp, &order.TotalRp, &order.PaidRp, &order.RemainingDueRp,
 		&queueNumber, &accessUntil, &order.Version,
-		&order.Source, &rounding.Mode, &rounding.MultipleRp, &rounding.BeforeRp, &rounding.DeltaRp, &rounding.Revision, &order.CreatedAt); err != nil {
+		&order.Source, &rounding.Mode, &rounding.MultipleRp, &rounding.BeforeRp, &rounding.DeltaRp, &rounding.Revision, &order.CreatedAt,
+		&checkoutStart, &checkoutDeadline); err != nil {
 		return nil, err
 	}
 	if tableID != "" {
@@ -78,6 +80,9 @@ func scanOrderRow(row rowScanner) (*domain.Order, error) {
 	}
 	if accessUntil != nil {
 		order.AccessUntil = *accessUntil
+	}
+	if checkoutStart != nil && checkoutDeadline != nil {
+		order.Checkout = domain.Checkout{Activated: true, StartedAt: *checkoutStart, DeadlineAt: *checkoutDeadline}
 	}
 	if rounding.Revision > 0 {
 		rounding.AfterRp = order.TotalRp

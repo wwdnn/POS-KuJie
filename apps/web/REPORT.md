@@ -110,3 +110,13 @@ Sisa: UI kasir Android (verifikasi menunggu HP fisik); halaman riwayat pelanggan
 - Tes: `OrderView.test.tsx` 17 (matriks status, selesai parsial, tanpa enum mentah, aksi, struk, refund). Total web 75.
 - Perbaikan tes: `tokens.test.ts` gagal sebelumnya (`readFileSync` tidak ada di jsdom, terlewat saat T031 karena output terfilter), kini `@vitest-environment node`.
 - Belum: pesan beda "pelanggan offline" vs "kasir tidak terhubung" di daftar (hanya banner koneksi yang ada), uji perangkat fisik.
+
+## T036 QA nyata dan performance gate
+
+- Klien web dijalankan lawan server Go dan PostgreSQL asli (60 menu, `scripts/perf-seed.sql`), bukan fetch palsu. Skrip `scripts/perf-check.mjs` mengukur LCP, CLS, INP di Chromium 390px dengan Slow 4G + CPU 4x (5 kali), lalu alur penuh: pilih opsi, keranjang, kirim saat offline, kirim ulang, halaman bayar, reload, Pesanan Saya, Escape menutup sheet, fokus keyboard, tanpa galat konsol.
+- Hasil terburuk dari 5 kali throttled: LCP 1,1 dtk, CLS 0, INP 136 ms (batas 2,5 dtk, 0,1, 200 ms). Bundle awal gzip: JS 16 KB, CSS 2 KB.
+- Bug nyata yang hanya muncul lawan server asli (lolos dari semua tes fetch palsu):
+  1. Server: jalur baca pesanan tidak memuat `checkout_*`, jadi daftar dan detail selalu berbatas nol dan web menganggap semua pesanan belum bayar sudah kedaluwarsa ("Pesan ulang"). Diperbaiki di `postgres/query.go`, tes regresi `TestCustomerReadsCarryCheckoutDeadline`.
+  2. Web: `createSession` meminta CSRF dulu padahal belum ada cookie sesi (401), jadi kirim pesanan pertama selalu gagal. Sesi kini dibuat langsung, dan cek `submission` yang 401 dianggap belum ada pesanan. Tes regresi di `foundation.test.ts`.
+- Catatan: tes server menghapus isi DB test, jalankan ulang `perf-seed.sql` sebelum `perf-check.mjs`.
+- Belum: Safari iPhone dan Chrome Android fisik, foto katalog asli, QR asli (QRIS belum dikonfigurasi di uji ini, jalur "hubungi kasir" yang teruji), pembaca layar.

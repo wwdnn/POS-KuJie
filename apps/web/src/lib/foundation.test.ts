@@ -26,6 +26,17 @@ describe('klien API', () => {
         expect(posts.every(c => c.headers['Idempotency-Key'] === 'o1')).toBe(true);
         expect(posts[1].headers['X-CSRF-Token']).toBe('fresh');
     });
+    it('membuat sesi tidak meminta CSRF dulu (belum ada cookie, token justru diterbitkan sesi)', async () => {
+        const urls: string[] = [];
+        vi.spyOn(globalThis, 'fetch').mockImplementation(async url => { urls.push(String(url)); return ok({ session_id: 's', csrf_token: 'c' }); });
+        await api.createSession('T1');
+        expect(urls.filter(u => u.endsWith('/csrf-token'))).toHaveLength(0);
+        expect(urls.filter(u => u.endsWith('/sessions'))).toHaveLength(1);
+    });
+    it('cek submission tanpa sesi dianggap belum ada pesanan, bukan galat', async () => {
+        vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ code: 'UNAUTHORIZED', detail: 'x' }), { status: 401 }));
+        expect(await api.submission('o1')).toEqual({ state: 'not_found' });
+    });
     it('field wajib salah tipe jadi ParseError, enum asing jadi unknown', async () => {
         vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(ok({ ...orderJSON, total_due_rp: '100' }));
         await expect(api.getOrder('o1')).rejects.toBeInstanceOf(ParseError);
