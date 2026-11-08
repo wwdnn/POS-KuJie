@@ -108,6 +108,15 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
                 setNotice('Harga berubah, tinjau ulang pesanan.');
                 clearPending();
                 try { const refreshed = await api.catalog(); setCatalog(refreshed); setCart(current => current.map(item => { const menu = refreshed.items.find(entry => entry.id === item.menu_item_id); const optionsPrice = item.options.reduce((sum, option) => sum + (menu?.option_groups.find(group => group.id === option.group_id)?.options.find(entry => entry.id === option.option_id)?.price ?? 0), 0); return menu ? { ...item, unit_price: menu.price + optionsPrice } : item; })); } catch { setNotice('Harga berubah, tinjau ulang pesanan. Gagal memuat harga terbaru.'); }
+            } else if (reason instanceof ApiError && reason.status === 404) {
+                // Menu habis/nonaktif sejak masuk keranjang (FR72): buang barisnya, pelanggan meninjau ulang total.
+                clearPending();
+                try {
+                    const refreshed = await api.catalog(); setCatalog(refreshed);
+                    const gone = new Set(cart.filter(line => refreshed.items.find(entry => entry.id === line.menu_item_id)?.status !== 'available').map(line => line.name));
+                    setCart(current => current.filter(line => refreshed.items.find(entry => entry.id === line.menu_item_id)?.status === 'available'));
+                    setNotice((gone.size ? [...gone].join(', ') + ' sudah habis dan dikeluarkan. ' : '') + 'Tinjau ulang pesanan sebelum mengirim.');
+                } catch { setNotice('Ada menu yang sudah habis. Muat ulang halaman lalu tinjau pesanan.'); }
             } else if (reason instanceof ApiError && reason.code === 'ACTIVE_UNPAID_ORDER') {
                 // Tab lain sudah membuat pesanan: lanjutkan yang itu, jangan buat kedua.
                 clearPending();
