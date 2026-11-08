@@ -7,7 +7,7 @@ import { MenuPage } from './MenuPage';
 
 const catalog = { categories: [{ id: 'coffee', name: 'Kopi' }], items: [{ id: 'latte', category_id: 'coffee', name: 'Latte', description: '', image_url: '', price: 25000, status: 'available' as const, option_groups: [] }] };
 const table = { table: { table_id: 'T1', name: 'Meja 1', code: 'abc', active: true }, confirm_required: true };
-const order: Order = { order_id: 'order-1', order_code: 'P-00001', service_type: 'dine_in', order_status: 'awaiting_payment', payment_status: 'unpaid', total_due_rp: 25000, remaining_due_rp: 25000, queue_number: 0, checkout: { started_at: new Date().toISOString(), deadline_at: new Date(Date.now() + 900000).toISOString() } };
+const order: Order = { order_id: 'order-1', order_code: 'P-00001', service_type: 'dine_in', order_status: 'awaiting_payment', payment_status: 'unpaid', total_due_rp: 25000, remaining_due_rp: 25000, queue_number: 0, takeaway_fee_rp: 0, payment_instructions: null, checkout: { started_at: new Date().toISOString(), deadline_at: new Date(Date.now() + 900000).toISOString() } };
 function Checkout() {
     const [cart, setCart] = useState<Cart>([{ menu_item_id: 'latte', name: 'Latte', unit_price: 25000, options: [], notes: '', quantity: 1 }]);
     return <MenuPage token="abc" showCart cart={cart} setCart={setCart} />;

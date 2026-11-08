@@ -88,3 +88,14 @@ Sisa: UI kasir Android (verifikasi menunggu HP fisik); halaman riwayat pelanggan
 - Tes: server (fee dinamis, batas atas dan tepat di batas), web 47 hijau (`Cart.test.tsx`). Matriks viewport lolos.
 - Android: baca `takeaway_fee_rp` dari service-status, jangan hardcode 2000.
 - Belum: uji dialog di Safari iOS, server nyata.
+
+## T034 checkout dan QRIS pelanggan
+
+- Server: QRIS resmi dari env `QRIS_MERCHANT_NAME` + `QRIS_IMAGE_FILE` (dibaca sekali saat start). Respons order, detail, dan submission memuat `payment_instructions {merchant_name, qr_url}`; gambar di `GET /api/v1/customer/qris-image`. Tanpa konfigurasi atau file hilang: instruksi `null`, gambar 404, web mengarahkan ke kasir dengan kode order. Env baru ada di `ops/ubuntu/thekujie.env.example` dan `ops/DEPLOY.md`.
+- Halaman bayar: nominal dominan, QR dan nama penerima dari server, Simpan QRIS (link download), countdown, akordeon cara bayar, rincian pesanan dan biaya takeaway, Saya sudah bayar.
+- Countdown memakai jam server (`meta.server_time` tiap respons, selisih disimpan), jadi tidak meleset oleh jam perangkat dan benar setelah reload.
+- Satu pesanan: klik ganda dijaga ref sinkron, ID pending disimpan di sessionStorage (reload lanjut ID sama), hasil belum pasti memanggil `GET /submissions/{id}` dulu (ada = pakai, `not_found` = kirim ulang ID sama), tab kedua yang kena `ACTIVE_UNPAID_ORDER` melanjutkan pesanan yang ada. Keranjang dikosongkan setelah order terbentuk.
+- Klaim terputus tidak disebut gagal atau sukses, status resmi dicek. Menunggu verifikasi tanpa antrean atau label lunas. Kedaluwarsa tanpa QR dan tombol bayar, dengan "Sudah terlanjur bayar?" plus kode untuk kasir.
+- Tes: server 2 (instruksi di tiga endpoint, tanpa konfigurasi), web 58 hijau (`Payment.test.tsx` 10). Tes retry lama di `Orders.test.tsx` disesuaikan: kini ada cek submission.
+- Android: pakai `payment_instructions` dan `/submissions/{id}` yang sama.
+- Belum: simpan QR di Safari iOS (atribut download bisa membuka gambar, bukan menyimpan), server dan QR asli, aksesibilitas dengan pembaca layar.

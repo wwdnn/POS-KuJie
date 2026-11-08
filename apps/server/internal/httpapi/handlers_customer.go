@@ -34,6 +34,7 @@ func (a *API) mountCustomer(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/customer/catalog", c.catalog)
 	mux.HandleFunc("GET /api/v1/customer/table-contexts/{token}", c.tableContext)
 	mux.HandleFunc("GET /api/v1/customer/service-status", c.serviceStatus)
+	mux.HandleFunc("GET "+qrisImagePath, c.qrisImage)
 	mux.HandleFunc("POST /api/v1/customer/orders", c.createOrder)
 	mux.HandleFunc("GET /api/v1/customer/orders", c.listOrders)
 	mux.HandleFunc("GET /api/v1/customer/orders/{id}", c.getOrder)
@@ -238,9 +239,9 @@ func (c *customerAPI) createOrder(w http.ResponseWriter, r *http.Request) {
 	order, err := c.services.Order.Create(r.Context(), command)
 	switch {
 	case err == nil && order.Replayed:
-		respond(w, r, 200, order)
+		respond(w, r, 200, orderWithPayment{&order, c.instructions()})
 	case err == nil:
-		respond(w, r, 201, order)
+		respond(w, r, 201, orderWithPayment{&order, c.instructions()})
 	case errors.Is(err, application.ErrIdempotencyConflict):
 		problem(w, 409, "IDEMPOTENCY_CONFLICT", "Kunci sudah dipakai", "Kunci ini sudah dipakai untuk pesanan yang berbeda.")
 	case errors.Is(err, application.ErrOrderingClosed), errors.Is(err, application.ErrNoOpenSession):
@@ -300,7 +301,7 @@ func (c *customerAPI) getOrder(w http.ResponseWriter, r *http.Request) {
 		problem(w, 404, "NOT_FOUND", "Pesanan tidak ditemukan", "Pesanan tidak tersedia untuk sesi ini.")
 		return
 	}
-	respond(w, r, 200, view)
+	respond(w, r, 200, customerViewWithPayment{view, c.instructions()})
 }
 
 // submission lets a guest whose reply was lost ask "did my order go through?".
@@ -313,7 +314,7 @@ func (c *customerAPI) submission(w http.ResponseWriter, r *http.Request) {
 	view, err := c.services.Query.CustomerOrder(r.Context(), r.PathValue("id"), s.ID, time.Now().UTC())
 	switch {
 	case err == nil:
-		respond(w, r, 200, map[string]any{"state": "created", "order": view})
+		respond(w, r, 200, map[string]any{"state": "created", "order": customerViewWithPayment{view, c.instructions()}})
 	case errors.Is(err, application.ErrOrderNotFound):
 		respond(w, r, 404, map[string]any{"state": "not_found"})
 	default:

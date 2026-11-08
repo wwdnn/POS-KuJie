@@ -1,3 +1,4 @@
+import { syncClock } from './clock';
 import { ParseError, arr, bool, num, oneOf, rec, str } from './parse';
 export { formatRupiah } from './money';
 export type Category = { id: string; name: string };
@@ -12,7 +13,8 @@ export type CustomerSession = { session_id: string };
 export type ServiceType = 'dine_in' | 'takeaway';
 const ORDER_STATUS = ['awaiting_payment', 'awaiting_verification', 'expired', 'queued', 'cancelled'] as const;
 const PAYMENT_STATUS = ['unpaid', 'partial', 'verified', 'not_found'] as const;
-export type Order = { order_id: string; order_code: string; service_type: ServiceType; order_status: typeof ORDER_STATUS[number] | 'unknown'; payment_status: typeof PAYMENT_STATUS[number] | 'unknown'; total_due_rp: number; remaining_due_rp: number; queue_number: number | null; checkout: { started_at: string; deadline_at: string }; items?: { item_id: string; menu_id?: string; name: string; quantity: number; notes: string; options: { name: string; price_rp: number; option_id?: string; group_id?: string }[]; unit_price_rp: number; line_total_rp: number }[]; access_until?: string; cancel_reason?: string };
+export type Order = { order_id: string; order_code: string; service_type: ServiceType; order_status: typeof ORDER_STATUS[number] | 'unknown'; payment_status: typeof PAYMENT_STATUS[number] | 'unknown'; total_due_rp: number; remaining_due_rp: number; queue_number: number | null; checkout: { started_at: string; deadline_at: string }; items?: { item_id: string; menu_id?: string; name: string; quantity: number; notes: string; options: { name: string; price_rp: number; option_id?: string; group_id?: string }[]; unit_price_rp: number; line_total_rp: number }[]; access_until?: string; cancel_reason?: string; takeaway_fee_rp: number; payment_instructions: PaymentInstructions | null };
+export type PaymentInstructions = { merchant_name: string; qr_url: string };
 export type NewOrder = { order_id: string; service_type: ServiceType; accepted_total_rp: number; items: { item_id: string; menu_id: string; quantity: number; notes: string; option_ids: string[] }[] };
 type RawCatalog = { categories: { category_id: string; name: string; active: boolean }[]; items: { menu_id: string; category_id: string; name: string; description: string; image_url: string; price_rp: number; active: boolean; available: boolean; option_group_ids: string[] }[]; option_groups: { group_id: string; name: string; min: number; max: number; required: boolean; options: { option_id: string; name: string; price_rp: number; active: boolean }[] }[] };
 export class ApiError extends Error { constructor(message: string, public status: number, public code = '') { super(message); } }
@@ -39,7 +41,8 @@ async function send<T>(path: string, init: RequestInit, signal?: AbortSignal): P
             const problem = await response.json().catch(() => ({})) as { code?: string; detail?: string };
             throw new ApiError(problem.detail || 'Gagal memuat data. Coba lagi.', response.status, problem.code);
         }
-        const body = await response.json().catch(() => null) as { data?: T } | null;
+        const body = await response.json().catch(() => null) as { data?: T; meta?: { server_time?: unknown } } | null;
+        syncClock(body?.meta?.server_time);
         if (!body || body.data === undefined) throw new ParseError('data');
         return body.data;
     } finally {
@@ -57,6 +60,13 @@ async function request<T>(path: string, init: RequestInit = {}, signal?: AbortSi
         return withToken(await loadCSRF(signal));
     }
 }
+function parseInstructions(v: unknown): PaymentInstructions | null {
+    if (v === null || v === undefined) return null;
+    const r = rec(v, 'payment_instructions');
+    const path = str(r.qr_url, 'qr_url');
+    return { merchant_name: str(r.merchant_name, 'merchant_name'), qr_url: /^https?:\/\//.test(path) ? path : (import.meta.env.VITE_API_BASE || '').replace(/\/$/, '') + path };
+}
+export type SubmissionLookup = { state: 'created'; order: Order } | { state: 'not_found' };
 function parseOrder(v: unknown): Order {
     const o = rec(v, 'order');
     const checkout = rec(o.checkout, 'checkout');
@@ -67,6 +77,8 @@ function parseOrder(v: unknown): Order {
         order_status: oneOf(o.order_status, ORDER_STATUS), payment_status: oneOf(o.payment_status, PAYMENT_STATUS),
         total_due_rp: num(o.total_due_rp, 'total_due_rp'), remaining_due_rp: num(o.remaining_due_rp, 'remaining_due_rp'),
         queue_number: typeof o.queue_number === 'number' ? o.queue_number : null,
+        takeaway_fee_rp: typeof o.takeaway_fee_rp === 'number' ? o.takeaway_fee_rp : 0,
+        payment_instructions: parseInstructions(o.payment_instructions),
         checkout: { started_at: str(checkout.started_at, 'started_at'), deadline_at: str(checkout.deadline_at, 'deadline_at') },
         items: arr(o.items, 'items').map(item => { const i = rec(item, 'item'); return { ...(i as unknown as NonNullable<Order['items']>[number]), item_id: str(i.item_id, 'item_id'), name: str(i.name, 'name'), quantity: num(i.quantity, 'quantity'), unit_price_rp: num(i.unit_price_rp, 'unit_price_rp'), line_total_rp: num(i.line_total_rp, 'line_total_rp'), notes: typeof i.notes === 'string' ? i.notes : '', options: arr(i.options, 'options') as NonNullable<Order['items']>[number]['options'] }; }),
     };
@@ -97,6 +109,10 @@ export const api = {
     createSession: (tableId: string, signal?: AbortSignal) => request<unknown>('/sessions', { method: 'POST', body: JSON.stringify({ table_id: tableId }) }, signal).then(v => { const r = rec(v, 'session'); if (typeof r.csrf_token === 'string') csrf = r.csrf_token; return { session_id: str(r.session_id, 'session_id') }; }),
     createOrder: (order: NewOrder) => request<unknown>('/orders', { method: 'POST', headers: { 'Idempotency-Key': order.order_id }, body: JSON.stringify(order) }).then(parseOrder),
     claimPayment: (orderId: string) => request<unknown>('/orders/' + encodeURIComponent(orderId) + '/payment-claims', { method: 'POST' }).then(parseOrder),
+    // Hasil kirim belum pasti: tanyakan server sebelum kirim ulang. 404 = pesanan memang belum ada.
+    submission: (orderId: string): Promise<SubmissionLookup> => request<unknown>('/submissions/' + encodeURIComponent(orderId))
+        .then(v => ({ state: 'created' as const, order: parseOrder(rec(v, 'submission').order) }))
+        .catch(reason => { if (reason instanceof ApiError && reason.status === 404) return { state: 'not_found' as const }; throw reason; }),
     getOrder: (orderId: string) => request<unknown>('/orders/' + encodeURIComponent(orderId)).then(parseOrder),
     orders: () => request<unknown>('/orders').then(v => ({ items: arr(rec(v, 'orders').items, 'items').map(parseOrder) })),
 };

@@ -37,6 +37,8 @@ type API struct {
 	qrisSaleOff bool
 	// printOff stops new print records from devices. History stays readable.
 	printOff bool
+	// qris is the official recipient shown on the customer payment page; nil when not configured.
+	qris *qrisConfig
 }
 
 // NewRouterWithServices is the only entry point: every handler reaches storage
@@ -50,6 +52,7 @@ func NewRouterWithServices(logger *slog.Logger, services *application.Services, 
 		logins:       newLoginLimiter(),
 		qrisSaleOff:  os.Getenv("POS_QRIS_ENABLED") == "false",
 		printOff:     os.Getenv("PRINT_AUDIT_ENABLED") == "false",
+		qris:         loadQRIS(os.Getenv("QRIS_MERCHANT_NAME"), os.Getenv("QRIS_IMAGE_FILE")),
 	}
 	a.cust = &customerAPI{API: a}
 	return a.routes(logger)

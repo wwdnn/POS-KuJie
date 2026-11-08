@@ -68,3 +68,10 @@ dialog.modal { border: 0; padding: 0; background: transparent; max-width: none; 
 dialog.modal::backdrop { background: #203c2c80; }
 dialog.modal .checkout-sheet { width: 100%; max-width: var(--shell); margin: 0 auto; border-radius: var(--radius-4) var(--radius-4) 0 0; max-height: 85dvh; overflow-y: auto; padding-bottom: calc(var(--space-4) + var(--safe-bottom)); }
 .cart-row textarea, .search-label textarea { width: 100%; min-height: 64px; font: inherit; }
+
+.amount { font-size: 2.25rem; font-weight: 800; margin: 0; letter-spacing: -.02em; }
+.qr-card { display: grid; justify-items: center; gap: var(--space-2); background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-3); padding: var(--space-4); }
+.qr-card img { width: min(240px, 70vw); height: auto; aspect-ratio: 1; background: #fff; }
+.pay-detail { border-top: 1px solid var(--line); padding: var(--space-2) 0; }
+.pay-detail summary { min-height: var(--touch); display: flex; align-items: center; font-weight: 800; cursor: pointer; }
+.pay-detail li { display: flex; justify-content: space-between; gap: var(--space-3); }

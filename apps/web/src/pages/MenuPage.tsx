@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, ApiError, ConnectionError, formatRupiah, type Catalog, type MenuItem, type NewOrder, type Order, type ServiceStatus, type ServiceType, type Table } from '@/lib/api';
-import { loadConfirmed, loadJSON, saveConfirmed, saveOrder, saveTableToken } from '@/lib/persistence';
+import { loadConfirmed, loadJSON, loadPending, saveConfirmed, savePending, saveOrder, saveTableToken } from '@/lib/persistence';
 import { poll } from '@/lib/polling';
+import { now as serverNow } from '@/lib/clock';
 import { menuHref as menuHrefFor } from '@/lib/routes';
 import { addItem, cartTotal, type Cart } from '@/lib/cart';
 import { ErrorState, Loading } from '@/components/State';
@@ -31,14 +32,15 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
     const [online, setOnline] = useState(navigator.onLine);
     const [notice, setNotice] = useState(cartDiscarded ? 'Keranjang lama tidak bisa dipulihkan dan dikosongkan.' : '');
     const [busy, setBusy] = useState(false);
-    const [now, setNow] = useState(Date.now());
+    const [now, setNow] = useState(serverNow());
     const [optionItem, setOptionItem] = useState<MenuItem | null>(null);
-    const pendingOrder = useRef<NewOrder | null>(null);
+    const pendingOrder = useRef<NewOrder | null>(loadPending<NewOrder>());
+    const sending = useRef(false);
     const sessionType = useRef<ServiceType | null>(null);
     useEffect(() => { const update = () => setOnline(navigator.onLine); window.addEventListener('online', update); window.addEventListener('offline', update); return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update); }; }, []);
     useEffect(() => { saveOrder(order); }, [order]);
     useEffect(() => { if (showOrders) setOrder(null); }, [showOrders]);
-    useEffect(() => { if (!showOrders) return; const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, [showOrders]);
+    useEffect(() => { if (!showOrders) return; const timer = setInterval(() => setNow(serverNow()), 1000); return () => clearInterval(timer); }, [showOrders]);
     useEffect(() => { let active = true; const refresh = () => api.orders().then(result => { if (active) { setOrders(result.items); setConnectionIssue(false); } }).catch(reason => { if (active) { if (reason instanceof ApiError && reason.status === 401) { setOrders([]); setConnectionIssue(false); } else setConnectionIssue(true); } }); refresh(); if (!showOrders) return () => { active = false; }; const stop = poll(refresh, 5000); return () => { active = false; stop(); }; }, [showOrders, token]);
     useEffect(() => {
         const controller = new AbortController();
@@ -58,7 +60,7 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
     }, [token, retry]);
     useEffect(() => {
         if (!order || order.payment_status === 'verified' || order.order_status === 'expired') return;
-        const clock = setInterval(() => setNow(Date.now()), 1000);
+        const clock = setInterval(() => setNow(serverNow()), 1000);
         const stopPoll = poll(() => api.getOrder(order.order_id).then(next => { setOrder(next); setConnectionIssue(false); }).catch(() => setConnectionIssue(true)), 3000);
         return () => { clearInterval(clock); stopPoll(); };
     }, [order?.order_id, order?.payment_status, order?.order_status]);
@@ -74,7 +76,7 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
         const available = lines.map(line => ({ line, menu: catalog?.items.find(item => item.id === line.menu_id || item.name === line.name) })).filter(entry => entry.menu?.status === 'available');
         if (available.length !== lines.length) { setNotice('Sebagian menu tidak tersedia. Tinjau ulang sebelum memesan.'); return; }
         setCart(() => available.map(({ line, menu }) => ({ menu_item_id: menu!.id, name: menu!.name, quantity: line.quantity, notes: line.notes, options: line.options.map(option => { const group = menu!.option_groups.find(entry => entry.id === option.group_id || entry.options.some(choice => choice.id === option.option_id || choice.name === option.name)); const choice = group?.options.find(entry => entry.id === option.option_id || entry.name === option.name); return group && choice ? { group_id: group.id, option_id: choice.id } : null; }).filter((option): option is { group_id: string; option_id: string } => Boolean(option)), unit_price: menu!.price + line.options.reduce((sum, option) => sum + (menu!.option_groups.flatMap(group => group.options).find(choice => choice.id === option.option_id || choice.name === option.name)?.price ?? 0), 0) })));
-        pendingOrder.current = null;
+        clearPending();
         setOrder(null);
         setServiceType(source.service_type);
         setConfirmed(true);
@@ -82,38 +84,59 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
         window.location.hash = menuHref + '/cart';
     }
     async function submitOrder() {
-        if (!table || busy || !cart.length) return;
+        if (!table || sending.current || !cart.length) return;
+        sending.current = true; // klik ganda sinkron: busy (state) baru terlihat setelah render
         setBusy(true);
         setNotice('');
         try {
-            if (sessionType.current !== serviceType) {
-                await api.createSession(serviceType === 'dine_in' ? table.table_id : '');
-                sessionType.current = serviceType;
-            }
             const payload = pendingOrder.current || { order_id: crypto.randomUUID(), service_type: serviceType, accepted_total_rp: total, items: cart.map(item => ({ item_id: crypto.randomUUID(), menu_id: item.menu_item_id, quantity: item.quantity, notes: item.notes, option_ids: item.options.map(option => option.option_id) })) };
             pendingOrder.current = payload;
-            setOrder(await api.createOrder(payload));
-            pendingOrder.current = null;
-            setUncertain(false);
-            setConnectionIssue(false);
-            setNow(Date.now());
+            savePending(payload);
+            if (uncertain) {
+                // Respons sebelumnya hilang: tanyakan server dulu sebelum mengirim ulang.
+                const found = await api.submission(payload.order_id);
+                if (found.state === 'created') return finishOrder(found.order);
+            }
+            if (sessionType.current !== payload.service_type) {
+                await api.createSession(payload.service_type === 'dine_in' ? table.table_id : '');
+                sessionType.current = payload.service_type;
+            }
+            finishOrder(await api.createOrder(payload));
         } catch (reason) {
             if (reason instanceof ApiError && reason.code === 'REPRICE_REQUIRED') {
                 setNotice('Harga berubah, tinjau ulang pesanan.');
-                pendingOrder.current = null;
+                clearPending();
                 try { const refreshed = await api.catalog(); setCatalog(refreshed); setCart(current => current.map(item => { const menu = refreshed.items.find(entry => entry.id === item.menu_item_id); const optionsPrice = item.options.reduce((sum, option) => sum + (menu?.option_groups.find(group => group.id === option.group_id)?.options.find(entry => entry.id === option.option_id)?.price ?? 0), 0); return menu ? { ...item, unit_price: menu.price + optionsPrice } : item; })); } catch { setNotice('Harga berubah, tinjau ulang pesanan. Gagal memuat harga terbaru.'); }
-            } else if (reason instanceof ConnectionError) { setConnectionIssue(true); setUncertain(true); setNotice('Hasil kirim belum pasti. Keranjang tetap tersimpan. Coba lagi dengan ID pesanan yang sama.'); }
-            else { pendingOrder.current = null; setNotice(reason instanceof Error ? reason.message : 'Pesanan gagal dikirim.'); }
-        } finally { setBusy(false); }
+            } else if (reason instanceof ApiError && reason.code === 'ACTIVE_UNPAID_ORDER') {
+                // Tab lain sudah membuat pesanan: lanjutkan yang itu, jangan buat kedua.
+                clearPending();
+                try { const existing = (await api.orders()).items.find(entry => entry.order_status === 'awaiting_payment'); if (existing) { setOrder(existing); setNotice('Kamu masih punya pesanan yang belum dibayar. Lanjutkan pembayaran ini.'); } else setNotice('Masih ada pesanan belum lunas.'); } catch { setNotice('Masih ada pesanan belum lunas. Buka Pesanan Saya.'); }
+            } else if (reason instanceof ConnectionError) { setConnectionIssue(true); setUncertain(true); setNotice('Hasil kirim belum pasti. Keranjang tetap tersimpan. Coba lagi, kami cek dulu apakah pesananmu sudah masuk.'); }
+            else { clearPending(); setNotice(reason instanceof Error ? reason.message : 'Pesanan gagal dikirim.'); }
+        } finally { sending.current = false; setBusy(false); }
+    }
+    function clearPending() { pendingOrder.current = null; savePending(null); }
+    function finishOrder(created: Order) {
+        clearPending();
+        setOrder(created);
+        setCart(() => []);
+        setUncertain(false);
+        setConnectionIssue(false);
+        setNow(serverNow());
     }
     async function claimPayment() {
-        if (!order || busy) return;
+        if (!order || sending.current) return;
+        sending.current = true;
         setBusy(true);
         try { setOrder(await api.claimPayment(order.order_id)); }
         catch (reason) {
             if (reason instanceof ApiError && reason.code === 'PAYMENT_WINDOW_EXPIRED') setOrder({ ...order, order_status: 'expired' });
-            else setNotice(reason instanceof Error ? reason.message : 'Klaim pembayaran gagal.');
-        } finally { setBusy(false); }
+            else if (reason instanceof ConnectionError) {
+                // Jangan bilang gagal atau sukses sebelum status resmi ditemukan.
+                setNotice('Hasil klaim belum pasti. Kami cek status resmi, kamu tidak perlu membayar ulang.');
+                try { setOrder(await api.getOrder(order.order_id)); } catch { /* polling akan mencoba lagi */ }
+            } else setNotice(reason instanceof Error ? reason.message : 'Klaim pembayaran gagal.');
+        } finally { sending.current = false; setBusy(false); }
     }
     function openItem(item: MenuItem) {
         if (item.option_groups.length === 0) { setCart(current => addItem(current, { menu_item_id: item.id, name: item.name, unit_price: item.price, options: [], notes: '', quantity: 1 })); return; }

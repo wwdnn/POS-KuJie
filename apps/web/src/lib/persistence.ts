@@ -43,3 +43,10 @@ export function loadCart(): CartLoad {
 export function saveCart(cart: Cart): void {
     try { if (cart.length) sessionStorage.setItem(CART, JSON.stringify({ v: CART_VERSION, items: cart })); else sessionStorage.removeItem(CART); } catch { /* sama */ }
 }
+
+// Pesanan yang sedang dikirim: ID tetap dipakai ulang setelah reload sampai server memastikan hasilnya.
+const PENDING = 'thekujie:pending-order';
+export function loadPending<T>(): T | null { return loadJSON<T>(PENDING); }
+export function savePending(order: unknown | null): void {
+    try { if (order) sessionStorage.setItem(PENDING, JSON.stringify(order)); else sessionStorage.removeItem(PENDING); } catch { /* sama */ }
+}
