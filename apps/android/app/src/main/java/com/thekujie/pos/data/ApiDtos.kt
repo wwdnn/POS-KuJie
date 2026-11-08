@@ -23,14 +23,14 @@ object ApiParsers {
 
     fun cashCount(root: JSONObject) = CashCount(root.getJSONObject("data").getString("count_id"))
 
-    /** Only items a cashier can sell: active and currently available. Inactive options and groups are dropped. */
+    /** Active items only; sold-out ones stay listed but flagged. Inactive options are dropped. */
     fun catalog(root: JSONObject): Catalog = root.getJSONObject("data").let { d ->
         fun rows(key: String) = d.optJSONArray(key).let { a -> (0 until (a?.length() ?: 0)).map { a!!.getJSONObject(it) } }
         Catalog(
             rows("categories").filter { it.optBoolean("active", true) }.map { MenuCategory(it.getString("category_id"), it.getString("name")) },
-            rows("items").filter { it.optBoolean("active", true) && it.optBoolean("available", true) }.map {
+            rows("items").filter { it.optBoolean("active", true) }.map {
                 MenuEntry(it.getString("menu_id"), it.getString("name"), it.getLong("price_rp"), it.optString("category_id"),
-                    it.optString("thumb_url"), it.optJSONArray("option_group_ids")?.let { a -> (0 until a.length()).map(a::getString) }.orEmpty())
+                    it.optString("thumb_url"), it.optJSONArray("option_group_ids")?.let { a -> (0 until a.length()).map(a::getString) }.orEmpty(), it.optBoolean("available", true))
             },
             rows("option_groups").map { g ->
                 val options = g.optJSONArray("options")

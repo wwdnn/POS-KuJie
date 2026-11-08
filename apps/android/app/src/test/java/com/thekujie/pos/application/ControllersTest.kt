@@ -52,7 +52,7 @@ class ControllersTest {
         assertEquals(2, cash.drafts.size)
         assertEquals(cash.drafts[0].actionId, cash.drafts[1].actionId)
         assertEquals(cash.drafts[0].orderId, cash.drafts[1].orderId)
-        assertTrue(c.state.cart.isEmpty()); assertEquals("Tersimpan. Antrean #7", c.state.message)
+        assertTrue(c.state.cart.isEmpty()); assertEquals("A-07", c.state.result?.queue)
     }
 
     @Test fun changedCartGetsNewIdsAndRejectionDropsDraft() {
@@ -142,8 +142,10 @@ class ControllersTest {
         assertEquals(1, c.state.cart.size); assertEquals(2, c.state.cart[0].quantity)
         c.editLine(0); c.pick(c.state.catalog.groups[0], "b"); c.setDraftQuantity(-1); c.saveItem()
         assertEquals(listOf("b"), c.state.cart[0].optionIds); assertEquals(1, c.state.cart[0].quantity)
-        c.step(0, -1)
-        assertTrue(c.state.cart.isEmpty())
+        c.step(0, -1); assertEquals(1, c.state.cart.size); assertEquals(0, c.state.removing)
+        c.confirmRemove(); assertTrue(c.state.cart.isEmpty())
+        c.addKopi(); c.setLineQuantity(0, "1000"); assertEquals(1, c.state.cart[0].quantity)
+        c.setLineQuantity(0, "999"); c.step(0, 1); assertEquals(999, c.state.cart[0].quantity)
     }
 
     @Test fun categoryAndSearchFilterMenu() {

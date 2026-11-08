@@ -108,7 +108,16 @@ class MainController(
 data class ClosingStep(val sessionId: String, val barrierText: String)
 
 /** Item dialog draft: [index] is the cart line being edited, null for a new line. */
-data class ItemDraft(val entry: MenuEntry, val picked: Set<String> = emptySet(), val notes: String = "", val quantity: Int = 1, val index: Int? = null)
+data class ItemDraft(val entry: MenuEntry, val picked: Set<String> = emptySet(), val notes: String = "", val qtyText: String = "1", val index: Int? = null) {
+    /** Typed quantity; 0 when not a number. Valid range is 1..[MAX_QTY]. */
+    val quantity get() = qtyText.toIntOrNull() ?: 0
+    val quantityValid get() = quantity in 1..MAX_QTY
+}
+
+const val MAX_QTY = 999
+
+/** Result screen after a sale: [queue] null when only stored locally. */
+data class SaleResult(val queue: String?, val totalRp: Long, val tenderedRp: Long, val changeRp: Long)
 
 data class PosState(
     val catalog: Catalog = Catalog(emptyList(), emptyList(), emptyList()),
@@ -125,6 +134,11 @@ data class PosState(
     val closing: ClosingStep? = null,
     val askCount: String? = null,
     val page: Int = 0,
+    val removing: Int? = null,
+    val review: Boolean = false,
+    val result: SaleResult? = null,
+    val openingCashRp: Long = 0,
+    val sessionCode: String = "",
 ) {
     private val rounding get() = PosRules.Rounding(settings.roundingMode, settings.roundingMultipleRp)
     val menu get() = catalog.items.filter { (categoryId.isEmpty() || it.categoryId == categoryId) && it.name.contains(query.trim(), ignoreCase = true) }
@@ -152,7 +166,8 @@ class PosCashController(
     fun load() = background {
         val settings = runCatching { catalog.settings() }.getOrNull()
         val loaded = runCatching { catalog.catalog() }.getOrNull()
-        update { it.copy(settings = settings ?: it.settings, catalog = loaded ?: it.catalog) }
+        val session = runCatching { sessions.current() }.getOrNull()
+        update { it.copy(settings = settings ?: it.settings, catalog = loaded ?: it.catalog, openingCashRp = session?.openingCashRp ?: it.openingCashRp, sessionCode = session?.id.orEmpty()) }
     }
 
     fun selectCategory(id: String) = update { it.copy(categoryId = id, page = 0) }
@@ -160,17 +175,18 @@ class PosCashController(
     fun selectPage(page: Int) = update { it.copy(page = page.coerceAtLeast(0)) }
 
     /** Opens the item dialog for a new line. */
-    fun openItem(entry: MenuEntry) = update { it.copy(item = ItemDraft(entry)) }
+    fun openItem(entry: MenuEntry) = update { if (!entry.available) it.copy(message = "Menu tidak tersedia untuk pesanan baru.") else it.copy(item = ItemDraft(entry)) }
 
     fun editLine(index: Int) = update { s ->
         val line = s.cart.getOrNull(index) ?: return@update s
         val entry = s.catalog.items.find { it.id == line.menuId } ?: return@update s
-        s.copy(item = ItemDraft(entry, line.optionIds.toSet(), line.notes, line.quantity, index))
+        s.copy(item = ItemDraft(entry, line.optionIds.toSet(), line.notes, line.quantity.toString(), index))
     }
 
     fun closeItem() = update { it.copy(item = null) }
     fun setNotes(text: String) = update { s -> s.copy(item = s.item?.copy(notes = text)) }
-    fun setDraftQuantity(delta: Int) = update { s -> s.copy(item = s.item?.let { it.copy(quantity = (it.quantity + delta).coerceAtLeast(1)) }) }
+    fun setDraftQuantity(delta: Int) = update { s -> s.copy(item = s.item?.let { it.copy(qtyText = ((it.qtyText.toIntOrNull() ?: 1) + delta).coerceIn(1, MAX_QTY).toString()) }) }
+    fun typeDraftQuantity(text: String) = update { s -> s.copy(item = s.item?.copy(qtyText = text.filter(Char::isDigit).take(4))) }
 
     /** Radio groups (max 1) swap the pick; checkbox groups toggle and stop at max. */
     fun pick(group: OptionGroup, optionId: String) = update { s ->
@@ -189,6 +205,7 @@ class PosCashController(
     fun saveItem() = update { s ->
         val d = s.item ?: return@update s
         val groups = s.groupsOf(d.entry)
+        if (!d.quantityValid) return@update s
         PosRules.brokenGroup(groups, d.picked)?.let { return@update s.copy(message = "Pilihan $it belum lengkap.") }
         val chosen = groups.flatMap { it.choices }.filter { it.id in d.picked }
         val line = PosRules.CartLine(d.entry.id, d.entry.name, s.draftUnitRp, d.quantity, chosen.map { it.id }, chosen.joinToString(" · ") { it.name }, d.notes.trim())
@@ -197,18 +214,47 @@ class PosCashController(
         val cart = when {
             d.index != null && merge < 0 -> s.cart.mapIndexed { i, old -> if (i == d.index) line else old }
             merge < 0 -> s.cart + line
-            else -> others.mapIndexed { i, old -> if (i == merge) old.copy(quantity = old.quantity + line.quantity) else old }
+            else -> {
+                if (others[merge].quantity + line.quantity > MAX_QTY) return@update s.copy(message = "Jumlah maksimal per baris 999.")
+                others.mapIndexed { i, old -> if (i == merge) old.copy(quantity = old.quantity + line.quantity) else old }
+            }
         }
         s.copy(cart = cart, item = null, message = "")
     }
 
+    /** Plus caps at 999; minus on 1 asks before removing the line. */
     fun step(index: Int, delta: Int) = update { s ->
-        s.copy(cart = s.cart.mapIndexedNotNull { i, l -> if (i != index) l else l.copy(quantity = l.quantity + delta).takeIf { it.quantity > 0 } })
+        val line = s.cart.getOrNull(index) ?: return@update s
+        if (line.quantity + delta < 1) return@update s.copy(removing = index)
+        s.copy(cart = s.cart.mapIndexed { i, l -> if (i == index) l.copy(quantity = minOf(MAX_QTY, l.quantity + delta)) else l })
     }
+
+    /** Typed cart quantity; anything outside 1..999 is rejected and the old value stays. */
+    fun setLineQuantity(index: Int, text: String) = update { s ->
+        val n = text.toIntOrNull()
+        if (n == null || n !in 1..MAX_QTY) s.copy(message = "Jumlah harus bilangan bulat 1–999. Gunakan tombol − untuk menghapus item.", cart = s.cart.toList())
+        else s.copy(cart = s.cart.mapIndexed { i, l -> if (i == index) l.copy(quantity = n) else l })
+    }
+
+    fun confirmRemove() = update { s -> s.copy(cart = s.cart.filterIndexed { i, _ -> i != s.removing }, removing = null) }
+    fun cancelRemove() = update { it.copy(removing = null) }
+    fun closeReview() = update { it.copy(review = false) }
+    fun closeResult() = update { it.copy(result = null) }
 
     fun toggleTakeaway(takeaway: Boolean) = update { it.copy(takeaway = takeaway) }
     fun setTendered(text: String) = update { it.copy(tenderedText = text) }
-    fun openPay() = update { if (it.cart.isEmpty()) it.copy(message = "Keranjang masih kosong.") else it.copy(paying = true, message = "") }
+    /** Re-reads the catalog first: a sold-out or removed menu in the cart blocks payment until reviewed. */
+    fun openPay() {
+        if (state.cart.isEmpty()) return update { it.copy(message = "Keranjang masih kosong.") }
+        background {
+            val fresh = runCatching { catalog.catalog() }.getOrNull()
+            update { s ->
+                val live = (fresh ?: s.catalog).items.associateBy { it.id }
+                if (s.cart.any { live[it.menuId]?.available != true }) s.copy(catalog = fresh ?: s.catalog, review = true)
+                else s.copy(catalog = fresh ?: s.catalog, paying = true, message = "")
+            }
+        }
+    }
     fun closePay() = update { it.copy(paying = false, tenderedText = "") }
 
     fun submit() {
@@ -227,8 +273,9 @@ class PosCashController(
         background {
             runCatching { cash.recordSale(draft) }.fold({ outcome ->
                 pending = null
-                update { it.copy(busy = false, paying = false, cart = emptyList(), tenderedText = "", message = when (outcome) {
-                    is SaleOutcome.Accepted -> "Tersimpan. ${outcome.queueNumber?.let { n -> "Antrean #$n" } ?: ""}"
+                val queue = (outcome as? SaleOutcome.Accepted)?.queueNumber?.let { n -> "A-" + n.toString().padStart(2, '0') }
+                update { it.copy(busy = false, paying = false, cart = emptyList(), tenderedText = "", result = SaleResult(queue, s.totals.afterRp, tendered, tendered - s.totals.afterRp), message = when (outcome) {
+                    is SaleOutcome.Accepted -> ""
                     SaleOutcome.Queued -> "Server tidak terjangkau. Penjualan disimpan lokal, akan disinkronkan." }) }
             }, { e ->
                 if (e is SaleRejected) pending = null

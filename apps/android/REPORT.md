@@ -123,3 +123,10 @@ Status verifikasi awal: unit test JVM ditulis tetapi belum dijalankan saat toolc
 - Parser role kasir diperbaiki agar nilai `cashier` dari server benar-benar mendapat akses kasir. Activity kasir lama dan layout duplikat dihapus.
 - Verifikasi visual pada SM-A325F dibandingkan dengan mockup 1280×800 untuk panel, dialog opsi, keranjang, dan dialog pembayaran. Struktur, warna, proporsi, state wajib, serta kembalian sesuai.
 - Verifikasi: 45 unit test, `lintDebug`, `assembleRelease`, dan 6 instrumented test pada SM-A325F terhadap server dev nyata. Tes live membuktikan katalog/grup opsi dari API, penjualan dengan opsi, idempotensi, pull sync, antrean lokal, serta outbox kosong.
+
+## T052 putaran 2: fungsi disamakan dengan mockup
+- Jumlah bisa diketik (1–999) di dialog opsi dan keranjang; minus pada 1 minta konfirmasi hapus; plus mentok 999.
+- Menu habis tampil berlabel Habis dan tak bisa dipilih; bayar mengecek ulang katalog.
+- Nominal tunai Rp0 ditolak; kolom kembalian berubah warna saat kurang.
+- Layar sukses: nomor antrean, kembalian, Pesanan baru. Empty state produk dan keranjang.
+- Belum: font Nunito, skala ponsel, state fokus (putaran visual berikut).

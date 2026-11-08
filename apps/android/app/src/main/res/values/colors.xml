@@ -54,4 +54,10 @@
     <color name="pos_change_text">#356231</color>
     <color name="pos_hint">#71835E</color>
     <color name="pos_dashed">#CDD9BD</color>
+    <color name="pos_red_bg">#FFE1D7</color>
+    <color name="pos_red_text">#A43825</color>
+    <color name="pos_header_bg">#E4F2D2</color>
+    <color name="pos_header_line">#C8DFB6</color>
+    <color name="pos_finish_bg">#FFF1D1</color>
+    <color name="pos_finish_line">#E8C780</color>
 </resources>
