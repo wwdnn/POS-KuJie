@@ -1,0 +1,177 @@
+package com.thekujie.pos.data.repository
+
+import com.thekujie.pos.application.AuthRepository
+import com.thekujie.pos.application.CashRepository
+import com.thekujie.pos.application.CatalogRepository
+import com.thekujie.pos.application.FulfillmentRepository
+import com.thekujie.pos.application.OrderRepository
+import com.thekujie.pos.application.PaymentRepository
+import com.thekujie.pos.application.PrintRepository
+import com.thekujie.pos.application.SessionRepository
+import com.thekujie.pos.application.SyncRepository
+import com.thekujie.pos.data.ActionResult
+import com.thekujie.pos.data.ApiResult
+import com.thekujie.pos.data.LocalOrder
+import com.thekujie.pos.data.OperationalSession
+import com.thekujie.pos.data.PosDatabase
+import com.thekujie.pos.data.PrintTicket
+import com.thekujie.pos.data.ApiFailure
+import com.thekujie.pos.data.StaffRemoteDataSource
+import com.thekujie.pos.data.StaffUser
+import com.thekujie.pos.data.SyncEngine
+import com.thekujie.pos.domain.CashSaleDraft
+import com.thekujie.pos.domain.ClosingStatus
+import com.thekujie.pos.domain.LoginCredentials
+import com.thekujie.pos.domain.MenuEntry
+import com.thekujie.pos.domain.OpenOutcome
+import com.thekujie.pos.domain.OpeningSummary
+import com.thekujie.pos.domain.PosSettings
+import com.thekujie.pos.domain.QrisOrder
+import com.thekujie.pos.domain.QrisRefund
+import com.thekujie.pos.domain.SaleOutcome
+import com.thekujie.pos.domain.SaleRejected
+import com.thekujie.pos.domain.SessionInfo
+import com.thekujie.pos.domain.SessionStatus
+import com.thekujie.pos.domain.Staff
+import com.thekujie.pos.domain.StaffRole
+import com.thekujie.pos.domain.WorkGroupProgress
+import com.thekujie.pos.domain.WorkItem
+import com.thekujie.pos.domain.WorkOrder
+import java.time.Instant
+import org.json.JSONArray
+import org.json.JSONObject
+
+private fun StaffUser.toStaff() = Staff(id, username, displayName, runCatching { StaffRole.valueOf(role) }.getOrDefault(StaffRole.LAINNYA))
+
+private fun OperationalSession.toInfo() = SessionInfo(
+    id, runCatching { SessionStatus.valueOf(status) }.getOrDefault(SessionStatus.BELUM_DIBUKA), openingCash, closingCash)
+
+/** `itemsJson` is parsed here once; nothing above this layer sees JSON. */
+internal fun LocalOrder.toWorkOrder(): WorkOrder {
+    val rows = JSONArray(itemsJson)
+    val items = (0 until rows.length()).map { rows.getJSONObject(it) }.map { row ->
+        val options = row.optJSONArray("options")
+        WorkItem(
+            row.getString("name"), row.getInt("quantity"), row.optString("notes"),
+            if (options == null) emptyList() else (0 until options.length()).map { options.getJSONObject(it).getString("name") },
+            row.optString("work_group_id"),
+        )
+    }
+    return WorkOrder(id, code, queueNumber, tableName, items)
+}
+
+class AuthRepositoryImpl(private val remote: StaffRemoteDataSource, private val database: PosDatabase) : AuthRepository {
+    override fun login(credentials: LoginCredentials): Staff =
+        remote.login(credentials).also { database.staffDao().upsert(it) }.toStaff()
+    override fun currentStaff(): Staff? = remote.me()?.toStaff()
+    override fun logout() = remote.logout()
+}
+
+class SessionRepositoryImpl(private val remote: StaffRemoteDataSource, private val database: PosDatabase) : SessionRepository {
+    /** Falls back to the last local session: it carries the previous closing cash. */
+    override fun current(): SessionInfo? = (remote.currentSession() ?: database.sessionDao().latest())?.toInfo()
+
+    override fun open(summary: OpeningSummary, actionId: String, sessionId: String): OpenOutcome =
+        when (val result = remote.openSession(actionId, sessionId, summary.openingCash, summary.reason)) {
+            is ActionResult.Opened -> { database.sessionDao().upsert(result.session); OpenOutcome.Opened(result.session.toInfo()) }
+            ActionResult.AlreadyOpen -> OpenOutcome.AlreadyOpen
+            is ActionResult.Failed -> OpenOutcome.Failed(result.message)
+        }
+}
+
+class CatalogRepositoryImpl(private val remote: StaffRemoteDataSource) : CatalogRepository {
+    override fun menu(): List<MenuEntry> = remote.catalog().map { MenuEntry(it.id, it.name, it.priceRp) }
+    override fun settings(): PosSettings = remote.settings().let { PosSettings(it.cashRoundingMode, it.roundingMultipleRp, it.takeawayFeeRp) }
+}
+
+class OrderRepositoryImpl(private val remote: StaffRemoteDataSource) : OrderRepository {
+    override fun list(status: String): List<QrisOrder> = remote.orders(status)
+    override fun get(code: String): QrisOrder = remote.order(code)
+}
+
+class PaymentRepositoryImpl(private val remote: StaffRemoteDataSource) : PaymentRepository {
+    override fun verifyQris(orderId: String, reference: String, amountRp: Long) = remote.verifyQris(orderId, reference, amountRp)
+    override fun markNotFound(orderId: String) = remote.markNotFound(orderId)
+    override fun cancelNotFound(orderId: String, reason: String) = remote.cancelNotFound(orderId, reason)
+    override fun latePayment(orderId: String, reference: String, amountRp: Long) = remote.latePayment(orderId, reference, amountRp)
+    override fun linkDoublePayment(orderId: String, reference: String) = remote.linkDoublePayment(orderId, reference)
+    override fun refunds(orderId: String): List<QrisRefund> = remote.refunds(orderId)
+    override fun completeRefund(refundId: String, method: String, reference: String) = remote.completeRefund(refundId, method, reference)
+    override fun addCorrection(orderId: String, reason: String, kind: String, amountRp: Long, itemLines: String) =
+        remote.addCorrection(orderId, reason, kind, amountRp, itemLines)
+}
+
+class FulfillmentRepositoryImpl(private val engine: SyncEngine, private val database: PosDatabase) : FulfillmentRepository {
+    override fun queuedOrders(): List<WorkOrder> {
+        engine.pull()
+        return database.localOrderDao().all().filter { it.orderStatus == "queued" }.map { it.toWorkOrder() }
+    }
+
+    override fun recordProduction(orderId: String, groupId: String) = send("work.record_production", JSONObject()
+        .put("order_id", orderId).put("group_id", groupId).put("quantity_delta", 1).put("expected_version", 1L))
+
+    override fun recordDelivery(orderId: String, groupId: String) = send("work.record_delivery", JSONObject()
+        .put("order_id", orderId).put("group_id", groupId).put("expected_version", 2L))
+
+    override fun recordDispatch(orderId: String, groupId: String, reprint: Boolean) = send("work.record_dispatch", JSONObject()
+        .put("order_id", orderId).put("group_id", groupId).put("method", if (reprint) "manual" else "printed"))
+
+    override fun recordEmergencyNote(noteId: String, originalOrderCode: String, items: String) = send("emergency.match_note", JSONObject()
+        .put("note_id", noteId).put("original_order_code", originalOrderCode).put("items", items))
+
+    /** The outbox row is durable once enqueued; a failed push is retried by the next sync. */
+    private fun send(type: String, payload: JSONObject) {
+        engine.enqueue(type, payload)
+        runCatching { engine.push() }
+    }
+}
+
+class CashRepositoryImpl(private val remote: StaffRemoteDataSource, private val engine: SyncEngine) : CashRepository {
+    override fun recordSale(draft: CashSaleDraft): SaleOutcome {
+        val payload = JSONObject()
+            .put("order_id", draft.orderId)
+            .put("service_type", draft.serviceType)
+            .put("items", JSONArray(draft.items.map { JSONObject().put("menu_id", it.first).put("quantity", it.second) }))
+            .put("accepted_total_rp", draft.acceptedTotalRp)
+            .put("cash_tendered_rp", draft.cashTenderedRp)
+        val action = JSONObject().put("action_id", draft.actionId).put("type", TYPE)
+            .put("occurred_at", Instant.now().toString()).put("payload", payload)
+        return when (val result = remote.cashSalePush(action)) {
+            is ApiResult.Success -> SaleOutcome.Accepted(result.value.queueNumber)
+            // Not sent, or maybe applied: queue under the SAME action id so the server dedupes a replay.
+            is ApiResult.NetworkError, ApiResult.UnknownCommit, is ApiResult.ParseError -> {
+                engine.enqueue(TYPE, payload, actionId = draft.actionId)
+                SaleOutcome.Queued
+            }
+            is ApiResult.HttpError -> throw SaleRejected(result.message)
+            is ApiResult.Conflict -> throw SaleRejected(result.message)
+            ApiResult.Unauthorized -> throw ApiFailure(result, "Sesi berakhir. Masuk lagi.")
+        }
+    }
+
+    override fun closingCheck(sessionId: String) = ClosingStatus(remote.closingCheck(sessionId).barrierCount)
+    override fun recordCount(physicalRp: Long): String = remote.recordCashCount("drawer", physicalRp).countId
+    override fun close(sessionId: String, countId: String) = remote.closeSession(sessionId, countId)
+
+    private companion object { const val TYPE = "order.record_cash_sale" }
+}
+
+class PrintRepositoryImpl(private val database: PosDatabase) : PrintRepository {
+    override fun queue(order: WorkOrder, group: WorkGroupProgress, lines: List<String>, reprint: Boolean) {
+        database.printDao().insert(PrintTicket(
+            id = "${order.id}/${group.groupId}" + if (reprint) "/r" else "",
+            orderId = order.id, orderCode = order.code, queueNumber = order.queueNumber,
+            groupId = group.groupId, groupName = group.groupName,
+            linesJson = JSONArray(lines).toString(), reprint = reprint))
+    }
+
+    override fun markPrinted(order: WorkOrder, group: WorkGroupProgress) {
+        database.printDao().markPrinted("${order.id}/${group.groupId}", System.currentTimeMillis())
+    }
+}
+
+class SyncRepositoryImpl(private val engine: SyncEngine) : SyncRepository {
+    override fun pull(): Int = engine.pull()
+    override fun push() { engine.push() }
+    override fun pendingCount(): Int = engine.pendingCount()
+}

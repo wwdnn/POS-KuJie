@@ -105,3 +105,11 @@ Status verifikasi awal: unit test JVM ditulis tetapi belum dijalankan saat toolc
 - Server: `GET /staff/operational-sessions/current` mengembalikan 500 saat belum ada sesi. Sekarang 200 dengan status `not_open`, sesuai spec (menimpa cache klien). Tes server baru.
 - Verifikasi: 42 unit, `lintDebug`, `assembleRelease`, 5 instrumented, tes `httpapi` (termasuk buka sesi serentak), `make lint`. UAT layar dilakukan user di HP.
 - Catatan dev: server :8080 lama memakai DB `thekujie_test`. Server dev baru di :8081 (DB `thekujie_dev`), HP lewat `adb reverse 8081`.
+
+## T052 (bagian awal): bukti data nyata terhadap server dev
+
+- `LiveServerTest` (androidTest, opt-in lewat argumen `liveServer` dan `livePassword`, dilewati di gate biasa) menjalankan tumpukan app asli di HP: login kasir, katalog, settings, buka sesi, jual tunai, kirim ulang aksi yang sama, pull sync, antrean lokal berisi order, outbox kosong. Lulus di SM-A325F terhadap server dev dengan DB berisi.
+- Bug nyata yang ditemukan tes ini dan diperbaiki: rute settings salah (`/api/v1/settings`, harus `/api/v1/staff/settings`); parser katalog membaca `menus` padahal server mengirim `data.items`; feed `sync/changes` tidak memuat item, nomor antrean, jenis layanan, dan memakai nama field Go (`EntityType`, `Payload`) bukan `type`/`data`. Server kini mengirim `order.upsert` lengkap dengan item dan grup kerja.
+- `ApiFailure` kini membawa penyebab parse agar diagnosis tidak buta.
+- `.gitignore` memakai `data/` yang diam-diam mengabaikan semua paket `data/` Android (ApiClient, Repositories, tes T040 sampai T042 belum pernah ter-commit). Diganti `/data/` dan folder backup server; semua berkas itu masuk commit ini.
+- Gate: unit, `lintDebug`, `assembleRelease`, `connectedDebugAndroidTest` (6 tes), `go test -p 1 ./...` (setelah menghapus skema `preview` sisa), `make lint`.

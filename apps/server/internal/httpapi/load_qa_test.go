@@ -191,8 +191,8 @@ func TestLoadOrdersAndStaffActionsTogether(t *testing.T) {
 		var page struct {
 			Data struct {
 				Changes []struct {
-					Position   int64
-					EntityType string
+					Position   int64  `json:"position"`
+					EntityType string `json:"entity_type"`
 				} `json:"changes"`
 				NextCursor string `json:"next_cursor"`
 				HasMore    bool   `json:"has_more"`

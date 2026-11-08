@@ -78,7 +78,7 @@ class StaffRemoteDataSource(private val client: ApiClient) {
     fun addCorrection(id: String, reason: String, kind: String, amountRp: Long, itemLines: String): QrisOrder = call("POST", "/orders/$id/corrections",
         JSONObject().put("reason", reason).put("kind", kind).put("amount_rp", amountRp).put("item_lines", itemLines)) { QrisOrderParser.updated(it) }
 
-    fun settings(): SettingsDto = client.call("GET", "/api/v1/settings", parse = ApiParsers::settings).orThrow()
+    fun settings(): SettingsDto = client.call("GET", "/api/v1/staff/settings", parse = ApiParsers::settings).orThrow()
     fun catalog(): List<CatalogMenu> = client.call("GET", "/api/v1/customer/catalog", authenticated = false, parse = ApiParsers::catalog).orThrow()
     fun closingCheck(sessionId: String): ClosingCheck = call("GET", "/operational-sessions/$sessionId/closing-check", parse = ApiParsers::closingCheck)
     fun recordCashCount(accountId: String, physicalRp: Long): CashCount =

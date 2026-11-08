@@ -26,12 +26,14 @@ type ProcessedAction struct {
 	CreatedAt      time.Time
 }
 
+// Change is one change_log row as clients read it: type is the operation
+// name and data its payload, so a client can ignore types it does not know.
 type Change struct {
-	Position   int64
-	EntityType string
-	EntityID   string
-	Operation  string
-	Payload    json.RawMessage
+	Position   int64           `json:"position"`
+	EntityType string          `json:"entity_type"`
+	EntityID   string          `json:"entity_id"`
+	Operation  string          `json:"type"`
+	Payload    json.RawMessage `json:"data"`
 }
 
 type AuditEvent struct {

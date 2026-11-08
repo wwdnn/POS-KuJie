@@ -188,7 +188,7 @@ func TestSyncPushWorkAndPullChanges(t *testing.T) {
 	var feed struct {
 		Data struct {
 			Changes []struct {
-				EntityType string
+				EntityType string `json:"entity_type"`
 			} `json:"changes"`
 		} `json:"data"`
 	}
@@ -203,6 +203,37 @@ func TestSyncPushWorkAndPullChanges(t *testing.T) {
 	}
 	if !seen["order"] || !seen["work"] {
 		t.Fatalf("order and work changes must be published, saw %v", seen)
+	}
+	// An order change must carry everything a tablet needs to show the ticket.
+	var full struct {
+		Data struct {
+			Changes []struct {
+				Type string `json:"type"`
+				Data struct {
+					Code        string `json:"order_code"`
+					ServiceType string `json:"service_type"`
+					Items       []struct {
+						Name        string `json:"name"`
+						Quantity    int    `json:"quantity"`
+						WorkGroupID string `json:"work_group_id"`
+					} `json:"items"`
+				} `json:"data"`
+			} `json:"changes"`
+		} `json:"data"`
+	}
+	ow := httptest.NewRecorder()
+	oreq := httptest.NewRequest(http.MethodGet, "/api/v1/sync/changes?limit=100", nil)
+	auth(oreq)
+	handler.ServeHTTP(ow, oreq)
+	json.Unmarshal(ow.Body.Bytes(), &full)
+	richOrders := 0
+	for _, c := range full.Data.Changes {
+		if c.Type == "order.upsert" && c.Data.Code != "" && c.Data.ServiceType != "" && len(c.Data.Items) > 0 && c.Data.Items[0].WorkGroupID != "" {
+			richOrders++
+		}
+	}
+	if richOrders == 0 {
+		t.Fatalf("order.upsert must carry code, service type and items: %s", ow.Body.String())
 	}
 	if page2.Data.HasMore {
 		t.Fatal("has_more must be false on tail page")

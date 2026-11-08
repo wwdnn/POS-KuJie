@@ -9,4 +9,5 @@ local.properties
 .env
 .env.*
 graphify-out/
-data/
+/data/
+apps/server/internal/httpapi/data/
