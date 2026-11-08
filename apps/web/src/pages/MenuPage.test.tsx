@@ -27,7 +27,7 @@ describe('MenuPage', () => {
         render(<MenuPage token="t1" cart={[]} setCart={() => {}} />);
         await waitFor(() => screen.getAllByText('Ya, pesanan untuk meja ini'));
         fireEvent.click(screen.getAllByText('Ya, pesanan untuk meja ini')[0]);
-        await waitFor(() => screen.getByText('Pilih yang kamu suka.'));
+        await waitFor(() => screen.getByText(/Pilih yang kamu suka/));
         expect(screen.queryAllByText(/Koneksi terganggu/)).toHaveLength(0);
     });
 
@@ -38,7 +38,7 @@ describe('MenuPage', () => {
         fireEvent.click(screen.getAllByText('Ya, pesanan untuk meja ini')[0]);
         await waitFor(() => screen.getAllByText('Es Teh'));
         fireEvent.click(screen.getAllByRole('button', { name: 'Tambah Es Teh' })[0]);
-        await waitFor(() => screen.getByText('Gula (wajib)'));
+        await waitFor(() => screen.getByText('Gula'));
         fireEvent.click(screen.getAllByLabelText(/Normal/)[0]);
         fireEvent.click(screen.getByText('Tambah ke keranjang'));
         await waitFor(() => expect(cart).toHaveLength(1));

@@ -1,77 +1,136 @@
 @import './tokens.css';
-:root { font-family: var(--font); font-size: 15px; line-height: 1.5; color: var(--ink); background: var(--cream); }
-* { box-sizing: border-box; }
+@import './mockup.css';
 html { -webkit-text-size-adjust: 100%; }
-body { margin: 0; min-width: 320px; overflow-x: hidden; }
-button, input, textarea { font: inherit; color: inherit; }
-button { cursor: pointer; min-height: var(--touch); }
-button:disabled { cursor: not-allowed; opacity: .55; }
+body { margin: 0; min-width: 320px; overflow-x: hidden; background: #fff; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
 :focus-visible { outline: 3px solid var(--info); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
-a { color: var(--leaf); }
 
-.page-shell { width: 100%; max-width: var(--shell); min-height: 100dvh; margin: 0 auto; background: var(--cream); padding-bottom: calc(96px + var(--safe-bottom)); }
-@media (min-width: 413px) { body { background: var(--soft); } .page-shell { box-shadow: 0 0 0 1px var(--line); } }
-.site-header { display: flex; justify-content: space-between; align-items: center; gap: var(--space-4); padding: calc(var(--space-4) + var(--safe-top)) var(--space-4) var(--space-3); }
-.brand { display: flex; align-items: center; gap: var(--space-3); font-weight: 800; font-size: 1.25rem; min-width: 0; }
-.brand-mark { display: grid; place-items: center; flex-shrink: 0; width: 40px; height: 40px; border-radius: 50%; background: var(--leaf); color: var(--paper); }
-.table-name { color: var(--muted); font-weight: 600; text-align: right; overflow-wrap: anywhere; }
-.menu-content { padding: var(--space-4) var(--space-4) var(--space-5); }
-.eyebrow { color: var(--leaf); text-transform: uppercase; font-size: .8rem; letter-spacing: .12em; font-weight: 800; }
-h1 { font-size: 1.6rem; line-height: 1.2; letter-spacing: -.02em; margin: var(--space-2) 0; overflow-wrap: anywhere; }
-.intro { color: var(--muted); margin: var(--space-2) 0 var(--space-5); }
-.closed-banner { padding: var(--space-3) var(--space-4); border-radius: var(--radius-2); color: var(--attention); background: #fff3dc; margin-bottom: var(--space-4); }
-.search-label { display: block; font-weight: 700; }
-.search-label input { display: block; width: 100%; min-height: var(--touch); margin-top: var(--space-2); padding: 0 var(--space-4); border-radius: var(--radius-4); border: 1px solid var(--line); background: var(--paper); font-size: 16px; }
-.categories { display: flex; gap: var(--space-2); overflow-x: auto; padding: var(--space-4) 0; }
-.categories button { white-space: nowrap; border: 0; color: var(--ink); background: var(--soft); border-radius: 100px; padding: 0 var(--space-4); }
-.categories button.active, .categories button[aria-pressed='true'] { background: var(--leaf); color: var(--paper); }
-.menu-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
-.menu-card { overflow: hidden; border-radius: var(--radius-3); background: var(--paper); border: 1px solid var(--line); }
-.menu-image { position: relative; aspect-ratio: 4 / 3; background: var(--soft); color: var(--leaf); display: grid; place-items: center; font-size: 2.4rem; }
-.menu-image img { width: 100%; height: 100%; object-fit: cover; }
-.sold-out { position: absolute; inset: 0; display: grid; place-items: center; background: #203c2cb3; color: var(--paper); font-size: 1.1rem; font-weight: 800; }
-.card-body { padding: var(--space-3); }
-.card-body h2 { font-size: 1rem; margin: 0; overflow-wrap: anywhere; }
-.card-body p { color: var(--muted); font-size: .85rem; margin: var(--space-1) 0 var(--space-2); }
-.card-bottom { display: flex; align-items: flex-start; flex-direction: column; gap: var(--space-2); }
-
-.btn, .card-bottom button, .error-state button, .checkout-sheet button, .cart-bar a { display: inline-flex; align-items: center; justify-content: center; min-height: var(--touch); border: 0; border-radius: var(--radius-2); background: var(--leaf); color: var(--paper); padding: 0 var(--space-4); font-weight: 800; text-decoration: none; }
-.btn-quiet { background: var(--soft); color: var(--ink); }
-.cart-bar { position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); width: 100%; max-width: var(--shell); display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4) calc(var(--space-3) + var(--safe-bottom)); background: var(--cream); border-top: 1px solid var(--line); }
-.cart-bar strong { display: block; }
-.cart-row { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); border-bottom: 1px solid var(--line); padding: var(--space-4) 0; }
-.cart-row p { margin: var(--space-1) 0; color: var(--muted); }
-.quantity { display: flex; align-items: center; gap: var(--space-3); }
-.quantity button { border: 1px solid var(--line); border-radius: var(--radius-1); background: var(--paper); color: var(--ink); width: var(--touch); padding: 0; }
-.back-link { color: var(--leaf); display: inline-flex; align-items: center; min-height: var(--touch); }
-.checkout-sheet { margin: 0; padding: var(--space-4); border-radius: var(--radius-4); background: var(--paper); border: 1px solid var(--line); }
-.checkout-sheet button { margin: var(--space-2) var(--space-2) var(--space-2) 0; }
-.service-choice { display: flex; flex-wrap: wrap; gap: var(--space-4); margin-top: var(--space-5); }
-.option-backdrop { position: fixed; inset: 0; background: #203c2c80; display: flex; align-items: flex-end; justify-content: center; z-index: 40; }
-.option-sheet { width: 100%; max-width: var(--shell); border-radius: var(--radius-4) var(--radius-4) 0 0; max-height: 85dvh; overflow-y: auto; margin: 0; padding-bottom: calc(var(--space-4) + var(--safe-bottom)); }
-.option-sheet fieldset { border: 0; border-top: 1px solid var(--line); padding: var(--space-3) 0; display: grid; gap: var(--space-2); min-width: 0; }
-.option-sheet legend { font-weight: 800; padding: 0; }
-.option-sheet label { display: flex; align-items: center; gap: var(--space-3); min-height: var(--touch); }
-
-.state { padding: var(--space-6) var(--space-4); text-align: center; overflow-wrap: anywhere; }
-.state-error h1, .state-error h2 { color: var(--error); }
-.error-page, .error-state { max-width: 620px; margin: auto; padding: var(--space-6) var(--space-4); text-align: center; }
-.skeleton { background: linear-gradient(90deg, var(--soft), var(--cream), var(--soft)); background-size: 200% 100%; animation: pulse 1.3s infinite; border-radius: var(--radius-3); }
-.title-skeleton { width: 50%; height: 40px; margin: var(--space-3) 0 var(--space-5); }
-.search-skeleton { width: 70%; height: var(--touch); margin-bottom: var(--space-5); }
-.card-skeleton { height: 220px; }
+/* Mockup memakai tinggi tetap 1080px untuk tinjauan. Di HP layar dipakai penuh dengan batas yang sama. */
+#kujie-menu .kc-home:not([hidden]), #kujie-menu .kc-page:not([hidden]), #kujie-menu .kpay-page:not([hidden]), #ko-app .ko-view { height: min(1080px, calc(100dvh - 48px)); min-height: 0; }
+@media (max-width: 360px) { #kujie-menu .kc-home:not([hidden]), #kujie-menu .kc-page:not([hidden]), #kujie-menu .kpay-page:not([hidden]), #ko-app .ko-view { height: 100dvh; } }
+#kujie-menu .tf-home-notice { margin: 15px 22px 0; }
+#kujie-menu .kc-content > .tf-notice, #kujie-menu .kpay-body > .tf-notice, #ko-app .ko-body > .tf-notice { margin-bottom: 15px; }
+#kujie-menu .kj-picture img, #kujie-menu .kc-item-photo img, #kujie-menu .kp-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+#kujie-menu .kpay-qr-card img { display: block; width: min(240px, 100%); height: auto; aspect-ratio: 1; margin: 0 auto 10px; background: #fff; }
+#kujie-menu a.kpay-save { text-decoration: none; }
+#kujie-menu .kc-note-input { width: 100%; margin-top: 9px; padding: 9px 11px; border: 1px solid #e2e7d6; border-radius: 12px; background: #fffef9; font: 13px/1.4 Nunito, system-ui, sans-serif; color: #293e2a; }
+#kujie-menu .kc-delete-dialog .tc-primary { background: #238344; color: #fff; }
+#kujie-menu .kc-delete-dialog .tf-orders { width: 100%; margin: 12px 0 0; }
+#ko-app .ko-list-action { display: block; width: 100%; margin: 8px 0 14px; min-height: 44px; border-radius: 14px; background: #238344; color: #fff; font: 800 13px/1.4 Nunito, system-ui, sans-serif; }
+#ko-app .ko-list-action:disabled { background: #d6dfc8; color: #738266; }
+#ko-app .ko-list-note { margin: 8px 2px 14px; font-size: 12px; color: #6e7b61; }
+#ko-app .ko-body > p.ko-list-intro + .ko-list-intro { margin-top: 0; }
+.state { padding: 24px 22px; }
+.skeleton { background: linear-gradient(90deg, #e4f3d4, #f6f8ef, #e4f3d4); background-size: 200% 100%; animation: pulse 1.3s infinite; border-radius: 18px; }
+.title-skeleton { width: 50%; height: 40px; margin-bottom: 20px; }
+.search-skeleton { width: 70%; height: 44px; margin-bottom: 20px; }
+.card-skeleton { height: 110px; margin-bottom: 10px; }
 @keyframes pulse { to { background-position: -200% 0; } }
-@media (max-height: 480px) { .page-shell { padding-bottom: calc(72px + var(--safe-bottom)); } .site-header { padding-top: var(--space-2); } }
+.error-page { max-width: 620px; margin: auto; padding: 32px 16px; text-align: center; }
 
-dialog.modal { border: 0; padding: 0; background: transparent; max-width: none; width: 100%; max-height: none; margin: auto 0 0; }
-dialog.modal::backdrop { background: #203c2c80; }
-dialog.modal .checkout-sheet { width: 100%; max-width: var(--shell); margin: 0 auto; border-radius: var(--radius-4) var(--radius-4) 0 0; max-height: 85dvh; overflow-y: auto; padding-bottom: calc(var(--space-4) + var(--safe-bottom)); }
-.cart-row textarea, .search-label textarea { width: 100%; min-height: 64px; font: inherit; }
+#kujie-menu .kpay-late-code strong,#kujie-menu .kpay-notice b,#ko-app .ko-order-code{white-space:nowrap}
 
-.amount { font-size: 2.25rem; font-weight: 800; margin: 0; letter-spacing: -.02em; }
-.qr-card { display: grid; justify-items: center; gap: var(--space-2); background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-3); padding: var(--space-4); }
-.qr-card img { width: min(240px, 70vw); height: auto; aspect-ratio: 1; background: #fff; }
-.pay-detail { border-top: 1px solid var(--line); padding: var(--space-2) 0; }
-.pay-detail summary { min-height: var(--touch); display: flex; align-items: center; font-weight: 800; cursor: pointer; }
-.pay-detail li { display: flex; justify-content: space-between; gap: var(--space-3); }
+/* Font input >=16px: iOS Safari zoom otomatis bila lebih kecil. */
+#kujie-menu input,#kujie-menu textarea,#kujie-menu select,#ko-app input,#ko-app textarea{font-size:16px!important}
+
+/* Keranjang di HP: layar penuh (bukan kartu bingkai preview mockup), tinggi mengikuti viewport dinamis. */
+@media(max-width:520px){
+#kujie-preview:has(.kc-page){padding:0}
+#kujie-preview:has(.kc-page) #kujie-menu{max-width:none;border-radius:0;box-shadow:none}
+#kujie-menu .kc-page:not([hidden]){height:100dvh;min-height:0}
+#kujie-menu .kc-header{height:auto;min-height:0;max-height:none;flex-basis:auto;border-radius:0 0 22px 22px;padding:calc(10px + env(safe-area-inset-top,0px)) 14px 10px;gap:10px}
+#kujie-menu .kc-header h2{font-size:21px;margin:0}
+#kujie-menu .kc-header .kc-header-mascot{display:none}
+#kujie-menu .kc-back{width:44px;height:44px}
+}
+
+/* Isi keranjang. */
+#kujie-menu .kc-content{padding:12px 14px 14px}
+#kujie-menu .kc-section{margin:0 0 10px}
+#kujie-menu .kc-section h3,#kujie-menu .kc-service-note,#kujie-menu .kc-service small{display:none}
+#kujie-menu .kc-service{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#kujie-menu .kc-service button{display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:6px 8px;border-width:2px}
+#kujie-menu .kc-service svg{width:18px!important;height:18px!important;min-width:18px!important}
+#kujie-menu .kc-order-heading{display:flex;align-items:center;justify-content:space-between;margin:0 0 8px}
+#kujie-menu .kc-order-heading h3{margin:0;font-size:15px}
+#kujie-menu .kc-add-menu{min-height:44px;padding:0 14px}
+
+/* Baris pesanan: foto | nama + opsi | Hapus, lalu catatan, lalu harga + stepper. */
+#kujie-menu .kc-page .kp-cart-row{padding:12px!important;margin-bottom:10px!important}
+#kujie-menu .kc-page .kc-line-title{display:grid;grid-template-columns:56px minmax(0,1fr) auto;gap:10px;align-items:center}
+#kujie-menu .kc-page .kc-item-photo{width:56px;height:56px}
+#kujie-menu .kc-page .kc-item-photo svg{width:24px;height:24px}
+#kujie-menu .kc-page .kc-line-name strong{overflow-wrap:anywhere}
+#kujie-menu .kc-page .kc-line-name{display:flex;flex-direction:column;gap:4px;min-width:0}
+#kujie-menu .kc-page .kc-line-name .kc-options{margin:0!important}
+#kujie-menu .kc-page .kc-line-title .kc-remove{min-height:44px;padding:0 10px;border:1px solid #f0cfca;border-radius:10px;background:transparent;color:#b13b31;font-size:12px;font-weight:800}
+#kujie-menu .kc-page .kc-note-input{width:100%;min-height:44px;margin-top:10px}
+#kujie-menu .kc-page .kp-line-bottom{margin-top:10px!important;padding-top:10px!important;flex-wrap:nowrap}
+#kujie-menu .kc-page .kp-line-actions button{display:flex;align-items:center;justify-content:center;width:44px!important;height:44px!important;padding:0;line-height:1}
+#kujie-menu .kc-page .kp-line-actions button:first-child{background:#fff;border:1px solid #f0cfca}
+#kujie-menu .kc-page .kp-line-actions .kc-qty-input{height:44px!important;line-height:1;padding:0 2px!important}
+
+/* Footer: rincian (hanya bawa pulang) selebar penuh; Total kiri, tombol kanan. Satu grid, tanpa tumpang tindih. */
+#kujie-menu .kc-footer{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:8px 10px!important;align-items:stretch;padding:10px 14px calc(10px + env(safe-area-inset-bottom,0px))!important;box-shadow:0 -6px 18px #264c2012}
+#kujie-menu .kc-footer .kc-recap{display:contents}
+#kujie-menu .kc-footer .kc-recap>div:not(.kc-total-row){grid-column:1/-1;display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:0;margin:0;font-size:12px;color:#67735e}
+#kujie-menu .kc-footer .kc-recap>div:not(.kc-total-row) small{display:inline;margin-left:4px;font-size:11px}
+#kujie-menu .kc-footer .kc-recap>div:not(.kc-total-row)>strong{font-size:13px}
+#kujie-menu .kc-footer .kc-total-row{grid-column:1;margin:0 0 3px!important;padding:6px 12px!important;border-radius:14px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:0;min-width:0}
+#kujie-menu .kc-footer .kc-total-row>span{font-size:12px;font-weight:800;color:#365e2d}
+#kujie-menu .kc-footer .kc-total-row small{display:inline;font-size:11px;font-weight:600}
+#kujie-menu .kc-footer .kc-total-row>strong{font-size:19px;line-height:1.2;white-space:nowrap}
+#kujie-menu .kc-footer .kc-checkout{grid-column:2;width:auto;min-height:52px;padding:8px 12px}
+#kujie-menu .kc-footer>p{grid-column:1/-1;margin:0;text-align:center;font-size:11px}
+
+/* Kartu di luar layar tidak dirender sampai dekat; tinggi perkiraan mencegah scrollbar melompat. */
+#kujie-menu .kj-item{content-visibility:auto;contain-intrinsic-size:auto 166px}
+#kujie-menu .kj-more{display:block;width:100%;margin:6px 0 12px;min-height:48px;border:2px solid #c9d7b8;border-radius:16px;background:#fff;color:#365e2d;font-weight:800;font-size:14px;cursor:pointer}
+
+/* Pembayaran QRIS di HP: layar penuh, header/jumlah/footer dirapatkan supaya QR terlihat tanpa scroll. */
+@media(max-width:520px){
+#kujie-preview:has(.kpay-page){padding:0}
+#kujie-preview:has(.kpay-page) #kujie-menu{max-width:none;border-radius:0;box-shadow:none}
+#kujie-menu .kpay-page:not([hidden]){height:100dvh}
+#kujie-menu .kpay-header{padding:calc(6px + env(safe-area-inset-top,0px)) 16px 6px;min-height:0}
+#kujie-menu .kpay-header-mascot{display:none}
+#kujie-menu .kpay-header-icon{width:44px;height:44px}
+#kujie-menu .kpay-body{padding:8px 16px 12px;flex:1;min-height:0}
+#kujie-menu .kpay-amount{padding:4px 0 2px}
+#kujie-menu .kpay-amount strong{font-size:34px;line-height:1.1}
+#kujie-menu .kpay-deadline{padding:6px 14px;margin-bottom:10px}
+#kujie-menu .kpay-qr-card{padding:12px 14px}
+#kujie-menu .kpay-qr-heading{margin-bottom:8px}
+#kujie-menu .kpay-qr-card img{width:min(240px,100%);height:auto;aspect-ratio:1}
+#kujie-menu .kpay-footer{padding:8px 16px calc(8px + env(safe-area-inset-bottom,0px))}
+#kujie-menu .kpay-paid{min-height:52px;padding:10px 14px}
+}
+
+/* Layar pendek (HP mini): maskot status dikecilkan supaya "Sudah terlanjur bayar?" dan rincian tetap terlihat tanpa scroll. */
+@media(max-width:520px) and (max-height:700px){
+#kujie-menu .kpay-verifying .kpay-verification-mascot{width:112px;height:146px}
+#kujie-menu .kpay-expired .kpay-expired-mascot{width:104px;height:146px}
+#kujie-menu .kpay-verifying .kpay-state,#kujie-menu .kpay-expired .kpay-state{padding-top:8px;padding-bottom:8px}
+#kujie-menu .kpay-verifying .kpay-verification-mascot,#kujie-menu .kpay-expired .kpay-expired-mascot{margin-bottom:8px}
+#kujie-menu .kpay-verifying .kpay-state h3,#kujie-menu .kpay-expired .kpay-state h3{font-size:21px;margin:10px auto 6px}
+#kujie-menu .kpay-verifying .kpay-state-note{margin:10px 0 0}
+}
+
+/* Pesanan Saya dan status antrean di HP: layar penuh, target sentuh 44px, maskot dikecilkan di layar pendek. */
+@media(max-width:520px){
+#ko-stage:has(.ko-view){padding:0}
+#ko-stage #ko-app{max-width:none;border-radius:0;box-shadow:none}
+#ko-app .ko-view{height:100dvh}
+#ko-app .ko-header{padding-top:calc(8px + env(safe-area-inset-top,0px))}
+#ko-app .ko-back{width:44px;height:44px;flex-basis:44px}
+}
+@media(max-width:520px) and (max-height:700px){
+#ko-app .ko-queue-mascot{height:120px;width:auto;margin-bottom:4px}
+}
+
+/* Popup opsi: target sentuh 44px, textarea tanpa resize, footer menghormati safe-area iOS. */
+#kujie-menu .kp-close{width:44px;height:44px}
+#kujie-menu .kp-group textarea{resize:none}
+#kujie-menu .kp-footer{padding-bottom:max(12px,env(safe-area-inset-bottom,0px))}

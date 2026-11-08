@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { api, ApiError, ConnectionError, formatRupiah, type Catalog, type MenuItem, type NewOrder, type Order, type ServiceStatus, type ServiceType, type Table } from '@/lib/api';
+import type { ComponentChildren } from 'preact';
+import { api, ApiError, ConnectionError, type Catalog, type MenuItem, type NewOrder, type Order, type ServiceStatus, type ServiceType, type Table } from '@/lib/api';
 import { loadConfirmed, loadJSON, loadPending, saveConfirmed, savePending, saveOrder, saveTableToken } from '@/lib/persistence';
 import { poll } from '@/lib/polling';
 import { now as serverNow } from '@/lib/clock';
 import { menuHref as menuHrefFor } from '@/lib/routes';
-import { addItem, cartTotal, type Cart } from '@/lib/cart';
-import { ErrorState, Loading } from '@/components/State';
+import { addItem, cartTotal, changeQuantity, type Cart } from '@/lib/cart';
+import { ErrorState, Loading, type Notice } from '@/components/State';
 import { MenuBrowser } from '@/components/customer/MenuBrowser';
 import { OptionSheet, type OptionSelection } from '@/components/customer/OptionSheet';
 import { OrdersList } from '@/components/customer/OrdersList';
@@ -98,7 +99,7 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
                 if (found.state === 'created') return finishOrder(found.order);
             }
             if (sessionType.current !== payload.service_type) {
-                await api.createSession(payload.service_type === 'dine_in' ? table.table_id : '');
+                await api.createSession(table.table_id);
                 sessionType.current = payload.service_type;
             }
             finishOrder(await api.createOrder(payload));
@@ -149,19 +150,26 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
         setOptionItem(null);
         setNotice('');
     }
-    const cartHref = '#/t/' + encodeURIComponent(token) + (showCart ? '' : '/cart');
-    return <div class="page-shell">
-        <header class="site-header"><div class="brand"><span class="brand-mark">✦</span><span>The Kujie</span></div><span class="table-name">{serviceType === 'takeaway' ? 'Bawa pulang' : table?.name ?? 'Memuat meja...'}</span></header>
-        <main class="menu-content">{(!online || connectionIssue) && <div class="closed-banner" role="status">{online ? 'Koneksi terganggu. Coba lagi.' : 'Sedang offline. Sambungkan internet untuk melanjutkan.'}</div>}{notice && <div class="closed-banner" role="alert">{notice}</div>}
-            {error ? <ErrorState title="Menu tidak dapat dibuka" detail={error + ' Silakan hubungi staf jika masalah berlanjut.'} onRetry={() => setRetry(value => value + 1)} /> :
-            !table || !catalog || !status ? <Loading label="Memuat menu" /> :
-            showOrders && !order ? <OrdersList orders={orders} open={open} now={now} onSelect={setOrder} onRepeat={repeatOrder} menuHref={menuHref} /> :
-            order ? <OrderStatus order={order} seconds={seconds} busy={busy} open={open} onBack={() => setOrder(null)} ordersHref={ordersHref} onClaim={claimPayment} onRepeat={repeatOrder} loadReceipt={api.receipt} /> :
-            !confirmed && serviceType === 'dine_in' ? <TableConfirm table={table} open={open} ordersHref={ordersHref} hasOrders={orders.length > 0} onConfirm={() => setConfirmed(true)} onTakeaway={() => setServiceType('takeaway')} /> :
-            showCart ? <CartView cart={cart} total={total} takeawayFee={takeawayFee} open={open} busy={busy} uncertain={uncertain} serviceType={serviceType} cartHref={cartHref} setCart={setCart} onServiceType={setServiceType} onSubmit={submitOrder} /> :
-            <MenuBrowser table={table} open={open} orders={orders} ordersHref={ordersHref} catalog={catalog} category={category} query={query} items={items} onCategory={setCategory} onQuery={setQuery} onAdd={openItem} />}
-        </main>
+    const cartHref = menuHref + '/cart';
+    const notices: Notice[] = [...(!online || connectionIssue ? [{ role: 'status' as const, text: online ? 'Koneksi terganggu. Coba lagi.' : 'Sedang offline. Sambungkan internet untuk melanjutkan.' }] : []), ...(notice ? [{ role: 'alert' as const, text: notice }] : []), ...(table && status && !open ? [{ role: 'status' as const, text: 'Pemesanan sedang tutup. Menu tetap dapat dilihat.' }] : [])];
+    const counts: Record<string, number> = {};
+    for (const line of cart) counts[line.menu_item_id] = (counts[line.menu_item_id] ?? 0) + line.quantity;
+    const quantity = cart.reduce((sum, line) => sum + line.quantity, 0);
+    function removeOne(item: MenuItem) { // baris terakhir untuk menu ini; opsi berbeda diubah dari keranjang
+        const index = cart.map(line => line.menu_item_id).lastIndexOf(item.id);
+        if (index >= 0) setCart(current => changeQuantity(current, index, -1));
+    }
+    const needsConfirm = !confirmed && serviceType === 'dine_in';
+    const shell = (children: ComponentChildren) => <div id="kujie-preview"><main id="kujie-menu" aria-label="Menu pelanggan Ku Jie">{children}</main></div>;
+    if (error) return shell(<ErrorState title="Menu tidak dapat dibuka" detail={error + ' Silakan hubungi staf jika masalah berlanjut.'} onRetry={() => setRetry(value => value + 1)} />);
+    if (!table || !catalog || !status) return shell(<Loading label="Memuat menu" />);
+    if (showOrders && !order) return <OrdersList orders={orders} open={open} now={now} onSelect={setOrder} onRepeat={repeatOrder} menuHref={menuHref} />;
+    if (order) return <OrderStatus order={order} seconds={seconds} busy={busy} open={open} notices={notices} ordersHref={ordersHref} onClaim={claimPayment} onRepeat={repeatOrder} loadReceipt={api.receipt} />;
+    return shell(<>
+        {showCart && !needsConfirm
+            ? <CartView cart={cart} catalog={catalog} total={total} subtotal={cartTotal(cart)} takeawayFee={takeawayFee} open={open} busy={busy} uncertain={uncertain} serviceType={serviceType} menuHref={menuHref} notices={notices} setCart={setCart} onServiceType={setServiceType} onSubmit={submitOrder} />
+            : <MenuBrowser table={table} takeaway={serviceType === 'takeaway'} open={open} hasOrders={orders.some(entry => !entry.access_until || Date.parse(entry.access_until) > Date.now())} ordersHref={ordersHref} cartHref={cartHref} catalog={catalog} category={category} query={query} items={items} counts={counts} total={cartTotal(cart)} quantity={quantity} notices={notices} onCategory={setCategory} onQuery={setQuery} onAdd={openItem} onRemove={removeOne} />}
+        {needsConfirm && <TableConfirm table={table} open={open} ordersHref={ordersHref} hasOrders={orders.length > 0} onConfirm={() => setConfirmed(true)} onTakeaway={() => setServiceType('takeaway')} />}
         {optionItem && <OptionSheet item={optionItem} busy={busy} onCancel={() => setOptionItem(null)} onConfirm={confirmOptions} />}
-        {table && catalog && status && !error && !showCart && !order && (confirmed || serviceType === 'takeaway') && <div class="cart-bar"><span>Total <strong>{formatRupiah(total)}</strong></span><a href={cartHref}>Lihat keranjang ({cart.reduce((sum, item) => sum + item.quantity, 0)})</a></div>}
-    </div>;
+    </>);
 }

@@ -47,14 +47,14 @@ describe('daftar dan detail', () => {
         expect(screen.getByText('Lihat nomor antrean')).toBeTruthy();
         expect(screen.getByText('Pesan ulang')).toBeTruthy();
     });
-    const detail = (order: Order) => render(<OrderStatus order={order} seconds={0} busy={false} open onBack={() => undefined} ordersHref="#" onClaim={() => undefined} onRepeat={() => undefined} loadReceipt={(id) => api.receipt(id)} />);
+    const detail = (order: Order) => render(<OrderStatus order={order} seconds={0} busy={false} open notices={[]} ordersHref="#" onClaim={() => undefined} onRepeat={() => undefined} loadReceipt={(id) => api.receipt(id)} />);
     it('detail selesai: antrean, status, struk dari server, tanpa tombol bayar', async () => {
         vi.spyOn(api, 'receipt').mockResolvedValue([{ method: 'qris', amount_rp: 20000, verified_at: '2026-01-01T03:00:00Z' }]);
         detail(paid({ receipt_available: true, fulfillment: [{ required_qty: 1, produced_qty: 1, delivered_qty: 1 }] }));
         expect(screen.getByText('Pesanan selesai')).toBeTruthy();
-        expect(screen.getByText(/Nomor antrean:/)).toBeTruthy();
-        expect(await screen.findByText(/QRIS ·/)).toBeTruthy();
-        expect(screen.queryByText('Saya sudah bayar')).toBeNull();
+        expect(screen.getByText('Nomor antreanmu')).toBeTruthy();
+        expect(await screen.findByText('QRIS')).toBeTruthy();
+        expect(screen.queryByRole('button', { name: /Saya sudah bayar/ })).toBeNull();
     });
     it('struk tidak diminta sebelum pembayaran sah', () => {
         const receipt = vi.spyOn(api, 'receipt');
@@ -64,7 +64,7 @@ describe('daftar dan detail', () => {
     });
     it('refund tampil sebagai kalimat, bukan angka mentah status', () => {
         detail(paid({ refund: { status: 'pending', total_rp: 5000, paid_rp: 0, pending_rp: 5000 } }));
-        expect(screen.getByText(/Pengembalian dana sedang diproses: Rp/)).toBeTruthy();
+        expect(screen.getByText('Pengembalian dana sedang diproses')).toBeTruthy();
         cleanup();
         detail(paid({ refund: { status: 'done', total_rp: 5000, paid_rp: 5000, pending_rp: 0 } }));
         expect(screen.getByText(/Dana sudah dikembalikan/)).toBeTruthy();

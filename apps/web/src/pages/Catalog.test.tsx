@@ -42,8 +42,8 @@ describe('home, meja, katalog', () => {
         render(<Page />);
         fireEvent.click(await screen.findByText('Ya, pesanan untuk meja ini'));
         fireEvent.input(await screen.findByLabelText('Cari menu'), { target: { value: 'zzz' } });
-        expect(await screen.findByText('Menu tidak ditemukan')).toBeTruthy();
-        fireEvent.click(screen.getByText('Reset filter'));
+        expect(await screen.findByText('Menu belum ditemukan')).toBeTruthy();
+        fireEvent.click(screen.getByText('Lihat semua menu'));
         expect(await screen.findByText('Latte')).toBeTruthy();
     });
     it('katalog kosong menampilkan arahan staf, bukan reset', async () => {
@@ -51,14 +51,14 @@ describe('home, meja, katalog', () => {
         render(<Page />);
         fireEvent.click(await screen.findByText('Ya, pesanan untuk meja ini'));
         expect(await screen.findByText('Menu belum tersedia')).toBeTruthy();
-        expect(screen.queryByText('Reset filter')).toBeNull();
+        expect(screen.queryByText('Lihat semua menu')).toBeNull();
     });
     it('item habis dikenali dan tidak bisa ditambah, foto rusak jatuh ke fallback', async () => {
         prepare([item('a', 'Latte', { image_url: '/media/x/card.jpg' }), item('b', 'Teh', { status: 'sold_out' })]);
         render(<Page />);
         fireEvent.click(await screen.findByText('Ya, pesanan untuk meja ini'));
-        const sold = await screen.findByLabelText('Tambah Teh');
-        expect((sold as HTMLButtonElement).disabled).toBe(true);
+        await screen.findByLabelText('Teh, habis');
+        expect(screen.queryByLabelText('Tambah Teh')).toBeNull();
         expect(screen.getAllByText('Habis').length).toBeGreaterThan(0);
         const img = screen.getByAltText('Latte');
         fireEvent.error(img);
@@ -70,7 +70,7 @@ describe('home, meja, katalog', () => {
         fireEvent.click(await screen.findByText('Ya, pesanan untuk meja ini'));
         fireEvent.click(await screen.findByLabelText('Tambah Latte'));
         fireEvent.input(screen.getByLabelText('Cari menu'), { target: { value: 'zzz' } });
-        fireEvent.click(screen.getByText('Reset filter'));
-        expect((await screen.findByText(/Lihat keranjang \(1\)/))).toBeTruthy();
+        fireEvent.click(screen.getByText('Lihat semua menu'));
+        expect((await screen.findByText('1 item dipilih'))).toBeTruthy();
     });
 });

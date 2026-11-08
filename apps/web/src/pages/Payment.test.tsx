@@ -42,7 +42,7 @@ describe('checkout dan QRIS', () => {
         render(<Page />);
         fireEvent.click(await screen.findByText('Kirim Pesanan'));
         fireEvent.click(await screen.findByText('Coba kirim lagi'));
-        expect(await screen.findByText('Saya sudah bayar')).toBeTruthy();
+        expect(await screen.findByRole('button', { name: /Saya sudah bayar/ })).toBeTruthy();
         expect(lookup).toHaveBeenCalledWith(create.mock.calls[0][0].order_id);
         expect(create).toHaveBeenCalledTimes(1);
     });
@@ -53,7 +53,7 @@ describe('checkout dan QRIS', () => {
         render(<Page />);
         fireEvent.click(await screen.findByText('Kirim Pesanan'));
         fireEvent.click(await screen.findByText('Coba kirim lagi'));
-        await screen.findByText('Saya sudah bayar');
+        await screen.findByRole('button', { name: /Saya sudah bayar/ });
         expect(create).toHaveBeenCalledTimes(2);
         expect(create.mock.calls[1][0].order_id).toBe(create.mock.calls[0][0].order_id);
     });
@@ -63,7 +63,7 @@ describe('checkout dan QRIS', () => {
         const create = vi.spyOn(api, 'createOrder').mockResolvedValue(order({ order_id: 'pend-1' }));
         render(<Page />);
         fireEvent.click(await screen.findByText('Kirim Pesanan'));
-        await screen.findByText('Saya sudah bayar');
+        await screen.findByRole('button', { name: /Saya sudah bayar/ });
         expect(create.mock.calls[0][0].order_id).toBe('pend-1');
         expect(sessionStorage.getItem('thekujie:pending-order')).toBeNull();
     });
@@ -73,7 +73,7 @@ describe('checkout dan QRIS', () => {
         vi.spyOn(api, 'orders').mockResolvedValue({ items: [order({ order_id: 'other-tab' })] });
         render(<Page />);
         fireEvent.click(await screen.findByText('Kirim Pesanan'));
-        expect(await screen.findByText('Saya sudah bayar')).toBeTruthy();
+        expect(await screen.findByRole('button', { name: /Saya sudah bayar/ })).toBeTruthy();
         expect(screen.getByText(/masih punya pesanan yang belum dibayar/)).toBeTruthy();
     });
     it('halaman bayar: nominal, QR dari server, penerima, simpan QR, cara bayar, rincian', async () => {
@@ -85,8 +85,8 @@ describe('checkout dan QRIS', () => {
         expect(screen.getByLabelText(/Total pembayaran Rp/)).toBeTruthy();
         expect(screen.getByText('Simpan QRIS').getAttribute('download')).toContain('P-0001');
         expect(screen.getByText('Cara bayar dari HP ini')).toBeTruthy();
-        expect(screen.getByText(/Rincian pesanan · 1 item/)).toBeTruthy();
-        expect(screen.getByRole('timer').textContent).toMatch(/Bayar dalam \d+:\d\d/);
+        expect(screen.getByText('1 item')).toBeTruthy();
+        expect(screen.getByRole('timer').textContent).toMatch(/\d+:\d\d/);
     });
     it('QRIS belum dikonfigurasi: arahkan ke kasir dengan kode, tanpa gambar rusak', async () => {
         prepare();
@@ -94,7 +94,7 @@ describe('checkout dan QRIS', () => {
         render(<Page />);
         fireEvent.click(await screen.findByText('Kirim Pesanan'));
         expect((await screen.findByRole('alert')).textContent).toContain('P-0001');
-        expect(screen.queryByRole('img')).toBeNull();
+        expect(screen.queryByAltText(/^QRIS/)).toBeNull();
     });
     it('kedaluwarsa: tanpa QR dan tombol bayar, ada arahan sudah terlanjur bayar dengan kode', async () => {
         prepare();
@@ -102,8 +102,8 @@ describe('checkout dan QRIS', () => {
         render(<Page />);
         fireEvent.click(await screen.findByText('Kirim Pesanan'));
         await screen.findByText('Waktu pembayaran habis');
-        expect(screen.queryByText('Saya sudah bayar')).toBeNull();
-        expect(screen.queryByAltText(/QRIS/)).toBeNull();
+        expect(screen.queryByRole('button', { name: /Saya sudah bayar/ })).toBeNull();
+        expect(screen.queryByAltText(/^QRIS/)).toBeNull();
         expect(screen.getByText('Sudah terlanjur bayar?')).toBeTruthy();
         expect(screen.getByText('P-0001')).toBeTruthy();
     });
@@ -114,7 +114,7 @@ describe('checkout dan QRIS', () => {
         const get = vi.spyOn(api, 'getOrder').mockResolvedValue(order({ order_status: 'awaiting_verification' }));
         render(<Page />);
         fireEvent.click(await screen.findByText('Kirim Pesanan'));
-        fireEvent.click(await screen.findByText('Saya sudah bayar'));
+        fireEvent.click(await screen.findByRole('button', { name: /Saya sudah bayar/ }));
         await waitFor(() => expect(get).toHaveBeenCalled());
         expect(await screen.findByText('Pembayaranmu sedang diperiksa')).toBeTruthy();
         expect(screen.queryByText('Pembayaran berhasil')).toBeNull();
@@ -125,7 +125,7 @@ describe('checkout dan QRIS', () => {
         render(<Page />);
         fireEvent.click(await screen.findByText('Kirim Pesanan'));
         await screen.findByText('Pembayaranmu sedang diperiksa');
-        expect(screen.queryByText(/Nomor antrean:/)).toBeNull();
+        expect(screen.queryByText('Nomor antreanmu')).toBeNull();
         expect(screen.queryByText('Pembayaran berhasil')).toBeNull();
     });
 });

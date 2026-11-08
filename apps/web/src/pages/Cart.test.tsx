@@ -55,7 +55,7 @@ describe('option sheet dan keranjang', () => {
         const a = await screen.findByLabelText(/^a/), b = screen.getByLabelText(/^b/), c = screen.getByLabelText(/^c/);
         fireEvent.click(a); fireEvent.click(b); fireEvent.click(c);
         expect((c as HTMLInputElement).checked).toBe(false);
-        fireEvent.input(screen.getByLabelText('Catatan'), { target: { value: 'tanpa es' } });
+        fireEvent.input(screen.getByLabelText(/Catatan untuk dapur/), { target: { value: 'tanpa es' } });
         fireEvent.click(screen.getByLabelText('Tambah jumlah'));
         fireEvent.click(screen.getByText('Tambah ke keranjang'));
         await waitFor(() => expect(cartNow()).toHaveLength(1));
@@ -64,15 +64,15 @@ describe('option sheet dan keranjang', () => {
     it('biaya bawa pulang dari server, bukan konstanta', async () => {
         prepare(3500);
         render(<Page initial={[line]} cartView />);
-        fireEvent.click(await screen.findByLabelText(/Bawa pulang/));
-        expect(await screen.findByText(/Biaya bawa pulang.*3\.500/)).toBeTruthy();
-        expect(screen.getByText(/Total.*23\.500/)).toBeTruthy();
+        fireEvent.click(await screen.findByRole('button', { name: /Bawa pulang/ }));
+        expect(await screen.findByText('Rp3.500')).toBeTruthy();
+        expect(screen.getByText('Rp23.500')).toBeTruthy();
     });
     it('hapus meminta konfirmasi, kurangi di jumlah 1 juga', async () => {
         prepare();
         render(<Page initial={[line]} cartView />);
         fireEvent.click(await screen.findByLabelText('Hapus Latte'));
-        fireEvent.click(await screen.findByText('Batal'));
+        fireEvent.click(await screen.findByText('Tetap simpan'));
         expect(cartNow()).toHaveLength(1);
         fireEvent.click(screen.getByLabelText('Kurangi Latte'));
         fireEvent.click(await screen.findByText('Ya, hapus'));

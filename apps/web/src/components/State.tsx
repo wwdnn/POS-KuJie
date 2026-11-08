@@ -1,11 +1,13 @@
-import type { ComponentChildren } from 'preact';
+import { Icon } from '@/components/Icon';
 
+export type Notice = { role: 'status' | 'alert'; text: string };
+export function Notices({ items, extra = '' }: { items: Notice[]; extra?: string }) {
+    return <>{items.map(item => <p class={'tf-notice ' + extra} role={item.role} key={item.text}>{item.text}</p>)}</>;
+}
 export function Loading({ label = 'Memuat' }: { label?: string }) {
-    return <section class="state" role="status" aria-live="polite" aria-label={label}><div class="skeleton title-skeleton" /><div class="skeleton search-skeleton" /><div class="menu-grid">{[1, 2, 3, 4].map(n => <div class="skeleton card-skeleton" key={n} />)}</div></section>;
+    return <section class="state" role="status" aria-live="polite" aria-label={label}><div class="skeleton title-skeleton" /><div class="skeleton search-skeleton" />{[1, 2, 3].map(n => <div class="skeleton card-skeleton" key={n} />)}</section>;
 }
 export function ErrorState({ title, detail, onRetry }: { title: string; detail: string; onRetry?: () => void }) {
-    return <section class="state state-error" role="alert"><h1>{title}</h1><p>{detail}</p>{onRetry && <button class="btn" onClick={onRetry}>Coba lagi</button>}</section>;
+    return <section class="kj-empty" role="alert"><img class="kj-empty-mascot" src="/img/mascot-empty.webp" alt="" /><h3>{title}</h3><p>{detail}</p>{onRetry && <button type="button" class="kj-reset-menu" onClick={onRetry}>Coba lagi</button>}</section>;
 }
-export function EmptyState({ title, children }: { title: string; children?: ComponentChildren }) {
-    return <section class="state"><h2>{title}</h2>{children}</section>;
-}
+export { Icon };

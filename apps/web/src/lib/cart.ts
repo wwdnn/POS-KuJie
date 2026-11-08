@@ -50,3 +50,7 @@ export function removeItem(cart: Cart, index: number): Cart {
 export function setNotes(cart: Cart, index: number, notes: string): Cart {
     return cart.map((item, position) => (position === index ? { ...item, notes: notes.slice(0, MAX_NOTES) } : item));
 }
+
+export function setQuantity(cart: Cart, index: number, quantity: number): Cart {
+    return cart.map((item, position) => (position === index ? { ...item, quantity: clamp(quantity) } : item));
+}

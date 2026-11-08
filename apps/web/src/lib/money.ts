@@ -1,1 +1,2 @@
-export function formatRupiah(value: number): string { return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(value); }
+// "Rp28.000" tanpa spasi, sama dengan mockup.
+export function formatRupiah(value: number): string { return 'Rp' + new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(value); }

@@ -34,7 +34,7 @@ describe('checkout', () => {
     it('menampilkan biaya takeaway dalam total', async () => {
         prepare();
         render(<Checkout />);
-        fireEvent.click(await screen.findByText('Bawa pulang'));
+        fireEvent.click(await screen.findByRole('button', { name: /Bawa pulang/ }));
         expect(screen.getByText(/Biaya bawa pulang/)).toBeTruthy();
         expect(screen.getByText(/Rp\s?27\.000/)).toBeTruthy();
     });
@@ -46,13 +46,13 @@ describe('checkout', () => {
         render(<Checkout />);
         fireEvent.click(await screen.findByText('Ya, pesanan untuk meja ini'));
         fireEvent.click(await screen.findByText('Kirim Pesanan'));
-        const claim = await screen.findByText('Saya sudah bayar');
+        const claim = await screen.findByRole('button', { name: /Saya sudah bayar/ });
         vi.useFakeTimers();
         fireEvent.click(claim);
         await act(async () => { await Promise.resolve(); });
         await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
         expect(getOrder).toHaveBeenCalled();
-        expect(screen.getByText('Nomor antrean:')).toBeTruthy();
+        expect(screen.getByText('Nomor antreanmu')).toBeTruthy();
         expect(screen.getByText('7')).toBeTruthy();
     });
 });

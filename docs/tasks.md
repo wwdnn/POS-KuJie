@@ -299,6 +299,26 @@ Kandidat rilis menambah integration, migration, restart, security, load, browser
 - Verifikasi: automated gates plus hasil browser nyata.
 - Rollback: tahan rollout pada UI lama.
 
+### T036b. Kesamaan visual web dengan mockup
+
+- Area/layer: web UI.
+- Dependensi: T036.
+- Pekerjaan: layar pelanggan (katalog, popup opsi, keranjang, QRIS, verifikasi, kedaluwarsa, antrean, Pesanan Saya) memakai markup dan CSS `mockup/kujie-table-flow.html`; aset WebP dan ikon Lucide statis; foto menu dari `image_url` server.
+- Skala katalog: server gzip jalur `/customer/catalog`; web batasi render 40 menu + tombol lanjut + `content-visibility`.
+- Selesai: ukuran elemen katalog sama dengan mockup di lebar 412 px; JS gzip <=60 KiB, CSS gzip <=25 KiB.
+- Verifikasi: tes komponen, screenshot 390 px, perbandingan ukuran elemen; Safari iPhone nyata belum terbukti.
+- Rollback: kembali ke commit sebelum T036b.
+
+Bukti frontend (WebKit 26, mesin Safari, 375x635 / 320x568 / 390x844, dine-in dan bawa pulang):
+- axe-core (WCAG 2 A/AA, 2.1 AA, best-practice) bersih di 8 layar: konfirmasi meja, katalog, popup opsi, QRIS, Pesanan Saya, verifikasi, kedaluwarsa, antrean.
+- Fokus input/textarea: font 16px, `visualViewport.scale` tetap 1 di WebKit.
+- `viewport-fit=cover` dipasang; padding `env(safe-area-inset-*)` diuji dengan nilai 47/34px (simulasi): header, tombol, footer tidak tertutup.
+- Foto menu 480x360 lewat `image_url`: lazy, CLS 0, tanpa overflow horizontal, popup tetap muat.
+- Offline vs server tak terjangkau: dua pesan berbeda tampil.
+- Status `not_found`, `late_arrival`, `partial`: tampil, tanpa overflow.
+- Simpan QRIS: `qris-<kode>.png`, `image/png`, tanda tangan PNG sah.
+- Belum bisa dibuktikan tanpa perangkat: perilaku unduh di Safari iOS, VoiceOver, QRIS asli, notch/home indicator asli.
+
 ## 7. Milestone M4, fondasi Android aman dan offline
 
 ### T040. Room migration dan durable outbox
