@@ -40,7 +40,38 @@ private class FakeAuth(var staff: Staff? = Staff("u", "k", "Kasir", StaffRole.KA
 
 private fun PosCashController.addKopi() { openItem(state.catalog.items[0]); pick(state.catalog.groups[0], "a"); saveItem() }
 
+private class FakeFulfillment : FulfillmentRepository {
+    val calls = mutableListOf<String>()
+    val order = WorkOrder("o1", "P-1", 1, null, listOf(WorkItem("Kopi", 2, "", emptyList(), "bar")), "dine_in")
+    override fun queuedOrders() = listOf(order)
+    override fun progress(orderId: String) = listOf(WorkGroupProgress("o1", "P-1", 1, "bar", "Bar", 2, 0, 0, 3))
+    override fun recordProduction(orderId: String, groupId: String, quantity: Int, expectedVersion: Long) { calls += "prod:$quantity:$expectedVersion" }
+    override fun recordDelivery(orderId: String, groupId: String, expectedVersion: Long) {}
+    override fun recordIssue(orderId: String, note: String) {}
+    override fun recordDispatch(orderId: String, groupId: String, reprint: Boolean) {}
+    override fun recordEmergencyNote(noteId: String, originalOrderCode: String, items: String) {}
+}
+
+private class NoOrders : OrderRepository {
+    override fun list(status: String) = emptyList<QrisOrder>()
+    override fun get(code: String): QrisOrder = error("unused")
+}
+
 class ControllersTest {
+    @Test
+    fun finishAllNeedsConfirmation() {
+        val f = FakeFulfillment()
+        val c = WorkQueueController(f, NoOrders())
+        c.refresh()
+        c.askFinish("o1", "bar")
+        assertTrue(f.calls.isEmpty())
+        c.cancelFinish()
+        c.confirmFinish()
+        assertTrue(f.calls.isEmpty())
+        c.askFinish("o1", "bar"); c.confirmFinish()
+        assertEquals(listOf("prod:2:3"), f.calls)
+    }
+
     private fun pos(cash: FakeCash, ids: Ids = Ids()) = PosCashController(FakeCatalog(), cash, FakeSessions(), ids).apply {
         load(); addKopi(); setTendered("50000")
     }

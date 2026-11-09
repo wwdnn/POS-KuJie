@@ -31,6 +31,7 @@ class QueuePanel(private val activity: Activity, private val controller: WorkQue
     private val handler = Handler(Looper.getMainLooper())
     private var built = false
     private var handoffDialog: Dialog? = null
+    private var finishDialog: Dialog? = null
     private var problemDialog: Dialog? = null
     private var problemError: android.widget.TextView? = null
     private var lastMessage = ""
@@ -42,7 +43,7 @@ class QueuePanel(private val activity: Activity, private val controller: WorkQue
     }
 
     fun start() { handler.removeCallbacks(poll); poll.run() }
-    fun dismiss() { handler.removeCallbacks(poll); handoffDialog?.dismiss(); problemDialog?.dismiss() }
+    fun dismiss() { handler.removeCallbacks(poll); handoffDialog?.dismiss(); finishDialog?.dismiss(); problemDialog?.dismiss() }
 
     private var last = QueueState()
     private var size = 0
@@ -93,9 +94,9 @@ class QueuePanel(private val activity: Activity, private val controller: WorkQue
             ui.text("Pengerjaan", 10, R.color.kq_label).also { it.layoutParams = ui.lp(0, -2, start = 8, weight = 1.2f) }).apply {
             setPadding(ui.px(13), ui.px(8), ui.px(13), ui.px(8)); visibility = if (compact) View.GONE else View.VISIBLE
         }
-        val list = ui.column().apply { setPadding(0, ui.px(1), ui.px(3), ui.px(2)) }
+        val list = ui.column().apply { setPadding(0, ui.px(12), ui.px(3), ui.px(10)) }
         if (state.entries.isEmpty()) list.addView(empty(R.drawable.ic_check_circle, "Antrean kosong", "Pesanan siap dikerjakan akan tampil di sini.", leaf = true), ui.lp(-1, ui.px(220)))
-        state.entries.forEachIndexed { i, e -> list.addView(row(i, e, e.order.id == state.current?.order?.id), ui.lp(-1, -2, top = if (i == 0) 0 else 8)) }
+        state.entries.forEachIndexed { i, e -> list.addView(row(i, e, e.order.id == state.current?.order?.id), ui.lp(-1, -2, top = if (i == 0) 0 else 14)) }
         return ui.column(head.also { it.layoutParams = ui.lp(-1, -2) },
             labels.also { it.layoutParams = ui.lp(-1, -2, top = 4) },
             innerScroll("board", list).also { it.layoutParams = ui.lp(-1, 0, weight = 1f) }).apply {
@@ -108,15 +109,15 @@ class QueuePanel(private val activity: Activity, private val controller: WorkQue
             background = ui.shape(if (selected) R.color.leaf else R.color.kq_rank_bg, radius = 10)
         }
         val identity = ui.column(
-            ui.text(entry.code, if (compact) 21 else 23, if (selected) R.color.kq_sel_ident else R.color.ink, 900, lh = 1.2f).apply { letterSpacing = -0.03f },
-            ui.text(entry.place, 11, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 5); (it as android.widget.TextView).maxLines = 1 })
+            ui.text(entry.code, if (compact) 19 else 21, if (selected) R.color.kq_sel_ident else R.color.ink, 900, lh = 1.1f).apply { letterSpacing = -0.03f },
+            ui.text(entry.place, 11, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 1); (it as android.widget.TextView).maxLines = 1 })
         val state = pill(entry.statusLabel, if (entry.ready) R.color.kq_ready_pill_bg else R.color.kq_making_bg, if (entry.ready) R.color.kq_ready_pill_text else R.color.kq_making_text, null)
-        val status = ui.column(state.also { it.layoutParams = ui.lp(-2, -2) }, ui.text(entry.summary, 10, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 6) })
+        val status = ui.column(state.also { it.layoutParams = ui.lp(-2, -2) }, ui.text(entry.summary, 10, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 3) })
         val chevron = ui.icon(R.drawable.ic_chevron_right, R.color.kq_chev, 17).apply { layoutParams = ui.lp(ui.px(13), ui.px(17), start = 10); visibility = if (compact) View.GONE else View.VISIBLE }
         val cell = ui.row(rank.also { it.layoutParams = ui.lp(ui.px(27), ui.px(29)) }, Spacer(if (compact) 10 else 13), identity.also { it.layoutParams = ui.lp(0, -2, weight = 0.85f) },
             status.also { it.layoutParams = ui.lp(0, -2, start = 10, weight = 1.2f) }, chevron)
         return cell.apply {
-            minimumHeight = ui.px(86); setPadding(ui.px(14), ui.px(14), ui.px(11), ui.px(14))
+            minimumHeight = ui.px(60); setPadding(ui.px(12), ui.px(9), ui.px(10), ui.px(9))
             background = if (selected) barred(R.color.kq_row_sel_bg, R.color.kq_row_sel_line, 15, R.color.leaf, 5) else ui.shape(R.color.paper, R.color.kq_row_line, 15)
             isClickable = true; isFocusable = true; setOnClickListener { controller.select(entry.order.id) }
             contentDescription = "Antrean ${entry.code}"
@@ -172,7 +173,7 @@ class QueuePanel(private val activity: Activity, private val controller: WorkQue
         val col = ui.column(head.also { it.layoutParams = ui.lp(-1, -2) })
         if (!g.delivered && !g.done) col.addView(ui.row(ui.icon(R.drawable.ic_check_circle, R.color.paper, 20), ui.text("Selesai semua ${name.lowercase()}", 13, R.color.paper, 800).also { it.layoutParams = ui.lp(-2, -2, start = 8) }, gravity = Gravity.CENTER).apply {
             background = ui.shape(R.color.leaf, radius = 13); minimumHeight = ui.px(48); isClickable = true; isFocusable = true; contentDescription = "Semua ${name.lowercase()} selesai dibuat"
-            setOnClickListener { controller.makeAll(entry.order.id, g.progress.groupId) }
+            setOnClickListener { controller.askFinish(entry.order.id, g.progress.groupId) }
         }, ui.lp(-1, -2, top = 8))
         g.items.forEachIndexed { idx, item ->
             if (idx > 0 || !g.delivered && !g.done) col.addView(View(activity).apply { setBackgroundColor(ui.color(R.color.kq_group_line)) }, ui.lp(-1, 1, top = if (idx == 0) 8 else 0))
@@ -267,6 +268,9 @@ class QueuePanel(private val activity: Activity, private val controller: WorkQue
         val handoff = state.handoff
         if (handoff != null && handoffDialog == null) handoffDialog = handoffDialog(handoff, state.handoffGroup.orEmpty()).also { it.show() }
         if (handoff == null) { handoffDialog?.dismiss(); handoffDialog = null }
+        val finish = state.finish
+        if (finish != null && finishDialog == null) finishDialog = finishDialog(finish, state.finishGroup.orEmpty()).also { it.show() }
+        if (finish == null) { finishDialog?.dismiss(); finishDialog = null }
         if (state.problem && problemDialog == null) problemDialog = problemDialog(state).also { it.show() }
         if (!state.problem) { problemDialog?.dismiss(); problemDialog = null }
         problemError?.apply { text = state.problemError; visibility = if (state.problemError.isEmpty()) View.GONE else View.VISIBLE }
@@ -283,6 +287,20 @@ class QueuePanel(private val activity: Activity, private val controller: WorkQue
         val root = ui.card(ui.modalHeader(ui.text("Sudah diantar?", 22, R.color.ink, 900)) { controller.cancelHandoff() }, identity.also { it.layoutParams = ui.lp(-1, -2) },
             ui.text("Pastikan seluruh pesanan ${g?.name.orEmpty().lowercase()} sudah diterima pelanggan.", 12, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 15) }, actions.also { it.layoutParams = ui.lp(-1, -2, top = 20) })
         return ui.dialog(root, 520).apply { setOnCancelListener { controller.cancelHandoff() } }
+    }
+
+    private fun finishDialog(entry: QueueEntry, groupId: String): Dialog {
+        val g = entry.groups.firstOrNull { it.progress.groupId == groupId }
+        val name = g?.name.orEmpty()
+        val identity = ui.column(ui.text(entry.code, 36, R.color.pos_blue, 900, lh = 1.2f), ui.text("${entry.place} · $name", 13, R.color.pos_blue)).apply {
+            background = ui.shape(R.color.kq_made_bg, radius = 16); setPadding(ui.px(15), ui.px(15), ui.px(15), ui.px(15))
+        }
+        val actions = ui.row(
+            ui.button("Ya, semua selesai", 12, R.color.paper, R.color.leaf, radius = 13, padH = 14, padV = 10) { controller.confirmFinish() }.also { it.layoutParams = ui.lp(-2, ui.px(40)) },
+            ui.button("Belum", 12, R.color.pos_outline_text, R.color.paper, R.color.pos_outline_line, radius = 13, padH = 14, padV = 10) { controller.cancelFinish() }.also { it.layoutParams = ui.lp(-2, ui.px(40), start = 8) })
+        val root = ui.card(ui.modalHeader(ui.text("Semua ${name.lowercase()} selesai?", 22, R.color.ink, 900)) { controller.cancelFinish() }, identity.also { it.layoutParams = ui.lp(-1, -2) },
+            ui.text("Seluruh item ${name.lowercase()} akan ditandai selesai dibuat dan siap diantar.", 12, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 15) }, actions.also { it.layoutParams = ui.lp(-1, -2, top = 20) })
+        return ui.dialog(root, 520).apply { setOnCancelListener { controller.cancelFinish() } }
     }
 
     private fun problemDialog(state: QueueState): Dialog {

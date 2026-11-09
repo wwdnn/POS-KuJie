@@ -167,3 +167,10 @@ Status verifikasi awal: unit test JVM ditulis tetapi belum dijalankan saat toolc
 ## T053 putaran 2: pemisah komponen dan aksi grup
 - Papan antrean kini dalam wadah abu-hijau berbingkai 2dp, detail dalam kartu putih berbingkai biru 2dp, jarak antar keduanya 22dp.
 - Tiap grup: tombol penuh "Selesai semua dapur/bar" (48dp) di atas item, garis pemisah antar item, tombol + hijau 56x52dp dengan hitungan 1/2 di sebelahnya, "Sudah diantar" 52dp. Diukur uiautomator: semua target ≥ 48dp.
+
+## T053 putaran 3: konfirmasi, kode antrean, kartu compact
+- "Selesai semua dapur/bar" kini meminta konfirmasi ("Ya, semua selesai" / "Belum"); tidak ada aksi ke server sebelum konfirmasi. Diuji di HP: Belum tidak mengubah DB, Ya mengubah `completed_quantity` 0 ke 1.
+- Kode A-01 berulang karena DB dev memuat pesanan queued dari sesi yang sudah ditutup (nomor antrean reset per sesi). Data uji dibersihkan (status completed + publish ke change_log); antrean aktif kini A-01..A-03. Perilaku aplikasi tidak diubah.
+- Kartu antrean: tinggi 86 ke 60dp, jarak antar kartu 8 ke 14dp, kode 21sp.
+- Catatan: server tidak menutup pesanan queued saat sesi ditutup, sehingga bisa muncul kode ganda lintas sesi di produksi. Perlu keputusan (lihat F16).
+- Test: `finishAllNeedsConfirmation`.

@@ -445,6 +445,8 @@ data class QueueState(
     val message: String = "",
     val handoff: QueueEntry? = null,
     val handoffGroup: String? = null,
+    val finish: QueueEntry? = null,
+    val finishGroup: String? = null,
     val problem: Boolean = false,
     val problemError: String = "",
 ) {
@@ -479,7 +481,19 @@ class WorkQueueController(
 
     /** One more portion made in [groupId]; the group total is what the server records. */
     fun make(order: String, groupId: String) = produce(order, groupId, 1)
-    fun makeAll(order: String, groupId: String) = produce(order, groupId, null)
+    fun askFinish(order: String, groupId: String) {
+        val entry = state.entries.firstOrNull { it.order.id == order } ?: return
+        update { it.copy(finish = entry, finishGroup = groupId) }
+    }
+
+    fun cancelFinish() = update { it.copy(finish = null, finishGroup = null) }
+
+    fun confirmFinish() {
+        val entry = state.finish ?: return
+        val group = state.finishGroup ?: return
+        cancelFinish()
+        produce(entry.order.id, group, null)
+    }
 
     private fun produce(order: String, groupId: String, quantity: Int?) {
         val group = state.entries.firstOrNull { it.order.id == order }?.groups?.firstOrNull { it.progress.groupId == groupId } ?: return
