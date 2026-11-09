@@ -212,4 +212,9 @@ Aturan satu untuk semua popup: footer rata kanan, tombol sekunder (Batal, Belum,
 - Diperbaiki: Hapus item, "Sudah diantar?" dan "Selesai semua" di Antrean, detail Menu (sebelumnya utama di kiri atau rata kiri).
 - Diukur dari bounds di HP: Catat uang, Periksa catatan (Ubah kiri, simpan kanan), Hapus item (Batal kiri, Hapus kanan), detail Menu (Tutup kiri, Ubah menu kanan).
 - Dibiarkan sesuai mockup: Detail sesi dan sukses bayar memakai tombol bertumpuk selebar popup.
-- Belum diukur di HP: dialog Antrean, Hitung fisik, Pilihan kas.
+- Diukur kemudian di HP: "Selesai semua bar" (Belum kiri, Ya kanan), Pilihan kas (semua 48dp, scroll sampai tombol terakhir), Hitung (Simpan pemeriksaan 48dp setelah scroll), Pembayaran (Konfirmasi 48dp).
+
+### Keranjang POS di layar pendek
+- Panel keranjang tidak lagi terpotong: tinggi minimal 480dp, halaman discroll, daftar baris scroll di dalam panel, Total dan Pembayaran selalu di bawah panel.
+- "Ubah pilihan" dan kotak jumlah 48dp (sebelumnya 26dp dan 40dp).
+- Diukur: setelah scroll, Pembayaran 48dp penuh terlihat; stepper 48x48dp.
