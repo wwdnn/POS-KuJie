@@ -16,8 +16,7 @@ export function OrdersList({ orders, open, now, onSelect, onRepeat, menuHref }: 
                 const repeat = (entry.order_status === 'expired' || entry.order_status === 'cancelled' || (entry.order_status === 'awaiting_payment' && !live)) && entry.payment_status !== 'verified';
                 return <div key={entry.order_id}>
                     <button type="button" class="ko-list-card" aria-label={'Buka rincian pesanan ' + entry.order_code} onClick={() => onSelect(entry)}><div class="ko-list-order"><small>No. order</small><strong class="ko-order-code">{entry.order_code}</strong></div><div class="ko-list-queue-box"><small>No. antrean</small><strong>{queueLabel(entry)}</strong></div><div class="ko-list-status"><small>Status</small><span class="ko-list-state" data-tone={tone(entry)}>{entry.payment_status === 'verified' ? s.progress : s.payment}</span></div></button>
-                    {entry.payment_status === 'verified' && entry.queue_number ? <button type="button" class="ko-list-action" onClick={() => onSelect(entry)}>Lihat nomor antrean</button>
-                        : repeat ? <button type="button" class="ko-list-action" disabled={!open} onClick={() => onRepeat(entry)}>Pesan ulang</button>
+                    {repeat ? <button type="button" class="ko-list-action" disabled={!open} onClick={() => onRepeat(entry)}>Pesan ulang</button>
                         : entry.order_status === 'awaiting_verification' ? null
                         : entry.payment_status === 'not_found' ? <><p class="ko-list-note">Jika merasa sudah bayar, hubungi kasir sebelum bayar lagi.</p><button type="button" class="ko-list-action" onClick={() => onSelect(entry)}>Coba bayar lagi</button></>
                         : entry.order_status === 'awaiting_payment' ? <button type="button" class="ko-list-action" onClick={() => onSelect(entry)}>Bayar sekarang</button> : null}

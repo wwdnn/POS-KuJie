@@ -28,7 +28,7 @@ describe('pesanan pelanggan', () => {
         expect(await screen.findByText('Bayar sekarang')).toBeTruthy();
         expect(screen.getByText('Menunggu verifikasi kasir')).toBeTruthy();
         expect(screen.getByText('Pesan ulang')).toBeTruthy();
-        expect(screen.getByText('Lihat nomor antrean')).toBeTruthy();
+        expect(screen.queryByText('Lihat nomor antrean')).toBeNull();
     });
     it('pesan ulang membuat ID pesanan baru', async () => {
         prepare([{ ...base, order_status: 'expired' }]);

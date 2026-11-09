@@ -44,7 +44,7 @@ describe('daftar dan detail', () => {
     it('aksi mengikuti status: bayar, antrean, pesan ulang', () => {
         list([base, paid(), o({ order_id: 'e', order_status: 'expired' })]);
         expect(screen.getByText('Bayar sekarang')).toBeTruthy();
-        expect(screen.getByText('Lihat nomor antrean')).toBeTruthy();
+        expect(screen.queryByText('Lihat nomor antrean')).toBeNull();
         expect(screen.getByText('Pesan ulang')).toBeTruthy();
     });
     const detail = (order: Order) => render(<OrderStatus order={order} seconds={0} busy={false} open notices={[]} ordersHref="#" onClaim={() => undefined} onRepeat={() => undefined} loadReceipt={(id) => api.receipt(id)} />);
