@@ -178,7 +178,7 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
     return shell(<>
         {showCart && !needsConfirm
             ? <CartView cart={cart} catalog={catalog} total={total} subtotal={cartTotal(cart)} takeawayFee={takeawayFee} open={open} busy={busy} uncertain={uncertain} serviceType={serviceType} menuHref={menuHref} notices={notices} setCart={setCart} onServiceType={setServiceType} onSubmit={submitOrder} />
-            : <MenuBrowser table={table} takeaway={serviceType === 'takeaway'} open={open} hasOrders={orders.some(entry => !entry.access_until || Date.parse(entry.access_until) > Date.now())} ordersHref={ordersHref} cartHref={cartHref} catalog={catalog} category={category} query={query} items={items} counts={counts} total={cartTotal(cart)} quantity={quantity} notices={notices} onCategory={setCategory} onQuery={setQuery} onAdd={openItem} onRemove={removeOne} />}
+            : <MenuBrowser table={table} takeaway={serviceType === 'takeaway'} open={open} hasOrders={orders.some(entry => !entry.access_until || Date.parse(entry.access_until) > Date.now())} latest={orders[0]} ordersHref={ordersHref} cartHref={cartHref} catalog={catalog} category={category} query={query} items={items} counts={counts} total={cartTotal(cart)} quantity={quantity} notices={notices} onCategory={setCategory} onQuery={setQuery} onAdd={openItem} onRemove={removeOne} />}
         {needsConfirm && <TableConfirm table={table} open={open} ordersHref={ordersHref} hasOrders={orders.length > 0} onConfirm={() => setConfirmed(true)} onTakeaway={() => setServiceType('takeaway')} />}
         {optionItem && <OptionSheet item={optionItem} busy={busy} onCancel={() => setOptionItem(null)} onConfirm={confirmOptions} />}
     </>);
