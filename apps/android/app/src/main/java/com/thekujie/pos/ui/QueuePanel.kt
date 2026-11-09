@@ -62,7 +62,7 @@ class QueuePanel(private val activity: Activity, private val controller: WorkQue
         body.removeAllViews()
         body.setPadding(ui.px(side), ui.px(18), ui.px(side), ui.px(if (compact) 15 else 22))
         val top = ui.row(board(state).also { it.layoutParams = ui.lp(0, -1, weight = if (compact) 1f else 1.06f) },
-            detail(state).also { it.layoutParams = ui.lp(0, -1, start = if (compact) 12 else 17, weight = if (compact) 1.1f else 1f) }, gravity = Gravity.TOP)
+            detail(state).also { it.layoutParams = ui.lp(0, -1, start = if (compact) 16 else 22, weight = if (compact) 1.1f else 1f) }, gravity = Gravity.TOP)
         val dock = dock(state)
         // Board and detail scroll inside themselves, so the row gets exactly the height left above the dock.
         dock.measure(View.MeasureSpec.makeMeasureSpec(maxOf(host.width, 1) - ui.px(side * 2), View.MeasureSpec.AT_MOST), View.MeasureSpec.UNSPECIFIED)
@@ -97,8 +97,10 @@ class QueuePanel(private val activity: Activity, private val controller: WorkQue
         if (state.entries.isEmpty()) list.addView(empty(R.drawable.ic_check_circle, "Antrean kosong", "Pesanan siap dikerjakan akan tampil di sini.", leaf = true), ui.lp(-1, ui.px(220)))
         state.entries.forEachIndexed { i, e -> list.addView(row(i, e, e.order.id == state.current?.order?.id), ui.lp(-1, -2, top = if (i == 0) 0 else 8)) }
         return ui.column(head.also { it.layoutParams = ui.lp(-1, -2) },
-            labels.also { it.layoutParams = ui.lp(-1, -2, top = 6) },
-            innerScroll("board", list).also { it.layoutParams = ui.lp(-1, 0, weight = 1f) })
+            labels.also { it.layoutParams = ui.lp(-1, -2, top = 4) },
+            innerScroll("board", list).also { it.layoutParams = ui.lp(-1, 0, weight = 1f) }).apply {
+            background = ui.shape(R.color.kq_rank_bg, R.color.kq_row_line, 22, 2); setPadding(ui.px(8), ui.px(8), ui.px(5), ui.px(8))
+        }
     }
 
     private fun row(index: Int, entry: QueueEntry, selected: Boolean): View {
@@ -124,7 +126,7 @@ class QueuePanel(private val activity: Activity, private val controller: WorkQue
     // ---------- detail
 
     private fun detail(state: QueueState): View {
-        val frame = ui.column().apply { background = ui.shape(R.color.paper, R.color.kq_detail_line, 20); clipToOutline = true; outlineProvider = outline(20) }
+        val frame = ui.column().apply { background = ui.shape(R.color.paper, R.color.kq_detailhead_line, 20, 2); clipToOutline = true; outlineProvider = outline(20) }
         val entry = state.current ?: run {
             frame.addView(empty(R.drawable.ic_receipt_text, "Belum ada pesanan dipilih", "Pilih antrean untuk melihat pesanannya.", leaf = false), ui.lp(-1, 0, weight = 1f)); return frame
         }
@@ -142,7 +144,7 @@ class QueuePanel(private val activity: Activity, private val controller: WorkQue
             setPadding(ui.px(if (compact) 12 else 15), ui.px(11), ui.px(if (compact) 12 else 15), ui.px(11)); minimumHeight = ui.px(78)
         }
         val groups = ui.column().apply { setPadding(ui.px(if (compact) 11 else 15), 0, ui.px(if (compact) 11 else 15), 0) }
-        entry.groups.forEach { groups.addView(group(entry, it), ui.lp(-1, -2, top = 8).apply { bottomMargin = ui.px(0) }) }
+        entry.groups.forEach { groups.addView(group(entry, it), ui.lp(-1, -2, top = 12).apply { bottomMargin = ui.px(2) }) }
         val problem = ui.text("Catat masalah", 11, R.color.pos_blue, 400).apply {
             setPadding(0, ui.px(8), 0, ui.px(8)); minimumHeight = ui.px(33); gravity = Gravity.CENTER_VERTICAL
             isClickable = true; isFocusable = true; setOnClickListener { controller.openProblem() }
@@ -167,29 +169,33 @@ class QueuePanel(private val activity: Activity, private val controller: WorkQue
             when { g.delivered -> pill("Diantar", R.color.kq_deliv_pill_bg, R.color.kq_deliv_text, R.drawable.ic_check_check)
                 g.done -> pill("Siap", R.color.kq_ready_pill_bg, R.color.kq_ready_pill_text, R.drawable.ic_hand_platter)
                 else -> pill("Dibuat", R.color.kq_making_bg, R.color.kq_making_text, R.drawable.ic_cooking_pot) }.also { it.layoutParams = ui.lp(-2, -2, start = 7) })
-        if (!g.delivered && !g.done) head.addView(ui.row(ui.icon(R.drawable.ic_check_circle, R.color.leaf, 21), gravity = Gravity.CENTER).apply {
-            background = ui.shape(R.color.kq_finish_bg, radius = 10); isClickable = true; isFocusable = true; contentDescription = "Semua ${name.lowercase()} selesai dibuat"
-            setOnClickListener { controller.makeAll(entry.order.id, g.progress.groupId) }; layoutParams = ui.lp(ui.px(42), ui.px(42), start = 7)
-        })
         val col = ui.column(head.also { it.layoutParams = ui.lp(-1, -2) })
-        g.items.forEach { item ->
+        if (!g.delivered && !g.done) col.addView(ui.row(ui.icon(R.drawable.ic_check_circle, R.color.paper, 20), ui.text("Selesai semua ${name.lowercase()}", 13, R.color.paper, 800).also { it.layoutParams = ui.lp(-2, -2, start = 8) }, gravity = Gravity.CENTER).apply {
+            background = ui.shape(R.color.leaf, radius = 13); minimumHeight = ui.px(48); isClickable = true; isFocusable = true; contentDescription = "Semua ${name.lowercase()} selesai dibuat"
+            setOnClickListener { controller.makeAll(entry.order.id, g.progress.groupId) }
+        }, ui.lp(-1, -2, top = 8))
+        g.items.forEachIndexed { idx, item ->
+            if (idx > 0 || !g.delivered && !g.done) col.addView(View(activity).apply { setBackgroundColor(ui.color(R.color.kq_group_line)) }, ui.lp(-1, 1, top = if (idx == 0) 8 else 0))
             val text = ui.column(ui.text("${item.quantity}× ${item.name}", 12, R.color.ink, 700, lh = 1.4f), ui.text(item.note, 10, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 3) })
-            val line = ui.row(text.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }).apply { setPadding(0, ui.px(6), 0, ui.px(6)) }
-            if (!g.delivered && !g.done) line.addView(ui.row(ui.text("${item.made}/${item.quantity}", 12, R.color.pos_blue, 800), ui.text("+", 17, R.color.pos_blue, 800).also { it.layoutParams = ui.lp(-2, -2, start = 8) }, gravity = Gravity.CENTER).apply {
-                background = ui.shape(R.color.kq_made_bg, radius = 10); minimumWidth = ui.px(68); minimumHeight = ui.px(44); setPadding(ui.px(9), ui.px(8), ui.px(9), ui.px(8))
-                isEnabled = item.made < item.quantity; alpha = if (isEnabled) 1f else 0.5f; isClickable = isEnabled
-                contentDescription = "Catat satu ${item.name} selesai dibuat"; setOnClickListener { controller.make(entry.order.id, g.progress.groupId) }
-                layoutParams = ui.lp(-2, -2, start = 7)
-            })
-            col.addView(line, ui.lp(-1, -2, top = 4))
+            val line = ui.row(text.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }).apply { setPadding(0, ui.px(8), 0, ui.px(8)) }
+            if (!g.delivered && !g.done) {
+                val can = item.made < item.quantity
+                line.addView(ui.text("${item.made}/${item.quantity}", 15, R.color.ink, 900, Gravity.CENTER).also { it.layoutParams = ui.lp(ui.px(52), -2, start = 8) })
+                line.addView(ui.text("+", 24, R.color.paper, 800, Gravity.CENTER, lh = 1f).apply {
+                    background = ui.shape(if (can) R.color.leaf else R.color.kq_rank_bg, radius = 14); isEnabled = can; isClickable = can; isFocusable = can
+                    contentDescription = "Catat satu ${item.name} selesai dibuat"; setOnClickListener { controller.make(entry.order.id, g.progress.groupId) }
+                    layoutParams = ui.lp(ui.px(56), ui.px(52), start = 4)
+                })
+            }
+            col.addView(line, ui.lp(-1, -2))
         }
         if (g.delivered) col.addView(ui.row(ui.icon(R.drawable.ic_check_check, R.color.kq_deliv_text, 15), ui.text("Diterima", 11, R.color.kq_deliv_text).also { it.layoutParams = ui.lp(-2, -2, start = 5) }), ui.lp(-1, -2, top = 2))
         else if (handoff) col.addView(ui.row(ui.icon(R.drawable.ic_hand_platter, R.color.paper, 17), ui.text("Sudah diantar", 12, R.color.paper, 800).also { it.layoutParams = ui.lp(-2, -2, start = 7) }, gravity = Gravity.CENTER).apply {
-            background = ui.shape(R.color.leaf, radius = 13); minimumHeight = ui.px(44); isClickable = true; isFocusable = true
+            background = ui.shape(R.color.leaf, radius = 13); minimumHeight = ui.px(52); isClickable = true; isFocusable = true
             setOnClickListener { controller.askHandoff(entry.order.id, g.progress.groupId) }
-        }, ui.lp(-1, -2, top = 6))
+        }, ui.lp(-1, -2, top = 8))
         return col.apply {
-            setPadding(ui.px(if (compact) 10 else 11), ui.px(9), ui.px(if (compact) 10 else 11), ui.px(if (compact) 9 else 11))
+            setPadding(ui.px(12), ui.px(11), ui.px(12), ui.px(12))
             background = when { handoff -> barred(R.color.kq_ready_bg, R.color.kq_ready_line, 13, R.color.kq_ready_bar, 3); g.delivered -> ui.shape(R.color.kq_deliv_bg, R.color.kq_group_line, 13); else -> ui.shape(R.color.paper, R.color.kq_group_line, 13) }
             if (g.delivered) alpha = 0.8f
         }

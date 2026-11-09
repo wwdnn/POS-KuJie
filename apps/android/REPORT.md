@@ -163,3 +163,7 @@ Status verifikasi awal: unit test JVM ditulis tetapi belum dijalankan saat toolc
 - Scroll: daftar dan grup punya ScrollView sendiri yang merebut gestur dari scroller halaman; posisi scroll tidak reset saat polling (render dilewati bila state sama). Diukur uiautomator: baris bergeser saat swipe di list.
 - Data nyata: DB dev `work_requirements` cocok dengan tampilan HP (P-00001 dapur 1/1 diantar, bar 2/2; P-00010 dapur 1/2 setelah tap +).
 - Belum: server tanpa aksi `order.record_issue` (Catat masalah hanya outbox); cetak tiket/struk (T059); Reserve kosong; audit portrait/sempit.
+
+## T053 putaran 2: pemisah komponen dan aksi grup
+- Papan antrean kini dalam wadah abu-hijau berbingkai 2dp, detail dalam kartu putih berbingkai biru 2dp, jarak antar keduanya 22dp.
+- Tiap grup: tombol penuh "Selesai semua dapur/bar" (48dp) di atas item, garis pemisah antar item, tombol + hijau 56x52dp dengan hitungan 1/2 di sebelahnya, "Sudah diantar" 52dp. Diukur uiautomator: semua target ≥ 48dp.
