@@ -133,7 +133,10 @@ button:disabled { cursor: not-allowed; }
 /* Popup opsi: target sentuh 44px, textarea tanpa resize, footer menghormati safe-area iOS. */
 #kujie-menu .kp-close{width:44px;height:44px}
 #kujie-menu .kp-group textarea{resize:none}
-#kujie-menu .kp-footer{padding-bottom:max(12px,env(safe-area-inset-bottom,0px))}
+/* Footer popup opsi: ukuran tetap di semua layar (tanpa media query), cukup rapat untuk 320x568. */
+#kujie-menu .kp-footer{padding:8px 16px max(8px,env(safe-area-inset-bottom,0px))}
+#kujie-menu .kp-quantity-row{margin-bottom:6px;min-height:44px}
+#kujie-menu .kp-submit{min-height:50px;padding:10px 16px}
 
 /* Tombol "Lihat pesanan saya": kartu modern, ikon gradasi, titik status berwarna, panah dalam lingkaran. */
 #kujie-menu a.tf-orders{display:flex;align-items:center;gap:12px;min-height:64px;padding:10px 12px 10px 10px;text-decoration:none;border:1px solid #cfe3f7;border-radius:18px;background:linear-gradient(135deg,#fff 0%,#eaf4ff 100%);color:#173f29;box-shadow:0 8px 20px #1765ad1f,inset 0 1px 0 #fff;transition:transform .15s,box-shadow .15s}
