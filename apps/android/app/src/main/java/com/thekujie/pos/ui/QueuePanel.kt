@@ -236,7 +236,7 @@ class QueuePanel(private val activity: Activity, private val controller: WorkQue
         val last = pages == 0 || state.dockPage >= (pages - 1) / WorkQueueController.DOCK_PAGE
         val pager = ui.row(ui.text("$from–$to dari $pages pesanan", if (compact) 10 else 11, R.color.muted).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
             pageButton(R.drawable.ic_chevron_left, state.dockPage > 0 && !reserve, "sebelumnya") { controller.page(-1) },
-            pageButton(R.drawable.ic_chevron_right, !last && !reserve, "berikutnya") { controller.page(1) }.also { it.layoutParams = ui.lp(ui.px(44), ui.px(40), start = 5) }).apply { minimumHeight = ui.px(42) }
+            pageButton(R.drawable.ic_chevron_right, !last && !reserve, "berikutnya") { controller.page(1) }.also { it.layoutParams = ui.lp(ui.px(48), ui.px(48), start = 5) }).apply { minimumHeight = ui.px(48) }
         return ui.column(h3.also { it.layoutParams = ui.lp(-1, -2) }, row.also { it.layoutParams = ui.lp(-1, -2, top = 8) }, pager.also { it.layoutParams = ui.lp(-1, -2, top = 8) })
     }
 
@@ -258,8 +258,8 @@ class QueuePanel(private val activity: Activity, private val controller: WorkQue
     }
 
     private fun pageButton(icon: Int, enabled: Boolean, label: String, click: () -> Unit = {}) = ui.row(ui.icon(icon, R.color.leaf, 18), gravity = Gravity.CENTER).apply {
-        background = ui.shape(R.color.paper, R.color.kq_icon_btn_line, 10); minimumWidth = ui.px(44); minimumHeight = ui.px(40); alpha = if (enabled) 1f else 0.45f
-        isClickable = enabled; contentDescription = "Pesanan meja $label"; layoutParams = ui.lp(ui.px(44), ui.px(40), start = 8); if (enabled) setOnClickListener { click() }
+        background = ui.shape(R.color.paper, R.color.kq_icon_btn_line, 10); minimumWidth = ui.px(48); minimumHeight = ui.px(48); alpha = if (enabled) 1f else 0.45f
+        isClickable = enabled; contentDescription = "Pesanan meja $label"; layoutParams = ui.lp(ui.px(48), ui.px(48), start = 8); if (enabled) setOnClickListener { click() }
     }
 
     // ---------- dialogs (mockup show(): 520dp card)
@@ -339,8 +339,8 @@ class QueuePanel(private val activity: Activity, private val controller: WorkQue
     }
 
     private fun iconButton(icon: Int, label: String, click: () -> Unit) = ui.row(ui.icon(icon, R.color.leaf, 21), gravity = Gravity.CENTER).apply {
-        background = ui.shape(R.color.kq_icon_btn_bg, R.color.kq_icon_btn_line, 12); minimumWidth = ui.px(44); minimumHeight = ui.px(44)
-        isClickable = true; isFocusable = true; contentDescription = label; setOnClickListener { click() }; layoutParams = ui.lp(ui.px(44), ui.px(44))
+        background = ui.shape(R.color.kq_icon_btn_bg, R.color.kq_icon_btn_line, 12); minimumWidth = ui.px(48); minimumHeight = ui.px(48)
+        isClickable = true; isFocusable = true; contentDescription = label; setOnClickListener { click() }; layoutParams = ui.lp(ui.px(48), ui.px(48))
     }
 
     private fun empty(icon: Int, heading: String, message: String, leaf: Boolean) = ui.column(

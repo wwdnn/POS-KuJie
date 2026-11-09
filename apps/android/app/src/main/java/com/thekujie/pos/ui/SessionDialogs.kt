@@ -35,13 +35,7 @@ class SessionDialogs(private val activity: Activity, private val onClosing: () -
         setCanceledOnTouchOutside(false)
     }
 
-    private fun header(title: String, close: () -> Unit) = ui.row(
-        ui.text(title, 22, R.color.ink, 900).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
-        ui.text("×", 22, R.color.ink, 400, Gravity.CENTER).apply {
-            background = ui.shape(R.color.soft, radius = 17).also { (it as GradientDrawable).shape = GradientDrawable.OVAL }
-            isClickable = true; contentDescription = "Tutup"; setOnClickListener { close() }; layoutParams = ui.lp(ui.px(34), ui.px(34))
-        },
-    ).apply { setPadding(0, 0, 0, ui.px(17)) }
+    private fun header(title: String, close: () -> Unit) = ui.modalHeader(ui.text(title, 22, R.color.ink, 900), close)
 
     private fun outline(label: String, size: Int, color: Int = R.color.pos_outline_text, weight: Int = 800, onClick: () -> Unit) =
         ui.button(label, size, color, R.color.paper, R.color.pos_outline_line, radius = 13, weight = weight, padH = 14, padV = 10, onClick = onClick)
@@ -67,13 +61,13 @@ class SessionDialogs(private val activity: Activity, private val onClosing: () -
 
     private fun footer(vararg buttons: View) = ui.row(*buttons, gravity = Gravity.END or Gravity.CENTER_VERTICAL).apply {
         setPadding(0, ui.px(12), 0, 0)
-        buttons.forEachIndexed { i, b -> b.layoutParams = ui.lp(-2, ui.px(42), start = if (i == 0) 0 else 9) }
+        buttons.forEachIndexed { i, b -> b.layoutParams = ui.lp(-2, ui.px(48), start = if (i == 0) 0 else 9) }
     }
 
     fun popover(anchor: View, state: PosState?) {
         val pop = PopupWindow(activity).apply { isOutsideTouchable = true; isFocusable = true; setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT)); elevation = ui.px(10).toFloat() }
         fun item(label: String, color: Int = R.color.pos_outline_text, run: () -> Unit) =
-            outline(label, 12, color, 700) { pop.dismiss(); run() }.also { it.layoutParams = ui.lp(-1, ui.px(43), top = 4) }
+            outline(label, 12, color, 700) { pop.dismiss(); run() }.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 4) }
         val box = ui.column().apply {
             background = ui.shape(R.color.paper, R.color.pos_pop_line, 14); setPadding(ui.px(10), ui.px(10), ui.px(10), ui.px(10))
         }

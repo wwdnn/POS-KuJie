@@ -7,6 +7,7 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.BitmapFactory
 import android.view.ViewOutlineProvider
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import com.thekujie.pos.BuildConfig
 import java.net.URL
@@ -77,6 +78,31 @@ class PosUi(val context: Context) {
     fun lp(w: Int, h: Int, top: Number = 0, start: Number = 0, weight: Float = 0f) =
         LinearLayout.LayoutParams(w, h, weight).apply { topMargin = px(top); marginStart = px(start) }
 
+    /**
+     * Touch target of at least [min]dp around a visually smaller [view]: the wrapper takes the tap and forwards it,
+     * so the look stays 1:1 with the mockup while a thumb on a narrow phone still hits it.
+     */
+    fun tall(view: View, min: Int = 48, fillWidth: Boolean = false, minWidth: Int = min, gravity: Int = Gravity.CENTER): View = FrameLayout(context).apply {
+        minimumHeight = px(min); minimumWidth = px(minWidth)
+        // Fixed-size look keeps its size, the wrapper only widens the tap area.
+        (view.parent as? ViewGroup)?.removeView(view)
+        val params = view.layoutParams
+        addView(view, FrameLayout.LayoutParams(if (fillWidth) -1 else params?.width ?: -2, params?.height ?: -2, gravity))
+        view.isClickable = false; view.isFocusable = false
+        isClickable = true; isFocusable = true
+        contentDescription = view.contentDescription
+        setOnClickListener { view.performClick() }
+    }
+
+    /** Whole search box focuses its field and opens the keyboard, not only the 13dp text line. */
+    fun focusOnTap(box: View, field: EditText) {
+        box.isClickable = true
+        box.setOnClickListener {
+            field.requestFocus()
+            (context.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).showSoftInput(field, 0)
+        }
+    }
+
     fun wrap() = ViewGroup.LayoutParams.WRAP_CONTENT
     fun match() = ViewGroup.LayoutParams.MATCH_PARENT
 
@@ -92,12 +118,14 @@ class PosUi(val context: Context) {
 
     fun modalHeader(title: View, onClose: () -> Unit) = row(
         title.also { it.layoutParams = lp(0, -2, weight = 1f) },
-        text("×", 22, R.color.ink, 400, Gravity.CENTER).apply {
+        // 34dp circle as in the mockup, 48dp tap area; header grows 14dp, bottom padding shrinks 14dp so the content below stays put.
+        tall(text("×", 22, R.color.ink, 400, Gravity.CENTER).apply {
             background = shape(R.color.soft, radius = 17).also { it.shape = GradientDrawable.OVAL }
-            isClickable = true; contentDescription = "Tutup"; setOnClickListener { onClose() }
+            contentDescription = "Tutup"; setOnClickListener { onClose() }
             layoutParams = lp(px(34), px(34))
-        },
-    ).apply { setPadding(0, 0, 0, px(17)) }
+        }, gravity = Gravity.END or Gravity.CENTER_VERTICAL).also { it.layoutParams = LinearLayout.LayoutParams(px(48), px(48))},
+        gravity = Gravity.CENTER_VERTICAL,
+    ).apply { setPadding(0, 0, 0, px(3)) }
 
     /** Custom-view dialog: scrolls as one card and keeps typed text visible above the keyboard. */
     fun dialog(content: View, widthDp: Int, scroll: Boolean = true): Dialog = Dialog(context).apply {
@@ -168,7 +196,7 @@ class PosUi(val context: Context) {
         val row = row()
         items.forEachIndexed { i, (id, label) ->
             val on = id == selected
-            row.addView(button(label, 11, if (on) R.color.paper else R.color.pos_chip_text, if (on) R.color.leaf else R.color.pos_chip_bg, radius = 30) { onPick(id) }, lp(-2, px(36), start = if (i == 0) 0 else 6))
+            row.addView(tall(button(label, 11, if (on) R.color.paper else R.color.pos_chip_text, if (on) R.color.leaf else R.color.pos_chip_bg, radius = 30) { onPick(id) }.also { it.layoutParams = lp(-2, px(36)) }), lp(-2, -2, start = if (i == 0) 0 else 2))
         }
         return HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; addView(row) }
     }
@@ -182,9 +210,9 @@ class PosUi(val context: Context) {
             alpha = if (enabled) 1f else 0.4f; isClickable = enabled
             setOnClickListener { onPage(target) }
         }
-        numbers.addView(square("‹", false, page > 0, page - 1), lp(px(35), px(35)))
-        for (i in 0 until pages) numbers.addView(square("${i + 1}", i == page, true, i), lp(px(35), px(35), start = 5))
-        numbers.addView(square("›", false, page < pages - 1, page + 1), lp(px(35), px(35), start = 5))
+        numbers.addView(tall(square("‹", false, page > 0, page - 1).also { it.layoutParams = lp(px(35), px(35)) }), lp(-2, -2))
+        for (i in 0 until pages) numbers.addView(tall(square("${i + 1}", i == page, true, i).also { it.layoutParams = lp(px(35), px(35)) }), lp(-2, -2))
+        numbers.addView(tall(square("›", false, page < pages - 1, page + 1).also { it.layoutParams = lp(px(35), px(35)) }), lp(-2, -2))
         return row(text("$from–${minOf(count, (page + 1) * size)} dari $count $unit", 11, R.color.muted), spacer(), numbers).apply { setPadding(0, px(topDp), 0, 0) }
     }
 

@@ -46,7 +46,7 @@ class MenuPanel(private val activity: Activity, private val controller: MenuCont
         compact = widthDp <= 900f
         filters.removeAllViews()
         listOf(MenuFilter.ACTIVE to "Aktif", MenuFilter.SOLD to "Habis", MenuFilter.INACTIVE to "Nonaktif").forEachIndexed { i, (f, label) ->
-            filters.addView(filterButton(f, label, state), ui.lp(-2, ui.px(37), start = if (i == 0) 0 else 4))
+            filters.addView(filterButton(f, label, state), ui.lp(-2, -2, start = if (i == 0) 0 else 2))
         }
         dynamic.removeAllViews()
         dynamic.addView(ui.chips(listOf("" to "Semua") + state.catalog.categories.map { it.id to it.name }, state.categoryId) { controller.category(it) }, ui.lp(-1, -2, top = 12))
@@ -79,7 +79,8 @@ class MenuPanel(private val activity: Activity, private val controller: MenuCont
         val box = ui.row(ui.icon(R.drawable.ic_search, R.color.ink, 19), search.also { it.layoutParams = ui.lp(0, -2, start = 8, weight = 1f) }).apply {
             background = ui.shape(R.color.paper, R.color.line, 14); setPadding(ui.px(12), 0, ui.px(12), 0)
         }
-        filters.apply { orientation = LinearLayout.HORIZONTAL; background = ui.shape(R.color.menu_filter_bg, radius = 12); setPadding(ui.px(4), ui.px(4), ui.px(4), ui.px(4)) }
+        filters.apply { orientation = LinearLayout.HORIZONTAL; background = ui.shape(R.color.menu_filter_bg, radius = 12); setPadding(ui.px(2), 0, ui.px(2), 0) }
+        ui.focusOnTap(box, search)
         body.addView(ui.row(box.also { it.layoutParams = ui.lp(0, ui.px(48), weight = 1f) }, filters.also { it.layoutParams = ui.lp(-2, -2, start = if (widthDp <= 900f) 8 else 12) }), ui.lp(-1, -2, top = 15))
         body.addView(dynamic, ui.lp(-1, -2))
         host.addView(ScrollView(activity).apply { isFillViewport = true; isVerticalScrollBarEnabled = false; addView(body) }, FrameLayout.LayoutParams(-1, -1))
@@ -106,7 +107,7 @@ class MenuPanel(private val activity: Activity, private val controller: MenuCont
 
     private fun heroButton(label: String, icon: Int, size: Int, fg: Int, bg: Int, line: Int?, compact: Boolean, onClick: () -> Unit): View =
         ui.row(ui.icon(icon, fg, size + 5), ui.text(label, size, fg, 800).also { it.layoutParams = ui.lp(-2, -2, start = 6) }, gravity = Gravity.CENTER).apply {
-            background = ui.shape(bg, line, 13); minimumHeight = ui.px(40)
+            background = ui.shape(bg, line, 13); minimumHeight = ui.px(48); minimumWidth = ui.px(48)
             setPadding(ui.px(if (compact) 10 else 14), ui.px(if (compact) 9 else 10), ui.px(if (compact) 10 else 14), ui.px(if (compact) 9 else 10))
             isClickable = true; setOnClickListener { onClick() }
         }
@@ -116,11 +117,12 @@ class MenuPanel(private val activity: Activity, private val controller: MenuCont
         val c = state.counts
         val n = when (filter) { MenuFilter.ACTIVE -> c.active; MenuFilter.SOLD -> c.sold; MenuFilter.INACTIVE -> c.inactive }
         val size = if (compact) 10 else 11
-        return ui.row(ui.text(label, size, if (on) R.color.leaf else R.color.ink, 800), ui.text("$n", 10, R.color.menu_filter_count, 800).also { it.layoutParams = ui.lp(-2, -2, start = 6) }, gravity = Gravity.CENTER).apply {
+        return ui.tall(ui.row(ui.text(label, size, if (on) R.color.leaf else R.color.ink, 800), ui.text("$n", 10, R.color.menu_filter_count, 800).also { it.layoutParams = ui.lp(-2, -2, start = 6) }, gravity = Gravity.CENTER).apply {
             if (on) background = ui.shape(R.color.paper, radius = 9)
             setPadding(ui.px(if (compact) 8 else 10), 0, ui.px(if (compact) 8 else 10), 0)
-            isClickable = true; contentDescription = "Filter $label"; setOnClickListener { controller.filter(filter) }
-        }
+            contentDescription = "Filter $label"; setOnClickListener { controller.filter(filter) }
+            layoutParams = ui.lp(-2, ui.px(37))
+        })
     }
 
     private fun grid(state: MenuState): View {
@@ -174,11 +176,12 @@ class MenuPanel(private val activity: Activity, private val controller: MenuCont
         val frame = FrameLayout(activity).apply { background = ui.shape(if (ok) R.color.paper else R.color.menu_sold_bg, if (ok) R.color.menu_card_line else R.color.menu_sold_line, 17); clipToOutline = true; outlineProvider = ui.roundOutline(17) }
         frame.addView(main, FrameLayout.LayoutParams(-1, -1))
         val left = ui.px(photoW + 10 + (if (compact) 10 else 13)) - 0
-        frame.addView(availability(entry, ok), FrameLayout.LayoutParams(-1, ui.px(33), Gravity.BOTTOM).apply { marginStart = left; marginEnd = ui.px(if (compact) 9 else 10); bottomMargin = ui.px(10) })
-        if (state.admin) frame.addView(ui.icon(R.drawable.ic_square_pen, R.color.pos_outline_text, 16).apply {
+        frame.addView(ui.tall(availability(entry, ok).also { it.layoutParams = ui.lp(-1, ui.px(33)) }, 48, fillWidth = true), FrameLayout.LayoutParams(-1, ui.px(48), Gravity.BOTTOM).apply { marginStart = left; marginEnd = ui.px(if (compact) 9 else 10); bottomMargin = ui.px(3) })
+        if (state.admin) frame.addView(ui.tall(ui.icon(R.drawable.ic_square_pen, R.color.pos_outline_text, 16).apply {
             background = ui.shape(R.color.paper, R.color.pos_outline_line, 13); setPadding(ui.px(7), ui.px(7), ui.px(7), ui.px(7)); contentDescription = "Ubah ${entry.name}"
-            isClickable = true; setOnClickListener { soon("Editor menu menyusul.") }
-        }, FrameLayout.LayoutParams(ui.px(if (compact) 30 else 34), ui.px(if (compact) 32 else 35), Gravity.TOP or Gravity.END).apply { topMargin = ui.px(9); marginEnd = ui.px(9) })
+            setOnClickListener { soon("Editor menu menyusul.") }
+            layoutParams = ui.lp(ui.px(if (compact) 30 else 34), ui.px(if (compact) 32 else 35))
+        }), FrameLayout.LayoutParams(ui.px(48), ui.px(48), Gravity.TOP or Gravity.END).apply { topMargin = ui.px(1); marginEnd = ui.px(1) })
         return frame
     }
 
@@ -229,9 +232,9 @@ class MenuPanel(private val activity: Activity, private val controller: MenuCont
         val actions = ui.row(*listOfNotNull(
             if (state.admin) detailButton("Ubah menu", R.drawable.ic_square_pen, true) { soon("Editor menu menyusul.") }
             else detailButton(if (ok) "Tandai habis" else "Jadikan tersedia", null, false) { controller.toggle(entry) },
-            detailButton("Tutup", null, false) { controller.detail(null) }.also { it.layoutParams = ui.lp(-2, ui.px(40), start = 8) },
+            detailButton("Tutup", null, false) { controller.detail(null) }.also { it.layoutParams = ui.lp(-2, ui.px(48), start = 8) },
         ).toTypedArray(), gravity = Gravity.END or Gravity.CENTER_VERTICAL)
-        actions.getChildAt(0).layoutParams = ui.lp(-2, ui.px(40))
+        actions.getChildAt(0).layoutParams = ui.lp(-2, ui.px(48))
         val body = ui.column(ScrollView(activity).apply { isVerticalScrollBarEnabled = false; addView(scrolling) }.also { it.layoutParams = ui.lp(-1, 0, weight = 1f) }, actions.also { it.layoutParams = ui.lp(-1, -2, top = 14) })
         val grid = ui.row(art.also { it.layoutParams = ui.lp(ui.px(photoW), -2) }, body.also { it.layoutParams = ui.lp(0, -1, start = if (compact) 16 else 22, weight = 1f) }, gravity = Gravity.TOP)
         val root = ui.column(ui.modalHeader(ui.text(entry.name, 22, R.color.ink, 900, lh = 1.2f)) { controller.detail(null) }.also { it.setPadding(0, 0, 0, ui.px(12)) }, grid.also { it.layoutParams = ui.lp(-1, ui.px(gridH)) })
@@ -243,7 +246,7 @@ class MenuPanel(private val activity: Activity, private val controller: MenuCont
         val fg = if (primary) R.color.paper else R.color.pos_outline_text
         val row = ui.row(gravity = Gravity.CENTER).apply {
             background = if (primary) ui.shape(R.color.leaf, radius = 13) else ui.shape(R.color.paper, R.color.pos_outline_line, 13)
-            setPadding(ui.px(14), ui.px(10), ui.px(14), ui.px(10)); minimumHeight = ui.px(40); isClickable = true; setOnClickListener { onClick() }
+            setPadding(ui.px(14), ui.px(10), ui.px(14), ui.px(10)); minimumHeight = ui.px(48); isClickable = true; setOnClickListener { onClick() }
         }
         if (icon != null) row.addView(ui.icon(icon, fg, 17), ui.lp(ui.px(17), ui.px(17)))
         row.addView(ui.text(label, 12, fg, 800), ui.lp(-2, -2, start = if (icon != null) 6 else 0))

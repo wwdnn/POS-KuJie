@@ -191,3 +191,16 @@ Status verifikasi awal: unit test JVM ditulis tetapi belum dijalankan saat toolc
 - Uji HP lawan server nyata: Uang keluar Rp25.000 → saldo Laci Rp4.108.000 jadi Rp4.083.000, baris jejak 4 jadi 5.
 - Belum: kartu QRIS (Rp— karena server belum punya sumber), Rekap periode, Tambah tempat uang, Ringkasan uang (tampil toast "menyusul"). Pindah uang belum diuji di HP.
 - Gate: unit test, lint, release, `make lint` bersih.
+
+## Audit tombol aksi (layar sempit)
+
+Diukur di HP (SM-A325F, 914x411dp) lewat uiautomator, semua halaman dan popup, sebelum dan sesudah.
+
+- Target tap minimum 48dp untuk tombol aksi: chip kategori, pager, filter Menu/Kas, Sesi ini/Semua, Rekap periode, Pilihan kas, ubah menu, pill Tersedia/Habis, preset uang, tombol Kembali/Hapus/Simpan/Batal di popup, stepper jumlah, tombol Tutup (x) di semua popup, item popover akun.
+- Tampilan tetap 1:1 mockup: `PosUi.tall` membungkus tampilan kecil dengan area tap 48dp.
+- Kolom cari: seluruh kotak memfokus kolom, bukan hanya garis teks 13dp.
+- Sidebar: tinggi item mengikuti layar (48dp di bawah 480dp, 63dp di atasnya) supaya enam menu dan label tidak terpotong.
+- Popup opsi item: tombol "Tambah ke pesanan" dipasang di bawah ringkasan dan tidak ikut scroll, sebelumnya terpotong 38dp.
+- Header popup disatukan (`modalHeader`), duplikat di `SessionDialogs` dihapus.
+- Sisa terukur <48dp bukan masalah: kolom input (teks 11-14dp di dalam kotak 48dp), dan node dipotong tepi jendela oleh uiautomator (dicek lewat piksel).
+- Belum diuji: portrait/lebar kurang dari 900dp, popup Pindah uang, Hitung fisik, detail baris Kas.

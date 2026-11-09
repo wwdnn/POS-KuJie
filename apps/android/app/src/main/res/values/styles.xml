@@ -21,12 +21,12 @@
     </style>
     <style name="NavItem">
         <item name="android:layout_width">62dp</item>
-        <item name="android:layout_height">63dp</item>
-        <item name="android:layout_marginBottom">10dp</item>
+        <item name="android:layout_height">@dimen/nav_item_h</item>
+        <item name="android:layout_marginBottom">@dimen/nav_item_gap</item>
         <item name="android:gravity">center</item>
         <item name="android:orientation">vertical</item>
         <item name="android:paddingHorizontal">2dp</item>
-        <item name="android:paddingVertical">8dp</item>
+        <item name="android:paddingVertical">@dimen/nav_pad_v</item>
         <item name="android:background">@drawable/bg_nav_item</item>
         <item name="android:clickable">true</item>
         <item name="android:focusable">true</item>

@@ -63,7 +63,7 @@ class OpeningDialog(private val activity: Activity, private val staffName: Strin
             icon(R.drawable.ic_wifi, R.color.so_online, 14), ui.text("Online", 11, R.color.so_online, 400).also { it.layoutParams = ui.lp(0, -2, weight = 1f, start = 6) },
             *buttons,
         ).apply { setPadding(ui.px(21), ui.px(14), ui.px(21), ui.px(14)); setBackgroundColor(ui.color(R.color.paper)) }
-        buttons.forEachIndexed { i, b -> b.layoutParams = ui.lp(-2, ui.px(43), start = if (i == 0) 0 else 9) }
+        buttons.forEachIndexed { i, b -> b.layoutParams = ui.lp(-2, ui.px(48), start = if (i == 0) 0 else 9) }
         val rule = View(activity).apply { setBackgroundColor(ui.color(R.color.so_line)); layoutParams = LinearLayout.LayoutParams(-1, 1) }
         // Whole card scrolls so a focused field stays visible above the keyboard.
         return ScrollView(activity).apply {
