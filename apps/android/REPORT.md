@@ -204,3 +204,12 @@ Diukur di HP (SM-A325F, 914x411dp) lewat uiautomator, semua halaman dan popup, s
 - Header popup disatukan (`modalHeader`), duplikat di `SessionDialogs` dihapus.
 - Sisa terukur <48dp bukan masalah: kolom input (teks 11-14dp di dalam kotak 48dp), dan node dipotong tepi jendela oleh uiautomator (dicek lewat piksel).
 - Belum diuji: portrait/lebar kurang dari 900dp, popup Pindah uang, Hitung fisik, detail baris Kas.
+
+## Posisi tombol footer popup
+
+Aturan satu untuk semua popup: footer rata kanan, tombol sekunder (Batal, Belum, Tutup, Kembali) di kiri, aksi utama paling kanan.
+
+- Diperbaiki: Hapus item, "Sudah diantar?" dan "Selesai semua" di Antrean, detail Menu (sebelumnya utama di kiri atau rata kiri).
+- Diukur dari bounds di HP: Catat uang, Periksa catatan (Ubah kiri, simpan kanan), Hapus item (Batal kiri, Hapus kanan), detail Menu (Tutup kiri, Ubah menu kanan).
+- Dibiarkan sesuai mockup: Detail sesi dan sukses bayar memakai tombol bertumpuk selebar popup.
+- Belum diukur di HP: dialog Antrean, Hitung fisik, Pilihan kas.

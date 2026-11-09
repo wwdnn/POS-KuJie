@@ -282,8 +282,8 @@ class QueuePanel(private val activity: Activity, private val controller: WorkQue
             background = ui.shape(R.color.kq_made_bg, radius = 16); setPadding(ui.px(15), ui.px(15), ui.px(15), ui.px(15))
         }
         val actions = ui.row(
-            ui.button("Ya, sudah diterima", 12, R.color.paper, R.color.leaf, radius = 13, padH = 14, padV = 10) { controller.confirmHandoff() }.also { it.layoutParams = ui.lp(-2, ui.px(40)) },
-            ui.button("Belum", 12, R.color.pos_outline_text, R.color.paper, R.color.pos_outline_line, radius = 13, padH = 14, padV = 10) { controller.cancelHandoff() }.also { it.layoutParams = ui.lp(-2, ui.px(40), start = 8) })
+            ui.button("Belum", 12, R.color.pos_outline_text, R.color.paper, R.color.pos_outline_line, radius = 13, padH = 14, padV = 10) { controller.cancelHandoff() }.also { it.layoutParams = ui.lp(-2, ui.px(48)) },
+            ui.button("Ya, sudah diterima", 12, R.color.paper, R.color.leaf, radius = 13, padH = 14, padV = 10) { controller.confirmHandoff() }.also { it.layoutParams = ui.lp(-2, ui.px(48), start = 8) }, gravity = Gravity.END or Gravity.CENTER_VERTICAL)
         val root = ui.card(ui.modalHeader(ui.text("Sudah diantar?", 22, R.color.ink, 900)) { controller.cancelHandoff() }, identity.also { it.layoutParams = ui.lp(-1, -2) },
             ui.text("Pastikan seluruh pesanan ${g?.name.orEmpty().lowercase()} sudah diterima pelanggan.", 12, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 15) }, actions.also { it.layoutParams = ui.lp(-1, -2, top = 20) })
         return ui.dialog(root, 520).apply { setOnCancelListener { controller.cancelHandoff() } }
@@ -296,8 +296,8 @@ class QueuePanel(private val activity: Activity, private val controller: WorkQue
             background = ui.shape(R.color.kq_made_bg, radius = 16); setPadding(ui.px(15), ui.px(15), ui.px(15), ui.px(15))
         }
         val actions = ui.row(
-            ui.button("Ya, semua selesai", 12, R.color.paper, R.color.leaf, radius = 13, padH = 14, padV = 10) { controller.confirmFinish() }.also { it.layoutParams = ui.lp(-2, ui.px(40)) },
-            ui.button("Belum", 12, R.color.pos_outline_text, R.color.paper, R.color.pos_outline_line, radius = 13, padH = 14, padV = 10) { controller.cancelFinish() }.also { it.layoutParams = ui.lp(-2, ui.px(40), start = 8) })
+            ui.button("Belum", 12, R.color.pos_outline_text, R.color.paper, R.color.pos_outline_line, radius = 13, padH = 14, padV = 10) { controller.cancelFinish() }.also { it.layoutParams = ui.lp(-2, ui.px(48)) },
+            ui.button("Ya, semua selesai", 12, R.color.paper, R.color.leaf, radius = 13, padH = 14, padV = 10) { controller.confirmFinish() }.also { it.layoutParams = ui.lp(-2, ui.px(48), start = 8) }, gravity = Gravity.END or Gravity.CENTER_VERTICAL)
         val root = ui.card(ui.modalHeader(ui.text("Semua ${name.lowercase()} selesai?", 22, R.color.ink, 900)) { controller.cancelFinish() }, identity.also { it.layoutParams = ui.lp(-1, -2) },
             ui.text("Seluruh item ${name.lowercase()} akan ditandai selesai dibuat dan siap diantar.", 12, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 15) }, actions.also { it.layoutParams = ui.lp(-1, -2, top = 20) })
         return ui.dialog(root, 520).apply { setOnCancelListener { controller.cancelFinish() } }

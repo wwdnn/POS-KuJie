@@ -310,9 +310,9 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
     private fun confirmRemove(state: PosState): android.app.Dialog {
         val name = state.cart.getOrNull(state.removing ?: -1)?.name.orEmpty()
         val actions = ui.row(
-            ui.button("Hapus item", 12, R.color.paper, R.color.leaf, radius = 13, padH = 14, padV = 10) { controller.confirmRemove() }.also { it.layoutParams = ui.lp(-2, ui.px(48)) },
-            ui.button("Batal", 12, R.color.pos_outline_text, R.color.paper, R.color.pos_outline_line, radius = 13, padH = 14, padV = 10) { controller.cancelRemove() }.also { it.layoutParams = ui.lp(-2, ui.px(48), start = 8) },
-        )
+            ui.button("Batal", 12, R.color.pos_outline_text, R.color.paper, R.color.pos_outline_line, radius = 13, padH = 14, padV = 10) { controller.cancelRemove() }.also { it.layoutParams = ui.lp(-2, ui.px(48)) },
+            ui.button("Hapus item", 12, R.color.paper, R.color.leaf, radius = 13, padH = 14, padV = 10) { controller.confirmRemove() }.also { it.layoutParams = ui.lp(-2, ui.px(48), start = 8) },
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL)
         val root = plainCard(modalHeader(ui.text("Hapus item?", 22, R.color.ink, 900)) { controller.cancelRemove() }, ui.text("Hapus $name dari draf pesanan?", 12, R.color.muted), actions.also { it.layoutParams = ui.lp(-1, -2, top = 17) })
         return newDialog(root, 520).apply { setOnCancelListener { controller.cancelRemove() } }
     }

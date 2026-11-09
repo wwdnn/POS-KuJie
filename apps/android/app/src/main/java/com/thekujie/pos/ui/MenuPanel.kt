@@ -230,11 +230,12 @@ class MenuPanel(private val activity: Activity, private val controller: MenuCont
             meta.also { it.layoutParams = ui.lp(-1, -2, top = 13) },
             optionGroups(entry, state).also { it.layoutParams = ui.lp(-1, -2, top = 11) })
         val actions = ui.row(*listOfNotNull(
+            detailButton("Tutup", null, false) { controller.detail(null) },
             if (state.admin) detailButton("Ubah menu", R.drawable.ic_square_pen, true) { soon("Editor menu menyusul.") }
             else detailButton(if (ok) "Tandai habis" else "Jadikan tersedia", null, false) { controller.toggle(entry) },
-            detailButton("Tutup", null, false) { controller.detail(null) }.also { it.layoutParams = ui.lp(-2, ui.px(48), start = 8) },
         ).toTypedArray(), gravity = Gravity.END or Gravity.CENTER_VERTICAL)
         actions.getChildAt(0).layoutParams = ui.lp(-2, ui.px(48))
+        actions.getChildAt(1).layoutParams = ui.lp(-2, ui.px(48), start = 8)
         val body = ui.column(ScrollView(activity).apply { isVerticalScrollBarEnabled = false; addView(scrolling) }.also { it.layoutParams = ui.lp(-1, 0, weight = 1f) }, actions.also { it.layoutParams = ui.lp(-1, -2, top = 14) })
         val grid = ui.row(art.also { it.layoutParams = ui.lp(ui.px(photoW), -2) }, body.also { it.layoutParams = ui.lp(0, -1, start = if (compact) 16 else 22, weight = 1f) }, gravity = Gravity.TOP)
         val root = ui.column(ui.modalHeader(ui.text(entry.name, 22, R.color.ink, 900, lh = 1.2f)) { controller.detail(null) }.also { it.setPadding(0, 0, 0, ui.px(12)) }, grid.also { it.layoutParams = ui.lp(-1, ui.px(gridH)) })
