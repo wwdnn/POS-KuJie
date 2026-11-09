@@ -104,4 +104,6 @@
     <color name="so_badge_text">#37699C</color>
     <color name="so_badge_bg">#E6F1FB</color>
     <color name="so_notice">#607650</color>
+    <color name="pos_finish_text">#855716</color>
+    <color name="pos_queue_sub">#52799A</color>
 </resources>

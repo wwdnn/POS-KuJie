@@ -150,3 +150,9 @@ Status verifikasi awal: unit test JVM ditulis tetapi belum dijalankan saat toolc
 - Bug diperbaiki: `session.open` kini mengirim `cash_account_id`; status sesi tidak lagi jatuh ke sesi lokal lama saat server `not_open`; shell refresh setelah hentikan pesanan dan closing.
 - Tertahan server: "Lanjutkan pesanan" (tidak ada aksi resume, ditolak "Belum tersedia di server") dan nama pembuka sesi (tidak disimpan, tampil tanpa nama). QRIS nonaktif di Android.
 - Belum diukur per elemen ke mockup: dialog closing/opening, portrait dan layar sempit; audit popup item/bayar/hapus/review/sukses.
+
+## T052 putaran 6: audit popup POS
+- Hapus item, Periksa pesanan: kartu putih 520dp, judul 22sp, teks 12sp muted, tombol rata kanan/kiri sesuai mockup.
+- Pembayaran berhasil: status, kotak nomor antrean, kotak kembalian, baris cetak, tombol Cetak tiket kerja dan Pesanan baru (1.3 : 1), rincian "Detail pembayaran & struk" bisa dibuka (Total, Tunai diterima, Cetak struk, Lihat antrean). Cetak masih menyusul T059.
+- Semua dialog POS: kartu bisa digulir, tanpa keyboard layar penuh (`IME_FLAG_NO_EXTRACT_UI`), `adjustResize`. Diukur di HP: uang diterima (100.000), catatan item (catatan_uji) terbaca di atas keyboard; dialog sukses yang lebih tinggi dari layar bisa digulir ke tombol dan rincian.
+- Bug diperbaiki: dialog Pembayaran dulu memakai keyboard layar penuh sehingga isian tak terlihat.

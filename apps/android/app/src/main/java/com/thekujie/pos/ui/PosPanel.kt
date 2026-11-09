@@ -349,41 +349,80 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         setOnFocusChangeListener { v, focus -> if (!focus && (v as EditText).text.toString() != value) commit(v.text.toString()) }
     }
 
+    /** Mockup show(): 520dp white card, 22sp title, 12sp muted copy, 24dp padding. */
+    private fun plainCard(vararg children: View) = ui.column(*children).apply {
+        background = ui.shape(R.color.paper, radius = 25); setPadding(ui.px(24), ui.px(24), ui.px(24), ui.px(24))
+    }
+
     private fun confirmRemove(state: PosState): android.app.Dialog {
         val name = state.cart.getOrNull(state.removing ?: -1)?.name.orEmpty()
         val actions = ui.row(
-            ui.button("Hapus item", 12, R.color.paper, R.color.leaf, radius = 13, padV = 10) { controller.confirmRemove() }.also { it.layoutParams = ui.lp(0, ui.px(46), weight = 1f) },
-            ui.button("Batal", 12, R.color.ink, R.color.paper, R.color.pos_money_line, radius = 13, padV = 10) { controller.cancelRemove() }.also { it.layoutParams = ui.lp(0, ui.px(46), start = 10, weight = 1f) },
+            ui.button("Hapus item", 12, R.color.paper, R.color.leaf, radius = 13, padH = 14, padV = 10) { controller.confirmRemove() }.also { it.layoutParams = ui.lp(-2, ui.px(40)) },
+            ui.button("Batal", 12, R.color.pos_outline_text, R.color.paper, R.color.pos_outline_line, radius = 13, padH = 14, padV = 10) { controller.cancelRemove() }.also { it.layoutParams = ui.lp(-2, ui.px(40), start = 8) },
         )
-        val root = ui.column(modalHeader(ui.text("Hapus item?", 23, R.color.ink, 900)) { controller.cancelRemove() }, ui.text("Hapus $name dari draf pesanan?", 13, R.color.ink), actions.also { it.layoutParams = ui.lp(-1, -2, top = 17) })
-            .apply { background = ui.shape(R.color.paper, radius = 25); setPadding(ui.px(22), ui.px(22), ui.px(22), ui.px(22)) }
-        return newDialog(root, 440).apply { setOnCancelListener { controller.cancelRemove() } }
+        val root = plainCard(modalHeader(ui.text("Hapus item?", 22, R.color.ink, 900)) { controller.cancelRemove() }, ui.text("Hapus $name dari draf pesanan?", 12, R.color.muted), actions.also { it.layoutParams = ui.lp(-1, -2, top = 17) })
+        return newDialog(root, 520).apply { setOnCancelListener { controller.cancelRemove() } }
     }
 
     private fun reviewSold(): android.app.Dialog {
-        val root = ui.column(
-            modalHeader(ui.text("Periksa pesanan", 23, R.color.ink, 900)) { controller.closeReview() },
-            ui.text("Ada menu yang baru saja habis. Tinjau item sebelum membayar.", 13, R.color.ink),
-            ui.button("Kembali ke pesanan", 12, R.color.paper, R.color.leaf, radius = 13, padV = 10) { controller.closeReview() }.also { it.layoutParams = ui.lp(-1, ui.px(46), top = 17) },
-        ).apply { background = ui.shape(R.color.paper, radius = 25); setPadding(ui.px(22), ui.px(22), ui.px(22), ui.px(22)) }
-        return newDialog(root, 440).apply { setOnCancelListener { controller.closeReview() } }
+        val actions = ui.row(ui.button("Kembali ke pesanan", 12, R.color.paper, R.color.leaf, radius = 13, padH = 14, padV = 10) { controller.closeReview() }.also { it.layoutParams = ui.lp(-2, ui.px(44)) }, gravity = Gravity.END or Gravity.CENTER_VERTICAL)
+        val root = plainCard(
+            modalHeader(ui.text("Periksa pesanan", 22, R.color.ink, 900)) { controller.closeReview() },
+            ui.text("Ada menu yang baru saja habis. Tinjau item sebelum membayar.", 12, R.color.muted),
+            actions.also { it.layoutParams = ui.lp(-1, -2, top = 20) },
+        )
+        return newDialog(root, 520).apply { setOnCancelListener { controller.closeReview() } }
     }
 
-    /** Mockup successPayment(): status, queue number, change handoff, actions. Printing arrives with T059. */
+    private fun iconButton(label: String, icon: Int?, size: Int, h: Int, primary: Boolean, padH: Int, padV: Int, onClick: () -> Unit): View {
+        val fg = if (primary) R.color.paper else R.color.pos_outline_text
+        val row = ui.row(gravity = Gravity.CENTER).apply {
+            background = if (primary) ui.shape(R.color.leaf, radius = 13) else ui.shape(R.color.paper, R.color.pos_outline_line, 13)
+            setPadding(ui.px(padH), ui.px(padV), ui.px(padH), ui.px(padV)); isClickable = true; isFocusable = true; setOnClickListener { onClick() }
+        }
+        if (icon != null) row.addView(icon(icon, fg, size + 1).also { it.layoutParams = ui.lp(ui.px(size + 1), ui.px(size + 1)) })
+        row.addView(ui.text(label, size, fg, 800).also { it.layoutParams = ui.lp(-2, -2, start = if (icon != null) 7 else 0) })
+        row.minimumHeight = ui.px(h)
+        return row
+    }
+
+    /** Mockup successPayment(): status, queue number, change handoff, print actions, collapsible details. Printing arrives with T059. */
     private fun successDialog(result: com.thekujie.pos.application.SaleResult): android.app.Dialog {
-        val status = ui.row(icon(R.drawable.ic_check_circle, R.color.pos_change_text, 17), ui.text(if (result.queue != null) "Lunas · Tunai" else "Tersimpan lokal · Tunai", 12, R.color.pos_change_text, 800).also { it.layoutParams = ui.lp(-2, -2, start = 6) })
+        val comingSoon = { Toast.makeText(activity, "Cetak tiket dan struk menyusul.", Toast.LENGTH_SHORT).show() }
+        val status = ui.row(icon(R.drawable.ic_check_circle, R.color.leaf, 17), ui.text(if (result.queue != null) "Lunas · Tunai" else "Tersimpan lokal · Tunai", 12, R.color.leaf, 800).also { it.layoutParams = ui.lp(-2, -2, start = 6) })
         val queue = ui.column(
-            ui.text("Nomor antrean", 12, R.color.pos_qty_text, 800),
-            ui.text(result.queue ?: "—", 60, R.color.pos_qty_text, 900),
-            ui.text(if (result.queue != null) "Pesanan masuk antrean" else "Nomor antrean menunggu sinkron", 12, R.color.pos_qty_text),
+            ui.text("Nomor antrean", 12, R.color.pos_qty_text, 400),
+            ui.text(result.queue ?: "—", 60, R.color.pos_qty_text, 900, lh = 1.15f).also { it.layoutParams = ui.lp(-2, -2, top = 4) },
+            ui.text(if (result.queue != null) "Pesanan masuk antrean" else "Nomor antrean menunggu sinkron", 11, R.color.pos_queue_sub).also { it.layoutParams = ui.lp(-2, -2, top = 4) },
         ).apply { gravity = Gravity.CENTER_HORIZONTAL; background = ui.shape(R.color.pos_blue_bg, radius = 18); setPadding(ui.px(18), ui.px(18), ui.px(18), ui.px(18)) }
-        val root = ui.column(modalHeader(ui.text("Pembayaran berhasil", 21, R.color.ink, 900)) { controller.closeResult() }, status, queue.also { it.layoutParams = ui.lp(-1, -2, top = 14) })
-        if (result.changeRp > 0) root.addView(ui.column(
-            ui.text("Serahkan kembalian", 12, R.color.ink, 800),
-            ui.text(ui.rupiah(result.changeRp), 23, R.color.ink, 900),
+        val root = plainCard(modalHeader(ui.text("Pembayaran berhasil", 21, R.color.ink, 900)) { controller.closeResult() }, status.also { it.layoutParams = ui.lp(-1, -2, top = 3) }, queue.also { it.layoutParams = ui.lp(-1, -2, top = 17) })
+        (root.getChildAt(0) as View).setPadding(0, 0, 0, ui.px(5))
+        if (result.changeRp > 0) root.addView(ui.row(
+            ui.text("Serahkan kembalian", 12, R.color.pos_finish_text, 800).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
+            ui.text(ui.rupiah(result.changeRp), 23, R.color.pos_finish_text, 900),
         ).apply { background = ui.shape(R.color.pos_finish_bg, R.color.pos_finish_line, 13); setPadding(ui.px(14), ui.px(13), ui.px(14), ui.px(13)) }, ui.lp(-1, -2, top = 12))
-        root.addView(ui.button("Pesanan baru", 12, R.color.paper, R.color.leaf, radius = 13, padV = 10) { controller.closeResult() }, ui.lp(-1, ui.px(46), top = 14))
-        root.apply { background = ui.shape(R.color.paper, radius = 25); setPadding(ui.px(26), ui.px(23), ui.px(26), ui.px(23)) }
+        root.addView(ui.row(icon(R.drawable.ic_printer, R.color.muted, 15), ui.text("Tiket kerja belum dicetak", 11, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, start = 6) }, gravity = Gravity.CENTER), ui.lp(-1, -2, top = 17))
+        root.addView(ui.row(
+            iconButton("Cetak tiket kerja", R.drawable.ic_printer, 12, 46, true, 10, 11, comingSoon).also { it.layoutParams = ui.lp(0, -2, weight = 1.3f) },
+            iconButton("Pesanan baru", null, 12, 46, false, 10, 11) { controller.closeResult() }.also { it.layoutParams = ui.lp(0, -2, start = 8, weight = 1f) },
+        ), ui.lp(-1, -2, top = 10))
+        val line = { label: String, value: String -> ui.row(ui.text(label, 12, R.color.ink).also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, ui.text(value, 12, R.color.ink, 700)) }
+        val body = ui.column(
+            line("Total", ui.rupiah(result.totalRp)).also { it.layoutParams = ui.lp(-1, -2, top = 2) },
+            line("Tunai diterima", ui.rupiah(result.tenderedRp)),
+            ui.row(
+                iconButton("Cetak struk", null, 11, 35, false, 11, 8, comingSoon),
+                iconButton("Lihat antrean", null, 11, 35, false, 11, 8) { controller.closeResult(); onGoQueue() }.also { it.layoutParams = ui.lp(-2, -2, start = 8) },
+            ).also { it.layoutParams = ui.lp(-1, -2, top = 12) },
+        ).apply { visibility = View.GONE }
+        val summary = ui.text("Detail pembayaran & struk", 11, R.color.muted, 700).apply {
+            setPadding(0, ui.px(5), 0, ui.px(5)); isClickable = true
+            setOnClickListener { body.visibility = if (body.visibility == View.GONE) View.VISIBLE else View.GONE }
+        }
+        root.addView(ui.column(summary, body).apply {
+            background = android.graphics.drawable.LayerDrawable(arrayOf(ColorDrawable(ui.color(R.color.pos_cart_line)), ColorDrawable(ui.color(R.color.paper)))).apply { setLayerInset(1, 0, 1, 0, 0); setLayerGravity(0, Gravity.TOP); setLayerHeight(0, 1) }
+            setPadding(0, ui.px(10), 0, 0)
+        }, ui.lp(-1, -2, top = 17))
         return newDialog(root, 440).apply { setOnCancelListener { controller.closeResult() } }
     }
 
@@ -423,12 +462,20 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         }
     }
 
-    private fun newDialog(content: View, widthDp: Int): android.app.Dialog = android.app.Dialog(activity).apply {
+    private fun newDialog(content: View, widthDp: Int, scroll: Boolean = true): android.app.Dialog = android.app.Dialog(activity).apply {
         requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
-        setContentView(content)
+        setContentView(if (scroll) android.widget.ScrollView(activity).apply { addView(content) } else content)
         window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         window?.setLayout(minOf(ui.px(widthDp), (activity.resources.displayMetrics.widthPixels * 0.94f).toInt()), -2)
         setCanceledOnTouchOutside(false)
+        noExtractUi(content)
+    }
+
+    /** Landscape keyboards go fullscreen and hide the dialog; keep typed text visible in place. */
+    private fun noExtractUi(v: View) {
+        if (v is EditText) v.imeOptions = v.imeOptions or android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
+        (v as? android.view.ViewGroup)?.let { g -> for (i in 0 until g.childCount) noExtractUi(g.getChildAt(i)) }
     }
 
     private fun modalHeader(title: View, onClose: () -> Unit) = ui.row(
