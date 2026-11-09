@@ -1,3 +1,4 @@
+import { uuid } from '../lib/uuid';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { api, ApiError, ConnectionError, type Catalog, type MenuItem, type NewOrder, type Order, type ServiceStatus, type ServiceType, type Table } from '@/lib/api';
@@ -90,7 +91,7 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
         setBusy(true);
         setNotice('');
         try {
-            const payload = pendingOrder.current || { order_id: crypto.randomUUID(), service_type: serviceType, accepted_total_rp: total, items: cart.map(item => ({ item_id: crypto.randomUUID(), menu_id: item.menu_item_id, quantity: item.quantity, notes: item.notes, option_ids: item.options.map(option => option.option_id) })) };
+            const payload = pendingOrder.current || { order_id: uuid(), service_type: serviceType, accepted_total_rp: total, items: cart.map(item => ({ item_id: uuid(), menu_id: item.menu_item_id, quantity: item.quantity, notes: item.notes, option_ids: item.options.map(option => option.option_id) })) };
             pendingOrder.current = payload;
             savePending(payload);
             if (uncertain) {
