@@ -22,6 +22,7 @@ private class FakeCash(var script: MutableList<() -> SaleOutcome>) : CashReposit
 private class FakeCatalog : CatalogRepository {
     override fun catalog() = Catalog(listOf(MenuCategory("c", "Kopi")), listOf(MenuEntry("m1", "Kopi", 20000, "c", "", listOf("g1"))), listOf(OptionGroup("g1", "Gula", 1, 1, listOf(OptionChoice("a", "Normal", 0), OptionChoice("b", "Less", 0))), OptionGroup("g2", "Tambahan", 0, 2, emptyList())))
     override fun settings() = PosSettings("up", 1000, 2000)
+    override fun setAvailable(entry: MenuEntry, available: Boolean) = true
 }
 
 private class FakeSessions(var session: SessionInfo? = null, val open: () -> OpenOutcome = { OpenOutcome.Opened(SessionInfo("s", SessionStatus.AKTIF, 0, null)) }) : SessionRepository {

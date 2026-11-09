@@ -4,7 +4,13 @@ import android.app.Dialog
 import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.graphics.BitmapFactory
+import android.view.ViewOutlineProvider
 import android.widget.EditText
+import android.widget.HorizontalScrollView
+import com.thekujie.pos.BuildConfig
+import java.net.URL
+import java.util.concurrent.Executors
 import android.widget.ImageView
 import android.widget.ScrollView
 import android.graphics.Typeface
@@ -108,5 +114,57 @@ class PosUi(val context: Context) {
     private fun noExtractUi(v: View) {
         if (v is EditText) v.imeOptions = v.imeOptions or android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
         (v as? ViewGroup)?.let { g -> for (i in 0 until g.childCount) noExtractUi(g.getChildAt(i)) }
+    }
+
+    fun roundOutline(radius: Int) = object : ViewOutlineProvider() {
+        override fun getOutline(view: View, outline: android.graphics.Outline) { outline.setRoundRect(0, 0, view.width, view.height, px(radius).toFloat()) }
+    }
+
+    /** Photo is optional: empty URL keeps the placeholder. Relative paths resolve against the API host. */
+    fun loadImage(path: String, into: ImageView) {
+        if (path.isEmpty()) return
+        val url = if (path.startsWith("http")) path else BuildConfig.API_BASE_URL.trimEnd('/') + path
+        cache.get(url)?.let { into.setImageBitmap(it); return }
+        images.execute {
+            val bitmap = runCatching { URL(url).openStream().use(BitmapFactory::decodeStream) }.getOrNull() ?: return@execute
+            cache.put(url, bitmap)
+            into.post { into.setImageBitmap(bitmap) }
+        }
+    }
+
+    fun emptyState(iconRes: Int, heading: String, message: String, minHeight: Int): View = column(
+        icon(iconRes, R.color.pos_session_text, 30).apply { background = shape(R.color.pos_chip_bg, radius = 32); setPadding(px(17), px(17), px(17), px(17)); layoutParams = lp(px(64), px(64)) },
+        text(heading, 16, R.color.ink, 900, Gravity.CENTER).also { it.layoutParams = lp(-2, -2, top = 12) },
+        text(message, 12, R.color.muted, 400, Gravity.CENTER).also { it.layoutParams = lp(-2, -2, top = 4) },
+    ).apply { gravity = Gravity.CENTER; minimumHeight = px(minHeight); background = shape(R.color.paper, R.color.line, 17) }
+
+    /** Category/filter pills: [items] are id to label pairs. */
+    fun chips(items: List<Pair<String, String>>, selected: String, onPick: (String) -> Unit): View {
+        val row = row()
+        items.forEachIndexed { i, (id, label) ->
+            val on = id == selected
+            row.addView(button(label, 11, if (on) R.color.paper else R.color.pos_chip_text, if (on) R.color.leaf else R.color.pos_chip_bg, radius = 30) { onPick(id) }, lp(-2, px(36), start = if (i == 0) 0 else 6))
+        }
+        return HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; addView(row) }
+    }
+
+    fun pager(count: Int, page: Int, size: Int, topDp: Int, onPage: (Int) -> Unit): View {
+        val pages = maxOf(1, (count + size - 1) / size)
+        val from = if (count == 0) 0 else page * size + 1
+        val numbers = row()
+        fun square(label: String, on: Boolean, enabled: Boolean, target: Int) = text(label, 12, if (on) R.color.paper else R.color.ink, 800, Gravity.CENTER).apply {
+            background = shape(if (on) R.color.leaf else R.color.paper, if (on) R.color.leaf else R.color.line, 10)
+            alpha = if (enabled) 1f else 0.4f; isClickable = enabled
+            setOnClickListener { onPage(target) }
+        }
+        numbers.addView(square("‹", false, page > 0, page - 1), lp(px(35), px(35)))
+        for (i in 0 until pages) numbers.addView(square("${i + 1}", i == page, true, i), lp(px(35), px(35), start = 5))
+        numbers.addView(square("›", false, page < pages - 1, page + 1), lp(px(35), px(35), start = 5))
+        return row(text("$from–${minOf(count, (page + 1) * size)} dari $count menu", 11, R.color.muted), spacer(), numbers).apply { setPadding(0, px(topDp), 0, 0) }
+    }
+
+    private companion object {
+        val cache = object : android.util.LruCache<String, android.graphics.Bitmap>(40) {}
+        val images = Executors.newFixedThreadPool(2)
     }
 }

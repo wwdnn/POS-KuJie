@@ -39,7 +39,7 @@ object ApiParsers {
             rows("categories").filter { it.optBoolean("active", true) }.map { MenuCategory(it.getString("category_id"), it.getString("name")) },
             rows("items").filter { it.optBoolean("active", true) }.map {
                 MenuEntry(it.getString("menu_id"), it.getString("name"), it.getLong("price_rp"), it.optString("category_id"),
-                    it.optString("thumb_url"), it.optJSONArray("option_group_ids")?.let { a -> (0 until a.length()).map(a::getString) }.orEmpty(), it.optBoolean("available", true))
+                    it.optString("thumb_url"), it.optJSONArray("option_group_ids")?.let { a -> (0 until a.length()).map(a::getString) }.orEmpty(), it.optBoolean("available", true), it.optString("work_group_id"), it.optLong("version"))
             },
             rows("option_groups").map { g ->
                 val options = g.optJSONArray("options")

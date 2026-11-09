@@ -1,7 +1,6 @@
 package com.thekujie.pos.ui
 
 import android.app.Activity
-import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
@@ -12,28 +11,23 @@ import android.view.Gravity
 import android.view.View
 import android.widget.EditText
 import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import com.thekujie.pos.BuildConfig
 import com.thekujie.pos.R
 import com.thekujie.pos.application.ItemDraft
 import com.thekujie.pos.application.PosCashController
 import com.thekujie.pos.application.PosState
 import com.thekujie.pos.domain.MenuEntry
 import com.thekujie.pos.domain.OptionGroup
-import java.net.URL
 import java.text.NumberFormat
 import java.util.Locale
-import java.util.concurrent.Executors
 
 /** Cashier POS workspace, pixel-matched to mockup/kujie-cashier.html (see [PosUi] for the scale rule). */
 class PosPanel(private val activity: Activity, private val controller: PosCashController, private val host: FrameLayout) {
     private val ui = PosUi(activity)
-    private val images = Executors.newFixedThreadPool(2)
     private val search = EditText(activity)
     private val body = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     private var itemDialog: ItemDialog? = null
@@ -119,7 +113,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         closedShown = closed
     }
 
-    fun dismiss() { itemDialog?.dismiss(); payDialog?.dismiss(); removeDialog?.dismiss(); reviewDialog?.dismiss(); resultDialog?.dismiss(); images.shutdownNow() }
+    fun dismiss() { itemDialog?.dismiss(); payDialog?.dismiss(); removeDialog?.dismiss(); reviewDialog?.dismiss(); resultDialog?.dismiss() }
 
     private fun syncDialogs(state: PosState) {
         val draft = state.item
@@ -149,9 +143,9 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         }
         (box.getChildAt(1)).layoutParams = ui.lp(0, -2, start = 8, weight = 1f)
         column.addView(box, ui.lp(-1, ui.px(48)))
-        column.addView(categories(state), ui.lp(-1, -2, top = 14))
+        column.addView(ui.chips(listOf("" to "Semua") + state.catalog.categories.map { it.id to it.name }, state.categoryId) { controller.selectCategory(it) }, ui.lp(-1, -2, top = 14))
         column.addView(grid(state).also { it.minimumHeight = ui.px(442) }, ui.lp(-1, -2, top = 14))
-        column.addView(pager(state))
+        column.addView(ui.pager(state.menu.size, state.page, pageSize, 16) { controller.selectPage(it) })
         return column
     }
 
@@ -169,26 +163,13 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         }
     }
 
-    private fun categories(state: PosState): View {
-        val row = ui.row()
-        fun chip(label: String, id: String) {
-            val on = state.categoryId == id
-            row.addView(ui.button(label, 11, if (on) R.color.paper else R.color.pos_chip_text, if (on) R.color.leaf else R.color.pos_chip_bg, radius = 30) {
-                controller.selectCategory(id)
-            }, ui.lp(-2, ui.px(36), start = if (row.childCount == 0) 0 else 6))
-        }
-        chip("Semua", "")
-        state.catalog.categories.forEach { chip(it.name, it.id) }
-        return HorizontalScrollView(activity).apply { isHorizontalScrollBarEnabled = false; addView(row) }
-    }
-
     private fun grid(state: PosState): View {
         val items = state.menu
         val shown = items.drop(state.page * pageSize).take(pageSize)
         val grid = ui.column()
         if (items.isEmpty()) {
             val searching = state.query.isNotBlank()
-            grid.addView(emptyState(R.drawable.ic_search.takeIf { searching } ?: R.drawable.ic_utensils, if (searching) "Menu tidak ditemukan" else "Belum ada menu", if (searching) "Coba nama atau kategori lainnya." else "Menu yang tersedia akan tampil di sini.", 300), ui.lp(-1, -2))
+            grid.addView(ui.emptyState(R.drawable.ic_search.takeIf { searching } ?: R.drawable.ic_utensils, if (searching) "Menu tidak ditemukan" else "Belum ada menu", if (searching) "Coba nama atau kategori lainnya." else "Menu yang tersedia akan tampil di sini.", 300), ui.lp(-1, -2))
         }
         shown.chunked(columns).forEachIndexed { r, rowItems ->
             val row = ui.row(gravity = Gravity.TOP)
@@ -201,20 +182,14 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         return grid
     }
 
-    private fun emptyState(iconRes: Int, heading: String, message: String, minHeight: Int): View = ui.column(
-        icon(iconRes, R.color.pos_session_text, 30).apply { background = ui.shape(R.color.pos_chip_bg, radius = 32); setPadding(ui.px(17), ui.px(17), ui.px(17), ui.px(17)); layoutParams = ui.lp(ui.px(64), ui.px(64)) },
-        ui.text(heading, 16, R.color.ink, 900, Gravity.CENTER).also { it.layoutParams = ui.lp(-2, -2, top = 12) },
-        ui.text(message, 12, R.color.muted, 400, Gravity.CENTER).also { it.layoutParams = ui.lp(-2, -2, top = 4) },
-    ).apply { gravity = Gravity.CENTER; minimumHeight = ui.px(minHeight); background = ui.shape(R.color.paper, R.color.line, 17) }
-
     private fun card(entry: MenuEntry, state: PosState): View {
         val category = state.catalog.categories.find { it.id == entry.categoryId }?.name.orEmpty()
         val art = FrameLayout(activity).apply { background = ui.shape(R.color.pos_art_bg, radius = 12) }
-        val photo = ImageView(activity).apply { scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true; outlineProvider = roundOutline(12) }
+        val photo = ImageView(activity).apply { scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true; outlineProvider = ui.roundOutline(12) }
         val placeholder = icon(R.drawable.ic_utensils, R.color.pos_art_icon, 28)
         art.addView(placeholder, FrameLayout.LayoutParams(ui.px(28), ui.px(28), Gravity.CENTER))
         art.addView(photo, FrameLayout.LayoutParams(-1, -1))
-        load(entry.imageUrl, photo)
+        ui.loadImage(entry.imageUrl, photo)
         val plus = ui.text("+", 20, R.color.paper, 900, Gravity.CENTER).apply { background = ui.shape(R.color.leaf, radius = 9) }
         val badge = if (entry.available) plus.also { it.layoutParams = ui.lp(ui.px(27), ui.px(27)) }
             else ui.text("Habis", 10, R.color.pos_red_text, 800, Gravity.CENTER).apply { background = ui.shape(R.color.pos_red_bg, radius = 8); setPadding(ui.px(8), ui.px(4), ui.px(8), ui.px(4)) }
@@ -231,24 +206,6 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
             alpha = if (entry.available) 1f else 0.55f
             isClickable = entry.available; contentDescription = "${entry.name}, ${ui.rupiah(entry.priceRp)}"
             setOnClickListener { controller.openItem(entry) }
-        }
-    }
-
-    private fun pager(state: PosState): View {
-        val count = state.menu.size
-        val pages = maxOf(1, (count + pageSize - 1) / pageSize)
-        val from = if (count == 0) 0 else state.page * pageSize + 1
-        val numbers = ui.row()
-        fun square(label: String, on: Boolean, enabled: Boolean, target: Int) = ui.text(label, 12, if (on) R.color.paper else R.color.ink, 800, Gravity.CENTER).apply {
-            background = ui.shape(if (on) R.color.leaf else R.color.paper, if (on) R.color.leaf else R.color.line, 10)
-            alpha = if (enabled) 1f else 0.4f; isClickable = enabled
-            setOnClickListener { controller.selectPage(target) }
-        }
-        numbers.addView(square("‹", false, state.page > 0, state.page - 1), ui.lp(ui.px(35), ui.px(35)))
-        for (i in 0 until pages) numbers.addView(square("${i + 1}", i == state.page, true, i), ui.lp(ui.px(35), ui.px(35), start = 5))
-        numbers.addView(square("›", false, state.page < pages - 1, state.page + 1), ui.lp(ui.px(35), ui.px(35), start = 5))
-        return ui.row(ui.text("$from–${minOf(count, (state.page + 1) * pageSize)} dari $count menu", 11, R.color.muted), ui.spacer(), numbers).apply {
-            setPadding(0, ui.px(16), 0, 0)
         }
     }
 
@@ -270,7 +227,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         (segment.getChildAt(1)).layoutParams = ui.lp(0, ui.px(42), start = 4, weight = 1f)
 
         val lines = ui.column()
-        if (state.cart.isEmpty()) lines.addView(emptyState(R.drawable.ic_bag, "Belum ada pesanan", "Pilih menu di sebelah kiri untuk mulai.", 220), ui.lp(-1, -2))
+        if (state.cart.isEmpty()) lines.addView(ui.emptyState(R.drawable.ic_bag, "Belum ada pesanan", "Pilih menu di sebelah kiri untuk mulai.", 220), ui.lp(-1, -2))
         state.cart.forEachIndexed { i, line -> lines.addView(lineView(i, line), ui.lp(-1, -2)) }
         val scroll = ScrollView(activity).apply { isVerticalScrollBarEnabled = false; addView(lines) }
 
@@ -295,7 +252,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         ).apply { setPadding(ui.px(16), ui.px(14), ui.px(16), ui.px(14)) }
         // Divider above the total row (1px line, like the mockup border-top).
         return ui.column(head, bodyColumn.also { it.layoutParams = ui.lp(-1, 0, weight = 1f) }).apply {
-            background = ui.shape(R.color.paper, R.color.pos_cart_line, 22); clipToOutline = true; outlineProvider = roundOutline(22)
+            background = ui.shape(R.color.paper, R.color.pos_cart_line, 22); clipToOutline = true; outlineProvider = ui.roundOutline(22)
         }
     }
 
@@ -433,28 +390,10 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
 
     private fun icon(res: Int, color: Int, size: Int) = ui.icon(res, color, size)
 
-    private fun roundOutline(radius: Int) = object : android.view.ViewOutlineProvider() {
-        override fun getOutline(view: View, outline: android.graphics.Outline) { outline.setRoundRect(0, 0, view.width, view.height, ui.px(radius).toFloat()) }
-    }
-
     private fun afterChange(block: (String) -> Unit) = object : TextWatcher {
         override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
         override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
         override fun afterTextChanged(s: Editable?) = block(s.toString())
-    }
-
-    private val cache = object : android.util.LruCache<String, android.graphics.Bitmap>(40) {}
-
-    /** Photo is optional: empty URL keeps the placeholder icon. Relative paths resolve against the API host. */
-    private fun load(path: String, into: ImageView) {
-        if (path.isEmpty()) return
-        val url = if (path.startsWith("http")) path else BuildConfig.API_BASE_URL.trimEnd('/') + path
-        cache.get(url)?.let { into.setImageBitmap(it); return }
-        images.execute {
-            val bitmap = runCatching { URL(url).openStream().use(BitmapFactory::decodeStream) }.getOrNull() ?: return@execute
-            cache.put(url, bitmap)
-            into.post { into.setImageBitmap(bitmap) }
-        }
     }
 
     private fun newDialog(content: View, widthDp: Int, scroll: Boolean = true) = ui.dialog(content, widthDp, scroll)

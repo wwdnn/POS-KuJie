@@ -35,6 +35,8 @@ interface SessionRepository {
 interface CatalogRepository {
     fun catalog(): Catalog
     fun settings(): PosSettings
+    /** Queues the change under one action id and tries to send it; true when the server applied it. */
+    fun setAvailable(entry: MenuEntry, available: Boolean): Boolean
 }
 
 interface OrderRepository {

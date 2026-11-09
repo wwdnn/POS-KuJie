@@ -174,3 +174,11 @@ Status verifikasi awal: unit test JVM ditulis tetapi belum dijalankan saat toolc
 - Kartu antrean: tinggi 86 ke 60dp, jarak antar kartu 8 ke 14dp, kode 21sp.
 - Catatan: server tidak menutup pesanan queued saat sesi ditutup, sehingga bisa muncul kode ganda lintas sesi di produksi. Perlu keputusan (lihat F16).
 - Test: `finishAllNeedsConfirmation`.
+
+## T054: Menu
+- Halaman Menu: hero "Kelola menu", cari, filter Aktif/Habis/Nonaktif dengan hitungan, kategori, kartu 4 per halaman (2 kolom, 155dp), pager, popup detail (foto, harga dasar, grup, pill status, grup pilihan + chip). Layout compact (lebar <= 900dp) mengikuti media query mockup.
+- Kasir ubah Tersedia/Habis lewat outbox `menu.set_availability` dengan `expected_version`; kartu langsung berubah, label "menunggu sinkron" bila belum terkirim. Diuji di HP: Kopi Tubruk jadi Habis, server `available=false` version 2.
+- Kolom cari: keyboard tanpa layar penuh, tombol cari menutup keyboard. Diukur: kolom di y 427-462px, hasil "Nasi Goreng" terlihat.
+- Helper bersama dipindah ke `PosUi` (foto, chip, pager, empty state) dipakai POS dan Menu.
+- Belum: server tanpa endpoint staf katalog, jadi Nonaktif selalu 0 dan editor admin (Ubah, Menu baru, Grup pilihan) hanya penanda "menyusul". Portrait/sempit belum diaudit.
+- Test: `MenuControllerTest`.

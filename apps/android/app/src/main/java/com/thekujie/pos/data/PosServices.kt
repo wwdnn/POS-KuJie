@@ -26,7 +26,7 @@ class Repositories(remote: StaffRemoteDataSource, database: PosDatabase) {
     private val engine = SyncEngine(remote, database)
     val auth: AuthRepository = AuthRepositoryImpl(remote, database)
     val session: SessionRepository = SessionRepositoryImpl(remote, database)
-    val catalog: CatalogRepository = CatalogRepositoryImpl(remote)
+    val catalog: CatalogRepository = CatalogRepositoryImpl(remote, engine)
     val orders: OrderRepository = OrderRepositoryImpl(remote)
     val payments: PaymentRepository = PaymentRepositoryImpl(remote)
     val fulfillment: FulfillmentRepository = FulfillmentRepositoryImpl(engine, database, remote)

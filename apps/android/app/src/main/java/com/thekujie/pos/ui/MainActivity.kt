@@ -11,6 +11,7 @@ import com.thekujie.pos.application.IdGenerator
 import com.thekujie.pos.application.MainController
 import com.thekujie.pos.application.MainState
 import com.thekujie.pos.application.PosCashController
+import com.thekujie.pos.application.MenuController
 import com.thekujie.pos.application.WorkQueueController
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -36,6 +37,8 @@ class MainActivity : Activity() {
     private var posController: PosCashController? = null
     private var queue: QueuePanel? = null
     private var queueController: WorkQueueController? = null
+    private var menu: MenuPanel? = null
+    private var menuController: MenuController? = null
     private val rupiah = NumberFormat.getCurrencyInstance(Locale.forLanguageTag("id-ID"))
 
     private val nav = mapOf(
@@ -70,9 +73,12 @@ class MainActivity : Activity() {
         findViewById<View>(R.id.pos_host).visibility = if (onPos) View.VISIBLE else View.GONE
         val onQueue = controller.state.destination == Destination.QUEUE && controller.state.hasAccess
         findViewById<View>(R.id.queue_host).visibility = if (onQueue) View.VISIBLE else View.GONE
-        findViewById<View>(R.id.panel_scroll).visibility = if (onPos || onQueue) View.GONE else View.VISIBLE
+        val onMenu = controller.state.destination == Destination.MENU && controller.state.hasAccess
+        findViewById<View>(R.id.menu_host).visibility = if (onMenu) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.panel_scroll).visibility = if (onPos || onQueue || onMenu) View.GONE else View.VISIBLE
         if (onPos) startPos() else stopPos()
         if (onQueue) startQueue() else stopQueue()
+        if (onMenu) startMenu() else stopMenu()
         pos?.let { panel ->
             panel.status = state.status
             panel.canOpen = state.canOpen
@@ -110,6 +116,22 @@ class MainActivity : Activity() {
         this.queueController = queueController; queue = panel
         bind(queueController, panel::render)
         panel.start()
+    }
+
+    private fun startMenu() {
+        if (menu != null) return
+        val repositories = PosServices.repositories(this)
+        val admin = controller.state.staff?.role == StaffRole.ADMIN
+        val menuController = MenuController(repositories.catalog, repositories.sync, admin, executor.runner())
+        val panel = MenuPanel(this, menuController, findViewById<FrameLayout>(R.id.menu_host))
+        this.menuController = menuController; menu = panel
+        bind(menuController, panel::render)
+        panel.start()
+    }
+
+    private fun stopMenu() {
+        menuController?.onState = {}
+        menu?.dismiss(); menu = null; menuController = null
     }
 
     private fun stopQueue() {
@@ -176,7 +198,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        stopPos(); stopQueue()
+        stopPos(); stopQueue(); stopMenu()
         executor.shutdown()
         super.onDestroy()
     }

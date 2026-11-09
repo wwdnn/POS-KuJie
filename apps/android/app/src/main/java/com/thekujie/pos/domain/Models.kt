@@ -26,7 +26,7 @@ data class SessionInfo(val id: String, val status: SessionStatus, val openingCas
 data class MenuEntry(
     val id: String, val name: String, val priceRp: Long,
     val categoryId: String = "", val imageUrl: String = "", val optionGroupIds: List<String> = emptyList(),
-    val available: Boolean = true,
+    val available: Boolean = true, val workGroupId: String = "", val version: Long = 0,
 )
 data class MenuCategory(val id: String, val name: String)
 data class OptionChoice(val id: String, val name: String, val priceRp: Long)

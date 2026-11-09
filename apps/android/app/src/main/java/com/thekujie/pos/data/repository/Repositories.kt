@@ -83,8 +83,12 @@ class SessionRepositoryImpl(private val remote: StaffRemoteDataSource, private v
         }
 }
 
-class CatalogRepositoryImpl(private val remote: StaffRemoteDataSource) : CatalogRepository {
+class CatalogRepositoryImpl(private val remote: StaffRemoteDataSource, private val engine: SyncEngine) : CatalogRepository {
     override fun catalog(): Catalog = remote.catalog()
+    override fun setAvailable(entry: MenuEntry, available: Boolean): Boolean {
+        val action = engine.enqueue("menu.set_availability", JSONObject().put("menu_id", entry.id).put("available", available).put("expected_version", entry.version))
+        return runCatching { engine.push()[action.actionId]?.applied == true }.getOrDefault(false)
+    }
     override fun settings(): PosSettings = remote.settings().let { PosSettings(it.cashRoundingMode, it.roundingMultipleRp, it.takeawayFeeRp) }
 }
 
