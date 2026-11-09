@@ -58,7 +58,7 @@ internal fun LocalOrder.toWorkOrder(): WorkOrder {
             row.optString("work_group_id"),
         )
     }
-    return WorkOrder(id, code, queueNumber, tableName, items)
+    return WorkOrder(id, code, queueNumber, tableName, items, serviceType)
 }
 
 class AuthRepositoryImpl(private val remote: StaffRemoteDataSource, private val database: PosDatabase) : AuthRepository {
@@ -105,17 +105,22 @@ class PaymentRepositoryImpl(private val remote: StaffRemoteDataSource) : Payment
         remote.addCorrection(orderId, reason, kind, amountRp, itemLines)
 }
 
-class FulfillmentRepositoryImpl(private val engine: SyncEngine, private val database: PosDatabase) : FulfillmentRepository {
+class FulfillmentRepositoryImpl(private val engine: SyncEngine, private val database: PosDatabase, private val remote: StaffRemoteDataSource) : FulfillmentRepository {
     override fun queuedOrders(): List<WorkOrder> {
-        engine.pull()
+        runCatching { engine.pull() } // offline: the last pulled queue is still the truth we have
         return database.localOrderDao().all().filter { it.orderStatus == "queued" }.map { it.toWorkOrder() }
     }
 
-    override fun recordProduction(orderId: String, groupId: String) = send("work.record_production", JSONObject()
-        .put("order_id", orderId).put("group_id", groupId).put("quantity_delta", 1).put("expected_version", 1L))
+    override fun progress(orderId: String): List<WorkGroupProgress> = runCatching { remote.progress(orderId) }.onFailure { android.util.Log.w("Queue", "progress $orderId", it) }.getOrDefault(emptyList())
 
-    override fun recordDelivery(orderId: String, groupId: String) = send("work.record_delivery", JSONObject()
-        .put("order_id", orderId).put("group_id", groupId).put("expected_version", 2L))
+    override fun recordProduction(orderId: String, groupId: String, quantity: Int, expectedVersion: Long) = send("work.record_production", JSONObject()
+        .put("order_id", orderId).put("group_id", groupId).put("quantity_delta", quantity).put("expected_version", expectedVersion))
+
+    override fun recordDelivery(orderId: String, groupId: String, expectedVersion: Long) = send("work.record_delivery", JSONObject()
+        .put("order_id", orderId).put("group_id", groupId).put("expected_version", expectedVersion))
+
+    /** ponytail: the server has no `order.record_issue` handler yet, so the row stays durable in the outbox and is not pushed. */
+    override fun recordIssue(orderId: String, note: String) { engine.enqueue("order.record_issue", JSONObject().put("order_id", orderId).put("note", note)) }
 
     override fun recordDispatch(orderId: String, groupId: String, reprint: Boolean) = send("work.record_dispatch", JSONObject()
         .put("order_id", orderId).put("group_id", groupId).put("method", if (reprint) "manual" else "printed"))

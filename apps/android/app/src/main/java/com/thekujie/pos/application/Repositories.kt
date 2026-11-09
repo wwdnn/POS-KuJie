@@ -55,8 +55,11 @@ interface PaymentRepository {
 
 interface FulfillmentRepository {
     fun queuedOrders(): List<WorkOrder>
-    fun recordProduction(orderId: String, groupId: String)
-    fun recordDelivery(orderId: String, groupId: String)
+    /** Server truth per group (produced, delivered, version); empty when unreachable. */
+    fun progress(orderId: String): List<WorkGroupProgress>
+    fun recordProduction(orderId: String, groupId: String, quantity: Int, expectedVersion: Long)
+    fun recordDelivery(orderId: String, groupId: String, expectedVersion: Long)
+    fun recordIssue(orderId: String, note: String)
     fun recordDispatch(orderId: String, groupId: String, reprint: Boolean)
     fun recordEmergencyNote(noteId: String, originalOrderCode: String, items: String)
 }

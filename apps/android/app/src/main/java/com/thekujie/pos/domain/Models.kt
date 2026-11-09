@@ -68,7 +68,7 @@ sealed interface SaleOutcome {
 }
 
 data class WorkItem(val name: String, val quantity: Int, val notes: String, val options: List<String>, val groupId: String)
-data class WorkOrder(val id: String, val code: String, val queueNumber: Int?, val tableName: String?, val items: List<WorkItem>)
+data class WorkOrder(val id: String, val code: String, val queueNumber: Int?, val tableName: String?, val items: List<WorkItem>, val serviceType: String = "")
 
 /** Pure ECO80BT 58mm ticket text. */
 object TicketBuilder {

@@ -82,6 +82,8 @@
         android:background="@color/paper" android:orientation="vertical">
         <FrameLayout android:id="@+id/pos_host" android:layout_width="match_parent" android:layout_height="match_parent"
             android:visibility="gone" />
+        <FrameLayout android:id="@+id/queue_host" android:layout_width="match_parent" android:layout_height="match_parent"
+            android:visibility="gone" />
         <ScrollView android:id="@+id/panel_scroll" android:layout_width="match_parent" android:layout_height="match_parent">
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:orientation="vertical" android:padding="@dimen/space_5">

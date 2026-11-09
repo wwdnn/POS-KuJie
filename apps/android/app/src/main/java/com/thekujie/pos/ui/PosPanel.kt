@@ -350,9 +350,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
     }
 
     /** Mockup show(): 520dp white card, 22sp title, 12sp muted copy, 24dp padding. */
-    private fun plainCard(vararg children: View) = ui.column(*children).apply {
-        background = ui.shape(R.color.paper, radius = 25); setPadding(ui.px(24), ui.px(24), ui.px(24), ui.px(24))
-    }
+    private fun plainCard(vararg children: View) = ui.card(*children)
 
     private fun confirmRemove(state: PosState): android.app.Dialog {
         val name = state.cart.getOrNull(state.removing ?: -1)?.name.orEmpty()
@@ -433,10 +431,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
 
     // ---------- shared view helpers
 
-    private fun icon(res: Int, color: Int, size: Int) = ImageView(activity).apply {
-        setImageResource(res); setColorFilter(ui.color(color)); layoutParams = LinearLayout.LayoutParams(ui.px(size), ui.px(size))
-        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-    }
+    private fun icon(res: Int, color: Int, size: Int) = ui.icon(res, color, size)
 
     private fun roundOutline(radius: Int) = object : android.view.ViewOutlineProvider() {
         override fun getOutline(view: View, outline: android.graphics.Outline) { outline.setRoundRect(0, 0, view.width, view.height, ui.px(radius).toFloat()) }
@@ -462,30 +457,9 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         }
     }
 
-    private fun newDialog(content: View, widthDp: Int, scroll: Boolean = true): android.app.Dialog = android.app.Dialog(activity).apply {
-        requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
-        setContentView(if (scroll) android.widget.ScrollView(activity).apply { addView(content) } else content)
-        window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        window?.setLayout(minOf(ui.px(widthDp), (activity.resources.displayMetrics.widthPixels * 0.94f).toInt()), -2)
-        setCanceledOnTouchOutside(false)
-        noExtractUi(content)
-    }
+    private fun newDialog(content: View, widthDp: Int, scroll: Boolean = true) = ui.dialog(content, widthDp, scroll)
 
-    /** Landscape keyboards go fullscreen and hide the dialog; keep typed text visible in place. */
-    private fun noExtractUi(v: View) {
-        if (v is EditText) v.imeOptions = v.imeOptions or android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
-        (v as? android.view.ViewGroup)?.let { g -> for (i in 0 until g.childCount) noExtractUi(g.getChildAt(i)) }
-    }
-
-    private fun modalHeader(title: View, onClose: () -> Unit) = ui.row(
-        title.also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
-        ui.text("×", 22, R.color.ink, 400, Gravity.CENTER).apply {
-            background = ui.shape(R.color.soft, radius = 17).also { (it as GradientDrawable).shape = GradientDrawable.OVAL }
-            isClickable = true; contentDescription = "Tutup"; setOnClickListener { onClose() }
-            layoutParams = ui.lp(ui.px(34), ui.px(34))
-        },
-    ).apply { setPadding(0, 0, 0, ui.px(17)) }
+    private fun modalHeader(title: View, onClose: () -> Unit) = ui.modalHeader(title, onClose)
 
     private fun availableHeight(fixedDp: Int) = minOf(ui.px(415), (activity.resources.displayMetrics.heightPixels * 0.92f).toInt() - ui.px(fixedDp))
 

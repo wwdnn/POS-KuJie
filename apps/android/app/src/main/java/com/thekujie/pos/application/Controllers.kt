@@ -21,9 +21,8 @@ import com.thekujie.pos.domain.SessionInfo
 import com.thekujie.pos.domain.SessionRules
 import com.thekujie.pos.domain.SessionStatus
 import com.thekujie.pos.domain.StaffRole
-import com.thekujie.pos.domain.TicketBuilder
-import com.thekujie.pos.domain.WorkGroupProgress
-import com.thekujie.pos.domain.WorkOrder
+import com.thekujie.pos.domain.QueueEntry
+import com.thekujie.pos.domain.QueueRules
 import com.thekujie.pos.domain.WorkRules
 
 // ---------- Login
@@ -435,61 +434,98 @@ class QrisController(
 
 // ---------- Work queue
 
-data class WorkCard(val order: WorkOrder, val group: WorkGroupProgress)
-data class TicketPreview(val card: WorkCard, val lines: List<String>)
-
-data class WorkState(
-    val cards: List<WorkCard> = emptyList(),
+data class QueueState(
+    val entries: List<QueueEntry> = emptyList(),
+    val selected: String? = null,
+    val incoming: List<QrisOrder> = emptyList(),
+    val dockPage: Int = 0,
+    val updatedAt: String = "",
+    val loaded: Boolean = false,
+    val busy: Boolean = false,
     val message: String = "",
-    val ticket: TicketPreview? = null,
-)
+    val handoff: QueueEntry? = null,
+    val handoffGroup: String? = null,
+    val problem: Boolean = false,
+    val problemError: String = "",
+) {
+    val current: QueueEntry? get() = entries.firstOrNull { it.order.id == selected } ?: entries.firstOrNull()
+}
 
 class WorkQueueController(
     private val fulfillment: FulfillmentRepository,
-    private val print: PrintRepository,
-    private val sync: SyncRepository,
+    private val orders: OrderRepository,
+    private val clock: () -> String = { "" },
     runner: (() -> Unit) -> Unit = { it() },
-) : Controller<WorkState>(WorkState(), runner) {
+) : Controller<QueueState>(QueueState(), runner) {
 
-    fun refresh() {
-        update { it.copy(message = "Memuat…") }
-        background {
-            runCatching { fulfillment.queuedOrders() }.fold({ orders ->
-                val cards = orders.flatMap { o -> WorkRules.groupsOf(o).filter { !it.done }.map { WorkCard(o, it) } }
-                update { it.copy(cards = cards, message = if (cards.isEmpty()) "Tidak ada pesanan menunggu pengerjaan." else "") }
-            }, { e -> update { it.copy(message = message(e, "Gagal memuat antrean.")) } })
-        }
-    }
-
-    fun syncNow() {
-        update { it.copy(message = "Sinkronisasi…") }
-        background {
-            runCatching { sync.pull(); sync.push() }.fold({ refresh() },
-                { e -> update { it.copy(message = message(e, "Sinkronisasi gagal.")) } })
-        }
-    }
-
-    fun produce(card: WorkCard) = act { fulfillment.recordProduction(card.order.id, card.group.groupId) }
-    fun deliver(card: WorkCard) = act { fulfillment.recordDelivery(card.order.id, card.group.groupId) }
-
-    fun printTicket(card: WorkCard, reprint: Boolean) {
-        val lines = TicketBuilder.kitchenTicket(card.order, card.group.groupName, reprint)
-        update { it.copy(ticket = TicketPreview(card, lines)) }
+    /** Pull, then read server progress per order. Offline keeps the last known queue and says so. */
+    fun refresh(manual: Boolean = false) {
         background {
             runCatching {
-                print.queue(card.order, card.group, lines, reprint)
-                fulfillment.recordDispatch(card.order.id, card.group.groupId, reprint)
-            }.onFailure { e -> update { it.copy(message = message(e, "Gagal mengantre cetak.")) } }
+                val queued = fulfillment.queuedOrders().sortedBy { it.queueNumber ?: Int.MAX_VALUE }
+                val entries = queued.map { QueueRules.entry(it, fulfillment.progress(it.id)) }.filter { !it.complete }
+                val incoming = runCatching { orders.list("awaiting_verification") }.getOrDefault(state.incoming)
+                entries to incoming
+            }.fold({ (entries, incoming) ->
+                update { it.copy(entries = entries, incoming = incoming, loaded = true, updatedAt = clock(), selected = it.selected.takeIf { id -> entries.any { e -> e.order.id == id } } ?: entries.firstOrNull()?.order?.id,
+                    dockPage = it.dockPage.coerceAtMost(maxOf(0, (incoming.size - 1) / DOCK_PAGE)), message = if (manual) "Tampilan diperbarui." else it.message) }
+            }, { e -> update { it.copy(loaded = true, message = message(e, "Gagal memuat antrean.")) } })
         }
     }
 
-    fun markPrinted(card: WorkCard) = background { print.markPrinted(card.order, card.group) }
-    fun dismissTicket() = update { it.copy(ticket = null) }
+    fun select(id: String) = update { it.copy(selected = id) }
+    fun page(delta: Int) = update { it.copy(dockPage = (it.dockPage + delta).coerceIn(0, maxOf(0, (it.incoming.size - 1) / DOCK_PAGE))) }
+    fun clearMessage() = update { it.copy(message = "") }
 
-    private fun act(block: () -> Unit) = background {
-        runCatching(block).onFailure { e -> update { it.copy(message = message(e, "Aksi gagal.")) } }
-        refresh()
+    /** One more portion made in [groupId]; the group total is what the server records. */
+    fun make(order: String, groupId: String) = produce(order, groupId, 1)
+    fun makeAll(order: String, groupId: String) = produce(order, groupId, null)
+
+    private fun produce(order: String, groupId: String, quantity: Int?) {
+        val group = state.entries.firstOrNull { it.order.id == order }?.groups?.firstOrNull { it.progress.groupId == groupId } ?: return
+        val delta = quantity ?: (group.progress.totalQty - group.progress.producedQty)
+        if (group.delivered || !WorkRules.canRecordProduction(group.progress, delta)) return
+        act { fulfillment.recordProduction(order, groupId, delta, group.progress.version) }
     }
+
+    fun askHandoff(order: String, groupId: String) {
+        val entry = state.entries.firstOrNull { it.order.id == order } ?: return
+        val group = entry.groups.firstOrNull { it.progress.groupId == groupId } ?: return
+        if (WorkRules.canDeliver(group.progress)) update { it.copy(handoff = entry, handoffGroup = groupId) }
+    }
+
+    fun cancelHandoff() = update { it.copy(handoff = null, handoffGroup = null) }
+
+    fun confirmHandoff() {
+        val entry = state.handoff ?: return
+        val group = entry.groups.firstOrNull { it.progress.groupId == state.handoffGroup } ?: return
+        cancelHandoff()
+        if (WorkRules.canDeliver(group.progress)) act { fulfillment.recordDelivery(entry.order.id, group.progress.groupId, group.progress.version) }
+    }
+
+    fun openProblem() = update { it.copy(problem = true, problemError = "") }
+    fun closeProblem() = update { it.copy(problem = false, problemError = "") }
+
+    fun saveProblem(note: String) {
+        val order = state.current?.order ?: return
+        if (note.isBlank()) return update { it.copy(problemError = "Isi masalah terlebih dahulu.") }
+        background {
+            runCatching { fulfillment.recordIssue(order.id, note.trim()) }.fold(
+                { update { it.copy(problem = false, problemError = "", message = "Masalah dicatat · panggil admin.") } },
+                { e -> update { it.copy(problemError = message(e, "Gagal menyimpan.")) } })
+        }
+    }
+
+    private fun act(block: () -> Unit) {
+        if (!claim({ it.busy }, { it.copy(busy = true) })) return
+        background {
+            runCatching(block).onFailure { e -> update { it.copy(message = message(e, "Aksi gagal.")) } }
+            update { it.copy(busy = false) }
+            refresh()
+        }
+    }
+
+    companion object { const val DOCK_PAGE = 2 }
 }
 
 // ---------- Emergency note

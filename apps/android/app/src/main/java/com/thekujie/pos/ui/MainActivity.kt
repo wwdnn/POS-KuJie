@@ -11,6 +11,9 @@ import com.thekujie.pos.application.IdGenerator
 import com.thekujie.pos.application.MainController
 import com.thekujie.pos.application.MainState
 import com.thekujie.pos.application.PosCashController
+import com.thekujie.pos.application.WorkQueueController
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 import com.thekujie.pos.domain.SessionStatus
 import android.widget.FrameLayout
 import com.thekujie.pos.application.ShellController
@@ -31,6 +34,8 @@ class MainActivity : Activity() {
     private lateinit var session: MainController
     private var pos: PosPanel? = null
     private var posController: PosCashController? = null
+    private var queue: QueuePanel? = null
+    private var queueController: WorkQueueController? = null
     private val rupiah = NumberFormat.getCurrencyInstance(Locale.forLanguageTag("id-ID"))
 
     private val nav = mapOf(
@@ -63,8 +68,11 @@ class MainActivity : Activity() {
     private fun renderSession(state: MainState) {
         val onPos = controller.state.destination == Destination.POS && controller.state.hasAccess
         findViewById<View>(R.id.pos_host).visibility = if (onPos) View.VISIBLE else View.GONE
-        findViewById<View>(R.id.panel_scroll).visibility = if (onPos) View.GONE else View.VISIBLE
+        val onQueue = controller.state.destination == Destination.QUEUE && controller.state.hasAccess
+        findViewById<View>(R.id.queue_host).visibility = if (onQueue) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.panel_scroll).visibility = if (onPos || onQueue) View.GONE else View.VISIBLE
         if (onPos) startPos() else stopPos()
+        if (onQueue) startQueue() else stopQueue()
         pos?.let { panel ->
             panel.status = state.status
             panel.canOpen = state.canOpen
@@ -90,6 +98,23 @@ class MainActivity : Activity() {
         panel.status = session.state.status; panel.canOpen = session.state.canOpen
         bind(posController, panel::render)
         posController.load()
+    }
+
+    private fun startQueue() {
+        if (queue != null) return
+        val repositories = PosServices.repositories(this)
+        val clock = DateTimeFormatter.ofPattern("HH:mm")
+        val queueController = WorkQueueController(repositories.fulfillment, repositories.orders, { LocalTime.now().format(clock) }, executor.runner())
+        val panel = QueuePanel(this, queueController, findViewById<FrameLayout>(R.id.queue_host))
+        panel.onVerify = { startActivity(Intent(this, QrisVerificationActivity::class.java)) }
+        this.queueController = queueController; queue = panel
+        bind(queueController, panel::render)
+        panel.start()
+    }
+
+    private fun stopQueue() {
+        queueController?.onState = {}
+        queue?.dismiss(); queue = null; queueController = null
     }
 
     private fun stopPos() {
@@ -124,11 +149,7 @@ class MainActivity : Activity() {
         if (!state.hasAccess) { body.setText(R.string.no_access); return }
         when (state.destination) {
             Destination.POS -> body.setText(R.string.pos_body)
-            Destination.QUEUE -> {
-                body.setText(R.string.queue_body)
-                showAction(action, R.string.open_queue, WorkQueueActivity::class.java)
-                showAction(action2, R.string.open_verification, QrisVerificationActivity::class.java)
-            }
+            Destination.QUEUE -> Unit
             else -> body.setText(R.string.soon)
         }
     }
@@ -155,7 +176,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        stopPos()
+        stopPos(); stopQueue()
         executor.shutdown()
         super.onDestroy()
     }

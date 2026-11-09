@@ -1,6 +1,12 @@
 package com.thekujie.pos.ui
 
+import android.app.Dialog
 import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.widget.EditText
+import android.widget.ImageView
+import android.widget.ScrollView
 import android.graphics.Typeface
 import android.os.Build
 import com.thekujie.pos.R
@@ -67,4 +73,40 @@ class PosUi(val context: Context) {
 
     fun wrap() = ViewGroup.LayoutParams.WRAP_CONTENT
     fun match() = ViewGroup.LayoutParams.MATCH_PARENT
+
+    fun icon(res: Int, @ColorRes color: Int, size: Int) = ImageView(context).apply {
+        setImageResource(res); setColorFilter(color(color)); layoutParams = LinearLayout.LayoutParams(px(size), px(size))
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    /** Mockup show(): 24dp white card, 22sp title, 12sp muted copy. */
+    fun card(vararg children: View) = column(*children).apply {
+        background = shape(R.color.paper, radius = 25); setPadding(px(24), px(24), px(24), px(24))
+    }
+
+    fun modalHeader(title: View, onClose: () -> Unit) = row(
+        title.also { it.layoutParams = lp(0, -2, weight = 1f) },
+        text("×", 22, R.color.ink, 400, Gravity.CENTER).apply {
+            background = shape(R.color.soft, radius = 17).also { it.shape = GradientDrawable.OVAL }
+            isClickable = true; contentDescription = "Tutup"; setOnClickListener { onClose() }
+            layoutParams = lp(px(34), px(34))
+        },
+    ).apply { setPadding(0, 0, 0, px(17)) }
+
+    /** Custom-view dialog: scrolls as one card and keeps typed text visible above the keyboard. */
+    fun dialog(content: View, widthDp: Int, scroll: Boolean = true): Dialog = Dialog(context).apply {
+        requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        setContentView(if (scroll) ScrollView(context).apply { addView(content) } else content)
+        window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        window?.setLayout(minOf(px(widthDp), (context.resources.displayMetrics.widthPixels * 0.94f).toInt()), -2)
+        setCanceledOnTouchOutside(false)
+        noExtractUi(content)
+    }
+
+    /** Landscape keyboards go fullscreen and hide the dialog; keep typed text visible in place. */
+    private fun noExtractUi(v: View) {
+        if (v is EditText) v.imeOptions = v.imeOptions or android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
+        (v as? ViewGroup)?.let { g -> for (i in 0 until g.childCount) noExtractUi(g.getChildAt(i)) }
+    }
 }

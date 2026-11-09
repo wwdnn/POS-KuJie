@@ -29,7 +29,7 @@ class Repositories(remote: StaffRemoteDataSource, database: PosDatabase) {
     val catalog: CatalogRepository = CatalogRepositoryImpl(remote)
     val orders: OrderRepository = OrderRepositoryImpl(remote)
     val payments: PaymentRepository = PaymentRepositoryImpl(remote)
-    val fulfillment: FulfillmentRepository = FulfillmentRepositoryImpl(engine, database)
+    val fulfillment: FulfillmentRepository = FulfillmentRepositoryImpl(engine, database, remote)
     val cash: CashRepository = CashRepositoryImpl(remote, engine)
     val print: PrintRepository = PrintRepositoryImpl(database)
     val sync: SyncRepository = SyncRepositoryImpl(engine)

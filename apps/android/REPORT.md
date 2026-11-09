@@ -156,3 +156,10 @@ Status verifikasi awal: unit test JVM ditulis tetapi belum dijalankan saat toolc
 - Pembayaran berhasil: status, kotak nomor antrean, kotak kembalian, baris cetak, tombol Cetak tiket kerja dan Pesanan baru (1.3 : 1), rincian "Detail pembayaran & struk" bisa dibuka (Total, Tunai diterima, Cetak struk, Lihat antrean). Cetak masih menyusul T059.
 - Semua dialog POS: kartu bisa digulir, tanpa keyboard layar penuh (`IME_FLAG_NO_EXTRACT_UI`), `adjustResize`. Diukur di HP: uang diterima (100.000), catatan item (catatan_uji) terbaca di atas keyboard; dialog sukses yang lebih tinggi dari layar bisa digulir ke tombol dan rincian.
 - Bug diperbaiki: dialog Pembayaran dulu memakai keyboard layar penuh sehingga isian tak terlihat.
+
+## T053: Antrean
+- Papan antrean, detail pesanan (grup Dapur/Bar, tombol + per item, selesai grup, Sudah diantar?), Catat masalah, dock Pesanan masuk. Header detail biru sesuai mockup.
+- Progres dibaca dari server (`GET /orders/{id}/progress`), hitungan per item diturunkan dari total grup. Tap + mengirim ke server dengan `expectedVersion`.
+- Scroll: daftar dan grup punya ScrollView sendiri yang merebut gestur dari scroller halaman; posisi scroll tidak reset saat polling (render dilewati bila state sama). Diukur uiautomator: baris bergeser saat swipe di list.
+- Data nyata: DB dev `work_requirements` cocok dengan tampilan HP (P-00001 dapur 1/1 diantar, bar 2/2; P-00010 dapur 1/2 setelah tap +).
+- Belum: server tanpa aksi `order.record_issue` (Catat masalah hanya outbox); cetak tiket/struk (T059); Reserve kosong; audit portrait/sempit.

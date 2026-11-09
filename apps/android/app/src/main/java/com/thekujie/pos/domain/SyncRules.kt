@@ -44,6 +44,7 @@ data class WorkGroupProgress(
     val totalQty: Int,
     val producedQty: Int,
     val deliveredQty: Int,
+    val version: Long = 1,
 ) {
     val remaining: Int get() = totalQty - producedQty
     val done: Boolean get() = deliveredQty >= totalQty && totalQty > 0

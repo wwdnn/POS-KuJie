@@ -77,6 +77,15 @@ class StaffRemoteDataSource(private val client: ApiClient) {
         }
     }
 
+    /** Server truth per work group; the queue never derives progress from local guesses. */
+    fun progress(orderId: String): List<com.thekujie.pos.domain.WorkGroupProgress> = call("GET", "/orders/$orderId/progress") { root ->
+        val rows = root.getJSONObject("data").getJSONArray("items")
+        (0 until rows.length()).map { rows.getJSONObject(it) }.map {
+            val group = it.getString("group_id")
+            com.thekujie.pos.domain.WorkGroupProgress(orderId, "", null, group, group, it.getInt("required_qty"), it.getInt("produced_qty"), it.getInt("delivered_qty"), it.getLong("version"))
+        }
+    }
+
     fun awaitingVerification(): List<QrisOrder> = orders("awaiting_verification")
     fun orders(status: String): List<QrisOrder> = call("GET", "/orders?status=$status") { QrisOrderParser.list(it) }
     fun order(code: String): QrisOrder = call("GET", "/orders/$code") { QrisOrderParser.order(it.getJSONObject("data")) }
