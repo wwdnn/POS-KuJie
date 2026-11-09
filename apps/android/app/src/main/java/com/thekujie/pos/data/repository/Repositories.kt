@@ -69,8 +69,11 @@ class AuthRepositoryImpl(private val remote: StaffRemoteDataSource, private val 
 }
 
 class SessionRepositoryImpl(private val remote: StaffRemoteDataSource, private val database: PosDatabase) : SessionRepository {
-    /** Falls back to the last local session: it carries the previous closing cash. */
-    override fun current(): SessionInfo? = (remote.currentSession() ?: database.sessionDao().latest())?.toInfo()
+    /** No open session on the server: only a locally closed one is kept, it carries the previous closing cash. A stale open row must not win. */
+    override fun current(): SessionInfo? =
+        (remote.currentSession() ?: database.sessionDao().latest()?.takeIf { it.status == "DITUTUP" })?.toInfo()
+
+    override fun stopOrders(actionId: String): String? = remote.stopOrders(actionId)
 
     override fun open(summary: OpeningSummary, actionId: String, sessionId: String): OpenOutcome =
         when (val result = remote.openSession(actionId, sessionId, summary.openingCash, summary.reason)) {
@@ -153,8 +156,8 @@ class CashRepositoryImpl(private val remote: StaffRemoteDataSource, private val 
         }
     }
 
-    override fun closingCheck(sessionId: String) = ClosingStatus(remote.closingCheck(sessionId).barrierCount)
-    override fun recordCount(physicalRp: Long): String = remote.recordCashCount("drawer", physicalRp).countId
+    override fun closingCheck(sessionId: String) = ClosingStatus(remote.closingCheck(sessionId).barriers, remote.drawerBalance())
+    override fun recordCount(physicalRp: Long, reason: String): String = remote.recordCashCount("drawer", physicalRp, reason).countId
     override fun close(sessionId: String, countId: String) = remote.closeSession(sessionId, countId)
 
     private companion object { const val TYPE = "order.record_cash_sale" }

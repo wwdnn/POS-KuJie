@@ -61,9 +61,27 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
     private var columns = 3
     private var cardArtDp = 168
 
+    var status = com.thekujie.pos.domain.SessionStatus.BELUM_DIBUKA
+    var canOpen = false
+    var onOpen: () -> Unit = {}
+    var onSessionChanged: () -> Unit = {}
+    private val gate = SessionGate(activity)
+    private val dialogs = SessionDialogs(activity, { controller.startClosing() }, {}, { controller.confirmSwitch() })
+
     fun render(state: PosState) {
         if (!built) build()
         body.removeAllViews()
+        if (status != com.thekujie.pos.domain.SessionStatus.AKTIF || !state.accepting) {
+            val stopped = status == com.thekujie.pos.domain.SessionStatus.BERHENTI_MENERIMA || status == com.thekujie.pos.domain.SessionStatus.CLOSING_TERTUNDA
+            body.setPadding(0, 0, 0, 0)
+            body.gravity = Gravity.CENTER_VERTICAL
+            body.addView(gate.view(stopped, com.thekujie.pos.domain.SessionRules.label(status), state.sessionCode, canOpen, onOpen, onGoQueue, { controller.startClosing() }, { dialogs.info(state) }), ui.lp(-1, -2))
+            if (state.message.isNotEmpty() && state.message != lastMessage) Toast.makeText(activity, state.message, Toast.LENGTH_SHORT).show()
+            lastMessage = state.message
+            closingDialogs(state)
+            return
+        }
+        body.gravity = Gravity.TOP
         val dm = activity.resources.displayMetrics
         val widthDp = dm.widthPixels / dm.density
         compact = widthDp <= 900f
@@ -86,26 +104,19 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
     }
 
     private var closingShown: Any? = null
-    private var countShown = false
+    private var closedShown: Any? = null
+    var onGoQueue: () -> Unit = {}
 
     private fun closingDialogs(state: PosState) {
         val closing = state.closing
         if (closing != null && closing !== closingShown) {
-            android.app.AlertDialog.Builder(activity).setTitle("Closing sesi").setMessage(closing.barrierText)
-                .setPositiveButton("Hitung fisik laci") { _, _ -> controller.beginCount() }
-                .setNegativeButton("Batal") { _, _ -> controller.dismissDialogs() }
-                .setOnCancelListener { controller.dismissDialogs() }.show()
+            if (closing.stopFirst) { dialogs.stopFirst(); controller.dismissDialogs() }
+            else dialogs.closing(closing, { controller.dismissDialogs() }, { controller.dismissDialogs(); onGoQueue() }, { t, n -> controller.dismissDialogs(); controller.saveCount(t, n) }) { t, n -> controller.dismissDialogs(); controller.finalClose(t, n) }
         }
         closingShown = closing
-        val asking = state.askCount != null
-        if (asking && !countShown) {
-            val input = EditText(activity).apply { hint = "Uang fisik di laci (Rp)"; inputType = InputType.TYPE_CLASS_NUMBER }
-            android.app.AlertDialog.Builder(activity).setTitle("Hitung fisik laci").setView(input)
-                .setPositiveButton("Catat") { _, _ -> controller.recordCountAndClose(input.text.toString()) }
-                .setNegativeButton("Batal") { _, _ -> controller.dismissDialogs() }
-                .setOnCancelListener { controller.dismissDialogs() }.show()
-        }
-        countShown = asking
+        val closed = state.closed
+        if (closed != null && closed !== closedShown) dialogs.closed(closed.code, closed.physicalRp) { controller.dismissClosed(); onSessionChanged() }
+        closedShown = closed
     }
 
     fun dismiss() { itemDialog?.dismiss(); payDialog?.dismiss(); removeDialog?.dismiss(); reviewDialog?.dismiss(); resultDialog?.dismiss(); images.shutdownNow() }
@@ -147,13 +158,13 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
     private fun sessionBar(state: PosState): View {
         val label = ui.row(
             icon(R.drawable.ic_check_circle, R.color.pos_session_text, 15),
-            ui.text("Menerima pesanan", 11, R.color.pos_session_text, 800).also { it.layoutParams = ui.lp(-2, -2, start = 6) },
+            ui.text(if (state.accepting) "Menerima pesanan" else "Pemesanan dihentikan", 11, R.color.pos_session_text, 800).also { it.layoutParams = ui.lp(-2, -2, start = 6) },
         )
         val sub = ui.text("Kas awal " + ui.rupiah(state.openingCashRp), 11, R.color.pos_session_sub)
         return ui.row(label, ui.spacer(), sub.also { it.layoutParams = ui.lp(-2, -2, start = 12) }, icon(R.drawable.ic_chevron_right, R.color.pos_session_text, 15).also { it.layoutParams = ui.lp(ui.px(15), ui.px(15), start = 12) }).apply {
             background = ui.shape(R.color.pos_session_bg, R.color.pos_session_line, 11)
             setPadding(ui.px(12), ui.px(9), ui.px(12), ui.px(9))
-            isClickable = true; setOnClickListener { controller.startClosing() }
+            isClickable = true; setOnClickListener { SessionDialogs(activity, { controller.startClosing() }, {}, { controller.confirmSwitch() }).info(controller.state) }
             contentDescription = "Detail sesi dan closing"
         }
     }

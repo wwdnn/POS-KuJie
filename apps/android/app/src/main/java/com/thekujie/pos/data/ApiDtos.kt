@@ -9,7 +9,7 @@ import com.thekujie.pos.domain.PushOutcome
 import org.json.JSONObject
 
 data class SettingsDto(val cashRoundingMode: String, val roundingMultipleRp: Long, val takeawayFeeRp: Long)
-data class ClosingCheck(val barrierCount: Int)
+data class ClosingCheck(val barriers: List<com.thekujie.pos.domain.ClosingBarrier>)
 data class CashCount(val countId: String)
 data class CashSaleResult(val queueNumber: Int?)
 data class SyncPage(val epoch: String, val nextCursor: String, val hasMore: Boolean, val orders: List<LocalOrder>)
@@ -19,7 +19,16 @@ object ApiParsers {
         SettingsDto(it.optString("cash_rounding_mode", "none"), it.optLong("rounding_multiple_rp", 0), it.optLong("takeaway_fee_rp", 2000))
     }
 
-    fun closingCheck(root: JSONObject) = ClosingCheck(root.getJSONObject("data").optJSONArray("barriers")?.length() ?: 0)
+    fun closingCheck(root: JSONObject) = ClosingCheck(root.getJSONObject("data").optJSONArray("barriers").let { a ->
+        (0 until (a?.length() ?: 0)).map { a!!.getJSONObject(it) }.map {
+            com.thekujie.pos.domain.ClosingBarrier(it.getString("code"), if (it.optString("service_type") == "takeaway") "Takeaway" else "Dine in")
+        }
+    })
+
+    /** Balance of one cash account from the accounts list. */
+    fun accountBalance(root: JSONObject, id: String): Long = root.optJSONArray("data").let { a ->
+        (0 until (a?.length() ?: 0)).map { a!!.getJSONObject(it) }.firstOrNull { it.optString("cash_account_id") == id }?.optLong("balance_rp") ?: 0L
+    }
 
     fun cashCount(root: JSONObject) = CashCount(root.getJSONObject("data").getString("count_id"))
 

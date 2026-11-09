@@ -1,6 +1,8 @@
 package com.thekujie.pos.application
 
 import com.thekujie.pos.domain.CashSaleDraft
+import com.thekujie.pos.domain.ClosingBarrier
+import com.thekujie.pos.domain.ClosingRules
 import com.thekujie.pos.domain.Catalog
 import com.thekujie.pos.domain.OptionGroup
 import com.thekujie.pos.domain.SaleLine
@@ -105,7 +107,9 @@ class MainController(
 
 // ---------- Cash POS
 
-data class ClosingStep(val sessionId: String, val barrierText: String)
+/** [stopFirst]: orders still accepted, so the mockup asks to stop them before the count form. */
+data class ClosingStep(val sessionId: String, val barriers: List<ClosingBarrier>, val expectedRp: Long, val stopFirst: Boolean)
+data class ClosedSession(val code: String, val physicalRp: Long)
 
 /** Item dialog draft: [index] is the cart line being edited, null for a new line. */
 data class ItemDraft(val entry: MenuEntry, val picked: Set<String> = emptySet(), val notes: String = "", val qtyText: String = "1", val index: Int? = null) {
@@ -132,13 +136,14 @@ data class PosState(
     val busy: Boolean = false,
     val message: String = "",
     val closing: ClosingStep? = null,
-    val askCount: String? = null,
+    val closed: ClosedSession? = null,
     val page: Int = 0,
     val removing: Int? = null,
     val review: Boolean = false,
     val result: SaleResult? = null,
     val openingCashRp: Long = 0,
     val sessionCode: String = "",
+    val accepting: Boolean = true,
 ) {
     private val rounding get() = PosRules.Rounding(settings.roundingMode, settings.roundingMultipleRp)
     val menu get() = catalog.items.filter { (categoryId.isEmpty() || it.categoryId == categoryId) && it.name.contains(query.trim(), ignoreCase = true) }
@@ -167,7 +172,7 @@ class PosCashController(
         val settings = runCatching { catalog.settings() }.getOrNull()
         val loaded = runCatching { catalog.catalog() }.getOrNull()
         val session = runCatching { sessions.current() }.getOrNull()
-        update { it.copy(settings = settings ?: it.settings, catalog = loaded ?: it.catalog, openingCashRp = session?.openingCashRp ?: it.openingCashRp, sessionCode = session?.id.orEmpty()) }
+        update { it.copy(settings = settings ?: it.settings, catalog = loaded ?: it.catalog, openingCashRp = session?.openingCashRp ?: it.openingCashRp, sessionCode = session?.id.orEmpty(), accepting = session?.status != SessionStatus.BERHENTI_MENERIMA) }
     }
 
     fun selectCategory(id: String) = update { it.copy(categoryId = id, page = 0) }
@@ -288,23 +293,44 @@ class PosCashController(
         val session = runCatching { sessions.current() }.getOrNull()
         if (session == null || session.status == SessionStatus.DITUTUP) return@background update { it.copy(message = "Tidak ada sesi aktif.") }
         sessionId = session.id
+        if (session.status == SessionStatus.AKTIF) return@background update { it.copy(closing = ClosingStep(session.id, emptyList(), 0, true)) }
         runCatching { cash.closingCheck(session.id) }.fold(
-            { check -> update { it.copy(closing = ClosingStep(session.id, PosRules.barrierText(check.barrierCount))) } },
+            { check -> update { it.copy(closing = ClosingStep(session.id, check.barriers, check.expectedRp, false)) } },
             { update { s -> s.copy(message = "Closing check gagal. Jaringan bermasalah.") } })
     }
 
-    fun beginCount() = update { it.copy(closing = null, askCount = "") }
-    fun dismissDialogs() = update { it.copy(closing = null, askCount = null) }
-
-    fun recordCountAndClose(text: String) {
-        val physical = text.toLongOrNull() ?: return update { it.copy(askCount = null, message = "Nominal fisik wajib angka.") }
-        val id = sessionId ?: return
-        update { it.copy(askCount = null) }
+    /** Server has no resume action, so only stopping is wired; resuming reports the gap. */
+    var onStopped: () -> Unit = {}
+    fun confirmSwitch() {
+        if (!state.accepting) return update { it.copy(message = "Belum tersedia di server.") }
         background {
-            val count = runCatching { cash.recordCount(physical) }.getOrNull()
+            val error = runCatching { sessions.stopOrders(ids.next()) }.getOrElse { "Jaringan bermasalah." }
+            update { it.copy(accepting = if (error == null) false else it.accepting, message = error ?: "Pemesanan baru dihentikan.") }
+            if (error == null) onStopped()
+        }
+    }
+
+    fun dismissDialogs() = update { it.copy(closing = null) }
+    fun dismissClosed() = update { it.copy(closed = null) }
+
+    /** Mockup `saveclosing`: records the count only; the session stays open. Form validation lives in the dialog. */
+    fun saveCount(text: String, note: String) {
+        val physical = ClosingRules.parse(text) ?: return
+        background {
+            val saved = runCatching { cash.recordCount(physical, note) }.isSuccess
+            update { it.copy(message = if (saved) "Hitung tersimpan \u00b7 sesi belum ditutup." else "Gagal mencatat hitung fisik.") }
+        }
+    }
+
+    /** Mockup `finalclosing`: count, then close. A server refusal keeps the saved count and says why. */
+    fun finalClose(text: String, note: String) {
+        val physical = ClosingRules.parse(text) ?: return
+        val id = sessionId ?: return
+        background {
+            val count = runCatching { cash.recordCount(physical, note) }.getOrNull()
                 ?: return@background update { it.copy(message = "Gagal mencatat hitung fisik.") }
             val closed = runCatching { cash.close(id, count) }.isSuccess
-            update { it.copy(message = if (closed) "Sesi ditutup. Terima kasih." else "Hitung fisik tersimpan, closing ditolak. Periksa penghalang.") }
+            update { if (closed) it.copy(closed = ClosedSession(id, physical)) else it.copy(message = "Hitung fisik tersimpan, closing ditolak. Periksa penghalang.") }
         }
     }
 

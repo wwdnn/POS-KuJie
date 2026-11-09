@@ -36,7 +36,8 @@ data class OptionGroup(val id: String, val name: String, val min: Int, val max: 
 }
 data class Catalog(val categories: List<MenuCategory>, val items: List<MenuEntry>, val groups: List<OptionGroup>)
 data class PosSettings(val roundingMode: String, val roundingMultipleRp: Long, val takeawayFeeRp: Long)
-data class ClosingStatus(val barrierCount: Int)
+data class ClosingBarrier(val code: String, val place: String)
+data class ClosingStatus(val barriers: List<ClosingBarrier>, val expectedRp: Long) { val barrierCount get() = barriers.size }
 
 sealed interface OpenOutcome {
     data class Opened(val session: SessionInfo) : OpenOutcome

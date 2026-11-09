@@ -19,9 +19,6 @@ import com.thekujie.pos.domain.Destination
 import com.thekujie.pos.domain.ShellState
 import com.thekujie.pos.domain.StaffRole
 import com.thekujie.pos.domain.SessionRules
-import android.text.Editable
-import android.text.TextWatcher
-import android.widget.EditText
 import java.text.NumberFormat
 import java.util.Locale
 import java.util.UUID
@@ -50,23 +47,9 @@ class MainActivity : Activity() {
         val repositories = PosServices.repositories(this)
         controller = ShellController(repositories.auth, repositories.sync, start ?: Destination.POS, executor.runner())
         nav.forEach { (destination, id) -> findViewById<View>(id).setOnClickListener { controller.select(destination) } }
-        findViewById<View>(R.id.user_button).setOnClickListener { view ->
-            android.widget.PopupMenu(this, view).apply {
-                if (posController != null) menu.add(0, 1, 0, "Tutup sesi")
-                menu.add(0, 2, 1, "Logout")
-                setOnMenuItemClickListener { if (it.itemId == 1) posController?.startClosing() else controller.logout(); true }
-            }.show()
-        }
+        val dialogs = SessionDialogs(this, { posController?.startClosing() }, { controller.logout() }, { posController?.confirmSwitch() })
+        findViewById<View>(R.id.user_button).setOnClickListener { view -> dialogs.popover(view, posController?.state) }
         session = MainController(repositories.auth, repositories.session, IdGenerator { UUID.randomUUID().toString() }, executor.runner())
-        findViewById<View>(R.id.open_button).setOnClickListener { session.showOpening() }
-        findViewById<View>(R.id.confirm_button).setOnClickListener {
-            session.confirmOpening(cashText(), findViewById<EditText>(R.id.discrepancy_reason).text.toString())
-        }
-        findViewById<EditText>(R.id.opening_cash).addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = renderSession(session.state)
-            override fun afterTextChanged(s: Editable?) {}
-        })
         bind(controller, ::render)
         session.onState = { state -> runOnUiThread { if (!isFinishing && !isDestroyed) renderSession(state) } }
         refresh()
@@ -74,28 +57,22 @@ class MainActivity : Activity() {
 
     private fun refresh() { controller.refresh(); session.refresh() }
 
-    private fun cashText() = findViewById<EditText>(R.id.opening_cash).text.toString()
+    private var lastStatus: SessionStatus? = null
+    private var lastToast = ""
 
     private fun renderSession(state: MainState) {
-        fun show(id: Int, visible: Boolean) { findViewById<View>(id).visibility = if (visible) View.VISIBLE else View.GONE }
         val onPos = controller.state.destination == Destination.POS && controller.state.hasAccess
-        val workspace = onPos && state.status == SessionStatus.AKTIF
-        show(R.id.pos_host, workspace)
-        show(R.id.panel_scroll, !workspace)
-        if (workspace) startPos() else stopPos()
-        show(R.id.session_box, onPos)
-        findViewById<TextView>(R.id.session_status).text = SessionRules.label(state.status)
-        findViewById<TextView>(R.id.session_error).text = state.message
-        show(R.id.open_button, state.canOpen && !state.openingVisible)
-        show(R.id.opening_panel, state.canOpen && state.openingVisible)
-        findViewById<View>(R.id.confirm_button).isEnabled = !state.busy
-        findViewById<TextView>(R.id.previous_balance).text = getString(R.string.previous_balance,
-            state.previousClosingCash?.let(rupiah::format) ?: getString(R.string.unavailable))
-        val preview = SessionRules.preview(cashText(), state.previousClosingCash)
-        findViewById<TextView>(R.id.opening_summary).text = if (preview.cashRp == null) getString(R.string.opening_none)
-            else getString(R.string.opening_summary, rupiah.format(preview.cashRp),
-                preview.differenceRp?.let(rupiah::format) ?: getString(R.string.unavailable))
-        show(R.id.discrepancy_reason, preview.needsReason)
+        findViewById<View>(R.id.pos_host).visibility = if (onPos) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.panel_scroll).visibility = if (onPos) View.GONE else View.VISIBLE
+        if (onPos) startPos() else stopPos()
+        pos?.let { panel ->
+            panel.status = state.status
+            panel.canOpen = state.canOpen
+            if (lastStatus != state.status) { lastStatus = state.status; posController?.load() }
+            posController?.state?.let(panel::render)
+        }
+        if (onPos && state.message.isNotEmpty() && state.message != lastToast) android.widget.Toast.makeText(this, state.message, android.widget.Toast.LENGTH_SHORT).show()
+        lastToast = state.message
     }
 
     /** Cashier workspace only while the session accepts orders; its controller lives as long as the workspace. */
@@ -106,6 +83,11 @@ class MainActivity : Activity() {
             IdGenerator { UUID.randomUUID().toString() }, executor.runner())
         val panel = PosPanel(this, posController, findViewById<FrameLayout>(R.id.pos_host))
         this.posController = posController; pos = panel
+        panel.onGoQueue = { controller.select(Destination.QUEUE) }
+        panel.onSessionChanged = { session.refresh() }
+        posController.onStopped = { session.refresh() }
+        panel.onOpen = { OpeningDialog(this, controller.state.staff?.name.orEmpty(), session.state.previousClosingCash) { cash, reason -> session.confirmOpening(cash.toString(), reason) }.show() }
+        panel.status = session.state.status; panel.canOpen = session.state.canOpen
         bind(posController, panel::render)
         posController.load()
     }

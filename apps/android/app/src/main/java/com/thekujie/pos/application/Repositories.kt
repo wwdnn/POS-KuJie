@@ -28,6 +28,8 @@ interface SessionRepository {
     /** Server session, else the last local one (carries the previous closing cash); null on a fresh install. */
     fun current(): SessionInfo?
     fun open(summary: OpeningSummary, actionId: String, sessionId: String): OpenOutcome
+    /** null on success, else the user-facing reason. */
+    fun stopOrders(actionId: String): String?
 }
 
 interface CatalogRepository {
@@ -64,7 +66,7 @@ interface CashRepository {
     fun recordSale(draft: CashSaleDraft): SaleOutcome
     fun closingCheck(sessionId: String): ClosingStatus
     /** Returns the new count ID. */
-    fun recordCount(physicalRp: Long): String
+    fun recordCount(physicalRp: Long, reason: String): String
     fun close(sessionId: String, countId: String)
 }
 

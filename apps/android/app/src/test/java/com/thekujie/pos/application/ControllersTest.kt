@@ -14,8 +14,8 @@ private class Ids : IdGenerator { var n = 0; override fun next() = "id${++n}" }
 private class FakeCash(var script: MutableList<() -> SaleOutcome>) : CashRepository {
     val drafts = mutableListOf<CashSaleDraft>()
     override fun recordSale(draft: CashSaleDraft): SaleOutcome { drafts += draft; return script.removeAt(0)() }
-    override fun closingCheck(sessionId: String) = ClosingStatus(2)
-    override fun recordCount(physicalRp: Long) = "count1"
+    override fun closingCheck(sessionId: String) = ClosingStatus(listOf(ClosingBarrier("A-08", "Dine in"), ClosingBarrier("A-09", "Takeaway")), 383000)
+    override fun recordCount(physicalRp: Long, reason: String) = "count1"
     override fun close(sessionId: String, countId: String) {}
 }
 
@@ -27,6 +27,8 @@ private class FakeCatalog : CatalogRepository {
 private class FakeSessions(var session: SessionInfo? = null, val open: () -> OpenOutcome = { OpenOutcome.Opened(SessionInfo("s", SessionStatus.AKTIF, 0, null)) }) : SessionRepository {
     val opens = mutableListOf<Pair<String, String>>()
     override fun current() = session
+    var stopError: String? = null
+    override fun stopOrders(actionId: String): String? = stopError
     override fun open(summary: OpeningSummary, actionId: String, sessionId: String): OpenOutcome { opens += actionId to sessionId; return open() }
 }
 
@@ -152,5 +154,29 @@ class ControllersTest {
         val c = pos(FakeCash(mutableListOf()))
         c.selectCategory("x"); assertTrue(c.state.menu.isEmpty())
         c.selectCategory("c"); c.search("kop"); assertEquals(1, c.state.menu.size)
+    }
+
+    @Test fun stopOrdersOnlyFlipsOnServerSuccessAndResumeIsRejected() {
+        val sessions = FakeSessions(); sessions.stopError = "Sesi bukan aktif."
+        val c = PosCashController(FakeCatalog(), FakeCash(mutableListOf()), sessions, Ids()).apply { load() }
+        c.confirmSwitch(); assertTrue(c.state.accepting); assertEquals("Sesi bukan aktif.", c.state.message)
+        sessions.stopError = null
+        c.confirmSwitch(); assertFalse(c.state.accepting)
+        c.confirmSwitch(); assertEquals("Belum tersedia di server.", c.state.message)
+    }
+
+    @Test fun closingRulesOrderCountThenBarriersThenPaper() {
+        val m = { n: Long -> "Rp$n" }
+        assertEquals("Sesuai", ClosingRules.delta(0, m))
+        assertEquals("+ Rp5", ClosingRules.delta(5, m))
+        assertEquals("\u2212 Rp5", ClosingRules.delta(-5, m))
+        assertEquals(250000L, ClosingRules.parse("250.000"))
+        assertEquals(null, ClosingRules.parse(""))
+        assertTrue(ClosingRules.validateCount("", 100, "")!!.contains("Rp0"))
+        assertTrue(ClosingRules.validateCount("90", 100, " ")!!.contains("alasan"))
+        assertEquals(null, ClosingRules.validateCount("100", 100, ""))
+        assertTrue(ClosingRules.validateFinal("100", 100, "", 2, true)!!.contains("pesanan aktif"))
+        assertTrue(ClosingRules.validateFinal("100", 100, "", 0, false)!!.contains("kertas"))
+        assertEquals(null, ClosingRules.validateFinal("100", 100, "", 0, true))
     }
 }

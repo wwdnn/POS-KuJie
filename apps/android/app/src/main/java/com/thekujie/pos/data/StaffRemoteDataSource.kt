@@ -50,8 +50,22 @@ class StaffRemoteDataSource(private val client: ApiClient) {
         return call("GET", "/operational-sessions/current") { session(it.getJSONObject("data")) }
     }
 
+    /** Stop-orders needs the session version, so read it fresh; a stale one is rejected by the server. */
+    fun stopOrders(actionId: String): String? {
+        val raw = call("GET", "/operational-sessions/current") { it.getJSONObject("data") } ?: return "Sesi tidak ditemukan."
+        val payload = JSONObject().put("session_id", raw.getString("session_id")).put("expected_version", raw.getLong("version"))
+        val body = JSONObject().put("action_id", actionId).put("type", "session.stop_orders")
+            .put("payload", payload).put("occurred_at", Instant.now().toString())
+        return when (val r = client.call("POST", "/api/v1/staff/actions", body) { }) {
+            is ApiResult.Success -> null
+            is ApiResult.HttpError -> r.message
+            is ApiResult.Conflict -> r.message
+            else -> "Jaringan bermasalah."
+        }
+    }
+
     fun openSession(actionId: String, sessionId: String, physicalRp: Long, reason: String?): ActionResult {
-        val payload = JSONObject().put("session_id", sessionId).put("physical_amount_rp", physicalRp)
+        val payload = JSONObject().put("session_id", sessionId).put("cash_account_id", "drawer").put("physical_amount_rp", physicalRp)
         reason?.let { payload.put("difference_reason", it) }
         val body = JSONObject().put("action_id", actionId).put("type", "session.open")
             .put("payload", payload).put("occurred_at", Instant.now().toString())
@@ -82,8 +96,10 @@ class StaffRemoteDataSource(private val client: ApiClient) {
     fun settings(): SettingsDto = client.call("GET", "/api/v1/staff/settings", parse = ApiParsers::settings).orThrow()
     fun catalog(): Catalog = client.call("GET", "/api/v1/customer/catalog", authenticated = false, parse = ApiParsers::catalog).orThrow()
     fun closingCheck(sessionId: String): ClosingCheck = call("GET", "/operational-sessions/$sessionId/closing-check", parse = ApiParsers::closingCheck)
-    fun recordCashCount(accountId: String, physicalRp: Long): CashCount =
-        call("POST", "/cash-counts", JSONObject().put("account_id", accountId).put("physical_amount_rp", physicalRp), ApiParsers::cashCount)
+    fun drawerBalance(): Long = call("GET", "/cash-accounts") { ApiParsers.accountBalance(it, "drawer") }
+    fun recordCashCount(accountId: String, physicalRp: Long, reason: String): CashCount =
+        call("POST", "/cash-counts", JSONObject().put("account_id", accountId).put("physical_amount_rp", physicalRp)
+            .put("count_type", "closing").put("difference_reason", reason), ApiParsers::cashCount)
     fun closeSession(sessionId: String, countId: String) {
         call("POST", "/operational-sessions/$sessionId/close",
             JSONObject().put("final_count_id", countId).put("declared_paper_entries_complete", true)) { }

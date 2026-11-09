@@ -142,3 +142,11 @@ Status verifikasi awal: unit test JVM ditulis tetapi belum dijalankan saat toolc
 - Lebar tersedia menentukan padding (22/15dp), lebar keranjang (315/280dp), jumlah kolom grid (2-3, min 150dp per kartu), dan tinggi foto kartu (100-168dp, rasio tetap, tanpa layout shift).
 - Tinggi panel mengikuti layar (min 601dp), jadi layar tinggi tidak menyisakan ruang kosong.
 - Diukur lewat uiautomator di HP: 685dp, 914dp, 1000dp+ lebar. Semua kartu, pagination, total, dan Pembayaran terjangkau.
+
+## T052 putaran 5: sesi, closing, gate, dan buka sesi mengikuti mockup
+- Popover akun, detail sesi, hentikan/lanjutkan pesanan, form Tutup sesi (saldo seharusnya, selisih langsung, alasan, centang kertas, Simpan hitung, Selesaikan closing, daftar pesanan penghalang, layar Sesi ditutup), gate POS (belum dibuka, dihentikan, ditutup), dan modal Buka sesi 2 langkah memakai ukuran mockup.
+- Hentikan pesanan memakai aksi server `session.stop_orders`; tampilan berubah hanya bila server sukses. Closing memakai `closing-check`, `cash-counts`, dan `session.close`.
+- Dialog yang berisi field: seluruh kartu bisa digulir, `adjustResize`, tanpa extract mode. Diukur di HP: angka ketikan terbaca di atas keyboard (uang fisik, kas awal, alasan selisih).
+- Bug diperbaiki: `session.open` kini mengirim `cash_account_id`; status sesi tidak lagi jatuh ke sesi lokal lama saat server `not_open`; shell refresh setelah hentikan pesanan dan closing.
+- Tertahan server: "Lanjutkan pesanan" (tidak ada aksi resume, ditolak "Belum tersedia di server") dan nama pembuka sesi (tidak disimpan, tampil tanpa nama). QRIS nonaktif di Android.
+- Belum diukur per elemen ke mockup: dialog closing/opening, portrait dan layar sempit; audit popup item/bayar/hapus/review/sukses.
