@@ -1,6 +1,7 @@
 package com.thekujie.pos.data.repository
 
 import com.thekujie.pos.application.AuthRepository
+import com.thekujie.pos.application.CashBookRepository
 import com.thekujie.pos.application.CashRepository
 import com.thekujie.pos.application.CatalogRepository
 import com.thekujie.pos.application.FulfillmentRepository
@@ -39,6 +40,7 @@ import com.thekujie.pos.domain.WorkGroupProgress
 import com.thekujie.pos.domain.WorkItem
 import com.thekujie.pos.domain.WorkOrder
 import java.time.Instant
+import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -90,6 +92,19 @@ class CatalogRepositoryImpl(private val remote: StaffRemoteDataSource, private v
         return runCatching { engine.push()[action.actionId]?.applied == true }.getOrDefault(false)
     }
     override fun settings(): PosSettings = remote.settings().let { PosSettings(it.cashRoundingMode, it.roundingMultipleRp, it.takeawayFeeRp) }
+}
+
+class CashBookRepositoryImpl(private val remote: StaffRemoteDataSource, private val engine: SyncEngine) : CashBookRepository {
+    override fun places() = remote.cashPlaces()
+    override fun moves() = remote.cashMoves()
+    override fun record(accountId: String, direction: String, amountRp: Long, reason: String): Boolean {
+        val action = engine.enqueue("cash.record_movement", JSONObject().put("account_id", accountId).put("direction", direction)
+            .put("amount_rp", amountRp).put("reason", reason).put("occurred_at", Instant.now().toString()))
+        return runCatching { engine.push()[action.actionId]?.applied == true }.getOrDefault(false)
+    }
+    override fun transfer(sourceId: String, destId: String, amountRp: Long, reason: String) =
+        remote.transferCash(UUID.randomUUID().toString(), sourceId, destId, amountRp, reason)
+    override fun count(accountId: String, physicalRp: Long, note: String) { remote.recordCashCount(accountId, physicalRp, note, "spot") }
 }
 
 class OrderRepositoryImpl(private val remote: StaffRemoteDataSource) : OrderRepository {

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import com.thekujie.pos.BuildConfig
 import com.thekujie.pos.application.AuthRepository
+import com.thekujie.pos.application.CashBookRepository
 import com.thekujie.pos.application.CashRepository
 import com.thekujie.pos.application.CatalogRepository
 import com.thekujie.pos.application.FulfillmentRepository
@@ -13,6 +14,7 @@ import com.thekujie.pos.application.PrintRepository
 import com.thekujie.pos.application.SessionRepository
 import com.thekujie.pos.application.SyncRepository
 import com.thekujie.pos.data.repository.AuthRepositoryImpl
+import com.thekujie.pos.data.repository.CashBookRepositoryImpl
 import com.thekujie.pos.data.repository.CashRepositoryImpl
 import com.thekujie.pos.data.repository.CatalogRepositoryImpl
 import com.thekujie.pos.data.repository.FulfillmentRepositoryImpl
@@ -31,6 +33,7 @@ class Repositories(remote: StaffRemoteDataSource, database: PosDatabase) {
     val payments: PaymentRepository = PaymentRepositoryImpl(remote)
     val fulfillment: FulfillmentRepository = FulfillmentRepositoryImpl(engine, database, remote)
     val cash: CashRepository = CashRepositoryImpl(remote, engine)
+    val cashBook: CashBookRepository = CashBookRepositoryImpl(remote, engine)
     val print: PrintRepository = PrintRepositoryImpl(database)
     val sync: SyncRepository = SyncRepositoryImpl(engine)
 }

@@ -106,9 +106,15 @@ class StaffRemoteDataSource(private val client: ApiClient) {
     fun catalog(): Catalog = client.call("GET", "/api/v1/customer/catalog", authenticated = false, parse = ApiParsers::catalog).orThrow()
     fun closingCheck(sessionId: String): ClosingCheck = call("GET", "/operational-sessions/$sessionId/closing-check", parse = ApiParsers::closingCheck)
     fun drawerBalance(): Long = call("GET", "/cash-accounts") { ApiParsers.accountBalance(it, "drawer") }
-    fun recordCashCount(accountId: String, physicalRp: Long, reason: String): CashCount =
+    fun cashPlaces() = call("GET", "/cash-accounts", parse = ApiParsers::cashPlaces)
+    fun cashMoves() = call("GET", "/cash-movements?limit=100", parse = ApiParsers::cashMoves)
+    fun transferCash(transferId: String, source: String, dest: String, amountRp: Long, reason: String) {
+        call("POST", "/cash-transfers", JSONObject().put("transfer_id", transferId).put("source_account_id", source)
+            .put("destination_account_id", dest).put("amount_rp", amountRp).put("reason", reason)) { }
+    }
+    fun recordCashCount(accountId: String, physicalRp: Long, reason: String, countType: String = "closing"): CashCount =
         call("POST", "/cash-counts", JSONObject().put("account_id", accountId).put("physical_amount_rp", physicalRp)
-            .put("count_type", "closing").put("difference_reason", reason), ApiParsers::cashCount)
+            .put("count_type", countType).put("difference_reason", reason), ApiParsers::cashCount)
     fun closeSession(sessionId: String, countId: String) {
         call("POST", "/operational-sessions/$sessionId/close",
             JSONObject().put("final_count_id", countId).put("declared_paper_entries_complete", true)) { }

@@ -116,6 +116,31 @@ class PosUi(val context: Context) {
         (v as? ViewGroup)?.let { g -> for (i in 0 until g.childCount) noExtractUi(g.getChildAt(i)) }
     }
 
+    /** Mockup `.kc-moneyinput`: "Rp" sign + 28sp digits grouped with dots as typed. */
+    fun moneyInput(description: String, onChange: () -> Unit = {}): Pair<View, EditText> {
+        val input = EditText(context).apply {
+            hint = "0"; setSingleLine(); includeFontPadding = false; background = null; setPadding(px(11), px(12), px(11), px(12))
+            textSize = sp(28); typeface = font(400); setTextColor(color(R.color.ink)); setHintTextColor(color(R.color.pos_hint))
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER; contentDescription = description
+            imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
+        }
+        input.addTextChangedListener(object : android.text.TextWatcher {
+            private var busy = false
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                if (busy) return
+                busy = true
+                val grouped = s.toString().filter(Char::isDigit).toLongOrNull()?.let { "%,d".format(it).replace(',', '.') }.orEmpty()
+                if (grouped != s.toString()) { input.setText(grouped); input.setSelection(grouped.length) }
+                busy = false; onChange()
+            }
+        })
+        val box = row(text("Rp", 19, R.color.so_money_sign, 800).also { it.layoutParams = lp(-2, -2, start = 14) }, input.also { it.layoutParams = lp(0, -2, weight = 1f) })
+            .apply { background = shape(R.color.paper, R.color.pos_money_line, 13, 1.5f) }
+        return box to input
+    }
+
     fun roundOutline(radius: Int) = object : ViewOutlineProvider() {
         override fun getOutline(view: View, outline: android.graphics.Outline) { outline.setRoundRect(0, 0, view.width, view.height, px(radius).toFloat()) }
     }
@@ -148,7 +173,7 @@ class PosUi(val context: Context) {
         return HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; addView(row) }
     }
 
-    fun pager(count: Int, page: Int, size: Int, topDp: Int, onPage: (Int) -> Unit): View {
+    fun pager(count: Int, page: Int, size: Int, topDp: Int, unit: String = "menu", onPage: (Int) -> Unit): View {
         val pages = maxOf(1, (count + size - 1) / size)
         val from = if (count == 0) 0 else page * size + 1
         val numbers = row()
@@ -160,7 +185,7 @@ class PosUi(val context: Context) {
         numbers.addView(square("‹", false, page > 0, page - 1), lp(px(35), px(35)))
         for (i in 0 until pages) numbers.addView(square("${i + 1}", i == page, true, i), lp(px(35), px(35), start = 5))
         numbers.addView(square("›", false, page < pages - 1, page + 1), lp(px(35), px(35), start = 5))
-        return row(text("$from–${minOf(count, (page + 1) * size)} dari $count menu", 11, R.color.muted), spacer(), numbers).apply { setPadding(0, px(topDp), 0, 0) }
+        return row(text("$from–${minOf(count, (page + 1) * size)} dari $count $unit", 11, R.color.muted), spacer(), numbers).apply { setPadding(0, px(topDp), 0, 0) }
     }
 
     private companion object {

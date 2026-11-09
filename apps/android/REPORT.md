@@ -182,3 +182,12 @@ Status verifikasi awal: unit test JVM ditulis tetapi belum dijalankan saat toolc
 - Helper bersama dipindah ke `PosUi` (foto, chip, pager, empty state) dipakai POS dan Menu.
 - Belum: server tanpa endpoint staf katalog, jadi Nonaktif selalu 0 dan editor admin (Ubah, Menu baru, Grup pilihan) hanya penanda "menyusul". Portrait/sempit belum diaudit.
 - Test: `MenuControllerTest`.
+
+## T055: Kas
+
+- Halaman Kas sesuai mockup: tiga kartu tempat uang (Kas kafe, Kas kasir, QRIS), jejak uang dengan cari, Sesi ini/Semua, filter jenis, dan detail baris.
+- Popup Catat pergerakan uang (masuk, keluar, pindah) → Periksa catatan → simpan; popup Catat hasil hitung; menu Pilihan kas. Input nominal berkelompok titik, tetap terlihat di atas keyboard (uiautomator `[392,320][1574,462]`).
+- Catat uang masuk/keluar lewat outbox `cash.record_movement`; Pindah uang dan Hitung fisik wajib online.
+- Uji HP lawan server nyata: Uang keluar Rp25.000 → saldo Laci Rp4.108.000 jadi Rp4.083.000, baris jejak 4 jadi 5.
+- Belum: kartu QRIS (Rp— karena server belum punya sumber), Rekap periode, Tambah tempat uang, Ringkasan uang (tampil toast "menyusul"). Pindah uang belum diuji di HP.
+- Gate: unit test, lint, release, `make lint` bersih.

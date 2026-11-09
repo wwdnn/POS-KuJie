@@ -1,5 +1,7 @@
 package com.thekujie.pos.data
 
+import com.thekujie.pos.domain.CashMove
+import com.thekujie.pos.domain.CashPlace
 import com.thekujie.pos.domain.Catalog
 import com.thekujie.pos.domain.MenuCategory
 import com.thekujie.pos.domain.MenuEntry
@@ -28,6 +30,18 @@ object ApiParsers {
     /** Balance of one cash account from the accounts list. */
     fun accountBalance(root: JSONObject, id: String): Long = root.optJSONArray("data").let { a ->
         (0 until (a?.length() ?: 0)).map { a!!.getJSONObject(it) }.firstOrNull { it.optString("cash_account_id") == id }?.optLong("balance_rp") ?: 0L
+    }
+
+    fun cashPlaces(root: JSONObject): List<CashPlace> = root.getJSONArray("data").let { a ->
+        (0 until a.length()).map { a.getJSONObject(it) }.map { CashPlace(it.getString("cash_account_id"), it.getString("name"), it.optLong("balance_rp")) }
+    }
+
+    fun cashMoves(root: JSONObject): List<CashMove> = root.getJSONObject("data").getJSONArray("items").let { a ->
+        (0 until a.length()).map { a.getJSONObject(it) }.map {
+            CashMove(it.getString("movement_id"), it.getString("account_id"), it.optString("operational_session_id"), it.getString("direction"),
+                it.getLong("amount_rp"), it.getString("kind"), it.optString("reason"), it.optString("recorded_by"), it.optString("role"),
+                java.time.OffsetDateTime.parse(it.getString("occurred_at")))
+        }
     }
 
     fun cashCount(root: JSONObject) = CashCount(root.getJSONObject("data").getString("count_id"))

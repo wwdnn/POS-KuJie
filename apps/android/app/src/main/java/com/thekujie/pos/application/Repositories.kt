@@ -75,6 +75,16 @@ interface CashRepository {
     fun close(sessionId: String, countId: String)
 }
 
+/** Cash page: ledger reads, manual movements (outbox), transfers and spot counts (online only, two sides commit together). */
+interface CashBookRepository {
+    fun places(): List<com.thekujie.pos.domain.CashPlace>
+    fun moves(): List<com.thekujie.pos.domain.CashMove>
+    /** Queues under one action id and tries to send; true when the server applied it. */
+    fun record(accountId: String, direction: String, amountRp: Long, reason: String): Boolean
+    fun transfer(sourceId: String, destId: String, amountRp: Long, reason: String)
+    fun count(accountId: String, physicalRp: Long, note: String)
+}
+
 interface PrintRepository {
     fun queue(order: WorkOrder, group: WorkGroupProgress, lines: List<String>, reprint: Boolean)
     fun markPrinted(order: WorkOrder, group: WorkGroupProgress)
