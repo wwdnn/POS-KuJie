@@ -853,7 +853,7 @@ Filter O(N) diterima sampai 500 item; debounce 150 ms bila dataset melampaui itu
 - crash-free session target >=99,9%
 - alert bila outbox >100 atau oldest pending >5 menit
 
-Network, Room, parsing, dan printer selalu di thread background. Respons async memakai request ID agar hasil lama tidak menimpa state baru.
+Network, Room, parsing, dan printer selalu di thread background. Respons async memakai request ID agar hasil lama tidak menimpa state baru. Semua input pencarian Android memakai debounce 150 ms agar render atau request tidak berjalan pada setiap karakter dan fokus keyboard tetap dipertahankan.
 
 ## 13. Observability
 

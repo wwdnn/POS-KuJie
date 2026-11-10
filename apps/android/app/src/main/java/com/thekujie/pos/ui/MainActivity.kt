@@ -12,6 +12,8 @@ import com.thekujie.pos.application.MainController
 import com.thekujie.pos.application.MainState
 import com.thekujie.pos.application.PosCashController
 import com.thekujie.pos.application.CashController
+import com.thekujie.pos.application.HistoryController
+import com.thekujie.pos.application.SettingsController
 import com.thekujie.pos.application.MenuController
 import com.thekujie.pos.application.WorkQueueController
 import java.time.LocalTime
@@ -42,6 +44,10 @@ class MainActivity : Activity() {
     private var menuController: MenuController? = null
     private var cash: CashPanel? = null
     private var cashController: CashController? = null
+    private var history: HistoryPanel? = null
+    private var historyController: HistoryController? = null
+    private var settings: SettingsPanel? = null
+    private var settingsController: SettingsController? = null
     private val rupiah = NumberFormat.getCurrencyInstance(Locale.forLanguageTag("id-ID"))
 
     private val nav = mapOf(
@@ -80,11 +86,17 @@ class MainActivity : Activity() {
         findViewById<View>(R.id.menu_host).visibility = if (onMenu) View.VISIBLE else View.GONE
         val onCash = controller.state.destination == Destination.CASH && controller.state.hasAccess
         findViewById<View>(R.id.cash_host).visibility = if (onCash) View.VISIBLE else View.GONE
-        findViewById<View>(R.id.panel_scroll).visibility = if (onPos || onQueue || onMenu || onCash) View.GONE else View.VISIBLE
+        val onHistory = controller.state.destination == Destination.HISTORY && controller.state.hasAccess
+        findViewById<View>(R.id.history_host).visibility = if (onHistory) View.VISIBLE else View.GONE
+        val onSettings = controller.state.destination == Destination.SETTINGS && controller.state.hasAccess
+        findViewById<View>(R.id.settings_host).visibility = if (onSettings) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.panel_scroll).visibility = if (onPos || onQueue || onMenu || onCash || onHistory || onSettings) View.GONE else View.VISIBLE
         if (onPos) startPos() else stopPos()
         if (onQueue) startQueue() else stopQueue()
         if (onMenu) startMenu() else stopMenu()
         if (onCash) startCash() else stopCash()
+        if (onHistory) startHistory() else stopHistory()
+        if (onSettings) startSettings() else stopSettings()
         pos?.let { panel ->
             panel.status = state.status
             panel.canOpen = state.canOpen
@@ -147,9 +159,38 @@ class MainActivity : Activity() {
         panel.start()
     }
 
+    private fun startHistory() {
+        if (history != null) return
+        val historyController = HistoryController(PosServices.repositories(this).history, executor.runner())
+        val panel = HistoryPanel(this, historyController, findViewById<FrameLayout>(R.id.history_host))
+        this.historyController = historyController; history = panel
+        bind(historyController, panel::render)
+        panel.start()
+    }
+
+    private fun startSettings() {
+        if (settings != null) return
+        val repositories = PosServices.repositories(this)
+        val settingsController = SettingsController(repositories.catalog, repositories.sync, executor.runner())
+        val panel = SettingsPanel(this, settingsController, findViewById<FrameLayout>(R.id.settings_host)) { controller.state.staff }
+        this.settingsController = settingsController; settings = panel
+        bind(settingsController, panel::render)
+        panel.start()
+    }
+
+    private fun stopSettings() {
+        settingsController?.onState = {}
+        settings?.dismiss(); settings = null; settingsController = null
+    }
+
+    private fun stopHistory() {
+        historyController?.onState = {}
+        history?.stop(); history = null; historyController = null
+    }
+
     private fun stopCash() {
         cashController?.onState = {}
-        cash?.dismiss(); cash = null; cashController = null
+        cash?.stop(); cash = null; cashController = null
     }
 
     private fun stopMenu() {
@@ -221,7 +262,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        stopPos(); stopQueue(); stopMenu(); stopCash()
+        stopPos(); stopQueue(); stopMenu(); stopCash(); stopHistory(); stopSettings()
         executor.shutdown()
         super.onDestroy()
     }

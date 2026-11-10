@@ -5,6 +5,7 @@ import com.thekujie.pos.application.CashBookRepository
 import com.thekujie.pos.application.CashRepository
 import com.thekujie.pos.application.CatalogRepository
 import com.thekujie.pos.application.FulfillmentRepository
+import com.thekujie.pos.application.HistoryRepository
 import com.thekujie.pos.application.OrderRepository
 import com.thekujie.pos.application.PaymentRepository
 import com.thekujie.pos.application.PrintRepository
@@ -92,6 +93,15 @@ class CatalogRepositoryImpl(private val remote: StaffRemoteDataSource, private v
         return runCatching { engine.push()[action.actionId]?.applied == true }.getOrDefault(false)
     }
     override fun settings(): PosSettings = remote.settings().let { PosSettings(it.cashRoundingMode, it.roundingMultipleRp, it.takeawayFeeRp) }
+}
+
+class HistoryRepositoryImpl(private val remote: StaffRemoteDataSource) : HistoryRepository {
+    override fun page(query: String, refundOnly: Boolean, cursor: String?) = remote.transactions(query, refundOnly, cursor)
+    override fun order(code: String) = remote.order(code)
+    override fun refunds(orderId: String) = remote.refunds(orderId)
+    override fun completeRefund(refundId: String, method: String, reference: String) {
+        remote.completeRefund(refundId, method, reference, if (method == "cash") "drawer" else "")
+    }
 }
 
 class CashBookRepositoryImpl(private val remote: StaffRemoteDataSource, private val engine: SyncEngine) : CashBookRepository {

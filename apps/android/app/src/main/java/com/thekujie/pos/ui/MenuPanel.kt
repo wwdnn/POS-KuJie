@@ -2,10 +2,8 @@ package com.thekujie.pos.ui
 
 import android.app.Activity
 import android.app.Dialog
-import android.text.Editable
 import android.text.InputType
 import android.text.TextUtils
-import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -38,7 +36,8 @@ class MenuPanel(private val activity: Activity, private val controller: MenuCont
     private var lastMessage = ""
 
     fun start() = controller.load()
-    fun dismiss() { detailDialog?.dismiss() }
+    fun dismiss() { cancelSearch(); detailDialog?.dismiss() }
+    private var cancelSearch = {}
 
     fun render(state: MenuState) {
         if (!built) build(state)
@@ -70,11 +69,7 @@ class MenuPanel(private val activity: Activity, private val controller: MenuCont
             inputType = InputType.TYPE_CLASS_TEXT
             imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI or android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
             setOnEditorActionListener { v, _, _ -> v.clearFocus(); (activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(v.windowToken, 0); true }
-            addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                override fun afterTextChanged(s: Editable?) = controller.search(s.toString())
-            })
+            cancelSearch = onDebouncedTextChange(SEARCH_DELAY_MS, controller::search)
         }
         val box = ui.row(ui.icon(R.drawable.ic_search, R.color.ink, 19), search.also { it.layoutParams = ui.lp(0, -2, start = 8, weight = 1f) }).apply {
             background = ui.shape(R.color.paper, R.color.line, 14); setPadding(ui.px(12), 0, ui.px(12), 0)

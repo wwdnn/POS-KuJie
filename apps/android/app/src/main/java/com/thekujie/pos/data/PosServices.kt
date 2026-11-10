@@ -8,6 +8,7 @@ import com.thekujie.pos.application.CashBookRepository
 import com.thekujie.pos.application.CashRepository
 import com.thekujie.pos.application.CatalogRepository
 import com.thekujie.pos.application.FulfillmentRepository
+import com.thekujie.pos.application.HistoryRepository
 import com.thekujie.pos.application.OrderRepository
 import com.thekujie.pos.application.PaymentRepository
 import com.thekujie.pos.application.PrintRepository
@@ -18,6 +19,7 @@ import com.thekujie.pos.data.repository.CashBookRepositoryImpl
 import com.thekujie.pos.data.repository.CashRepositoryImpl
 import com.thekujie.pos.data.repository.CatalogRepositoryImpl
 import com.thekujie.pos.data.repository.FulfillmentRepositoryImpl
+import com.thekujie.pos.data.repository.HistoryRepositoryImpl
 import com.thekujie.pos.data.repository.OrderRepositoryImpl
 import com.thekujie.pos.data.repository.PaymentRepositoryImpl
 import com.thekujie.pos.data.repository.PrintRepositoryImpl
@@ -34,6 +36,7 @@ class Repositories(remote: StaffRemoteDataSource, database: PosDatabase) {
     val fulfillment: FulfillmentRepository = FulfillmentRepositoryImpl(engine, database, remote)
     val cash: CashRepository = CashRepositoryImpl(remote, engine)
     val cashBook: CashBookRepository = CashBookRepositoryImpl(remote, engine)
+    val history: HistoryRepository = HistoryRepositoryImpl(remote)
     val print: PrintRepository = PrintRepositoryImpl(database)
     val sync: SyncRepository = SyncRepositoryImpl(engine)
 }

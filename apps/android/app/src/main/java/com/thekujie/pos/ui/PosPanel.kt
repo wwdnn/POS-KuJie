@@ -47,9 +47,11 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
             hint = "Cari menu favorit pelanggan…"; contentDescription = "Cari menu"; setSingleLine(); background = null; setPadding(0, 0, 0, 0)
             textSize = ui.sp(12); setTextColor(ui.color(R.color.ink)); setHintTextColor(ui.color(R.color.pos_hint))
             inputType = InputType.TYPE_CLASS_TEXT
-            addTextChangedListener(afterChange { controller.search(it) })
+            cancelSearch = onDebouncedTextChange(SEARCH_DELAY_MS, controller::search)
         }
     }
+
+    private var cancelSearch = {}
 
     private var compact = false
     private var columns = 3
@@ -64,6 +66,10 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
 
     fun render(state: PosState) {
         if (!built) build()
+        search.keepFocusAcross { draw(state) }
+    }
+
+    private fun draw(state: PosState) {
         body.removeAllViews()
         if (status != com.thekujie.pos.domain.SessionStatus.AKTIF || !state.accepting) {
             val stopped = status == com.thekujie.pos.domain.SessionStatus.BERHENTI_MENERIMA || status == com.thekujie.pos.domain.SessionStatus.CLOSING_TERTUNDA
@@ -113,7 +119,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         closedShown = closed
     }
 
-    fun dismiss() { itemDialog?.dismiss(); payDialog?.dismiss(); removeDialog?.dismiss(); reviewDialog?.dismiss(); resultDialog?.dismiss() }
+    fun dismiss() { cancelSearch(); itemDialog?.dismiss(); payDialog?.dismiss(); removeDialog?.dismiss(); reviewDialog?.dismiss(); resultDialog?.dismiss() }
 
     private fun syncDialogs(state: PosState) {
         val draft = state.item

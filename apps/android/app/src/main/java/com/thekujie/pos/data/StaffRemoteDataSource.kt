@@ -98,7 +98,7 @@ class StaffRemoteDataSource(private val client: ApiClient) {
     fun latePayment(id: String, reference: String, amountRp: Long): QrisOrder = call("POST", "/orders/$id/late-payment", JSONObject().put("provider_reference", reference).put("amount_rp", amountRp)) { QrisOrderParser.verified(it) }
     fun linkDoublePayment(id: String, reference: String): QrisOrder = call("POST", "/orders/$id/link-double-payment", JSONObject().put("provider_reference", reference)) { QrisOrderParser.verified(it) }
     fun refunds(id: String): List<QrisRefund> = call("GET", "/orders/$id/refunds") { QrisRefundParser.list(it) }
-    fun completeRefund(id: String, method: String, ref: String): QrisRefund = call("POST", "/refunds/$id/complete", JSONObject().put("method", method).put("ref", ref)) { QrisRefundParser.completed(it) }
+    fun completeRefund(id: String, method: String, ref: String, cashAccountId: String = ""): QrisRefund = call("POST", "/refunds/$id/complete", JSONObject().put("method", method).put("ref", ref).put("cash_account_id", cashAccountId)) { QrisRefundParser.completed(it) }
     fun addCorrection(id: String, reason: String, kind: String, amountRp: Long, itemLines: String): QrisOrder = call("POST", "/orders/$id/corrections",
         JSONObject().put("reason", reason).put("kind", kind).put("amount_rp", amountRp).put("item_lines", itemLines)) { QrisOrderParser.updated(it) }
 
@@ -107,6 +107,9 @@ class StaffRemoteDataSource(private val client: ApiClient) {
     fun closingCheck(sessionId: String): ClosingCheck = call("GET", "/operational-sessions/$sessionId/closing-check", parse = ApiParsers::closingCheck)
     fun drawerBalance(): Long = call("GET", "/cash-accounts") { ApiParsers.accountBalance(it, "drawer") }
     fun cashPlaces() = call("GET", "/cash-accounts", parse = ApiParsers::cashPlaces)
+    fun transactions(query: String, refundOnly: Boolean, cursor: String?, limit: Int = 50) = call("GET",
+        "/transactions?limit=$limit&q=${URLEncoder.encode(query, "UTF-8")}" + (if (refundOnly) "&refund=pending" else "") +
+            (cursor?.let { "&cursor=" + URLEncoder.encode(it, "UTF-8") } ?: ""), parse = ApiParsers::transactions)
     fun cashMoves() = call("GET", "/cash-movements?limit=100", parse = ApiParsers::cashMoves)
     fun transferCash(transferId: String, source: String, dest: String, amountRp: Long, reason: String) {
         call("POST", "/cash-transfers", JSONObject().put("transfer_id", transferId).put("source_account_id", source)

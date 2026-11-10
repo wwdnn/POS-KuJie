@@ -218,3 +218,28 @@ Aturan satu untuk semua popup: footer rata kanan, tombol sekunder (Batal, Belum,
 - Panel keranjang tidak lagi terpotong: tinggi minimal 480dp, halaman discroll, daftar baris scroll di dalam panel, Total dan Pembayaran selalu di bawah panel.
 - "Ubah pilihan" dan kotak jumlah 48dp (sebelumnya 26dp dan 40dp).
 - Diukur: setelah scroll, Pembayaran 48dp penuh terlihat; stepper 48x48dp.
+
+## Debounce pencarian Android
+
+- Seluruh input pencarian di POS, Menu, Kas, dan Riwayat menunggu 150 ms setelah ketikan terakhir sebelum memfilter atau meminta data.
+- Input tidak melepas fokus saat debounce berjalan, jadi keyboard tetap terbuka selama pengguna mengetik.
+- Uji instrumented di SM-A325F Android 13 membuktikan tiga perubahan teks cepat hanya menghasilkan satu pencarian akhir setelah jeda dan tidak memanggil `clearFocus`.
+
+## T056: Riwayat
+Data nyata dari `GET /api/v1/staff/transactions` (kasir dan admin, keyset cursor, pencarian, filter refund). Diukur di SM-A325F (914x411dp).
+
+- Tabel transaksi, pencarian, filter "Refund menunggu", "Muat lagi", detail transaksi, dan konfirmasi refund via endpoint yang sudah ada.
+- Pencarian cocok ke kode transaksi, meja, dan nomor antrean (`A-02`). Sebelumnya antrean tidak terbaca dan pesanan tanpa meja tidak pernah cocok; kini ada tes server.
+- Semua target tap 48dp (sidebar, profil, chip filter, wadah pencarian 126px, baris, Tutup, footer detail).
+- Footer popup detail menempel di bawah dan tidak ikut scroll; sebelumnya "Catat masalah" dan "Cetak struk" terdorong keluar layar. `PosUi.dialog(pinned=)` dipakai.
+- Belum ada: cetak ulang (T059) dan "Catat masalah" (belum ada `order.record_issue`). Tombol menampilkan pesan menyusul, tidak memalsukan aksi.
+- Uji refund di HP dilewati atas permintaan pengguna: tidak ada refund pending di DB dev. Alurnya dicakup tes otomatis server dan `HistoryControllerTest`.
+- Portrait tidak berlaku: aplikasi dikunci landscape.
+
+## T057: Setting (tahap awal)
+Enam bagian di rel kiri: User, Kategori, Group kerja, Pembulatan, Printer, Sinkronisasi.
+
+- User menampilkan akun yang sedang login. Kategori, group kerja, dan pembulatan dibaca dari katalog dan pengaturan server.
+- Sinkronisasi: jumlah perubahan menunggu dan tombol "Sinkronkan sekarang" (kirim antrean lokal).
+- Printer: status "Belum terhubung" apa adanya, menunggu T059.
+- Belum ada: kelola user, kategori, group kerja, dan ubah pembulatan (butuh endpoint server baru, menunggu keputusan).

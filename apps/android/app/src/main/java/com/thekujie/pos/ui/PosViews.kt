@@ -128,14 +128,17 @@ class PosUi(val context: Context) {
     ).apply { setPadding(0, 0, 0, px(3)) }
 
     /** Custom-view dialog: scrolls as one card and keeps typed text visible above the keyboard. */
-    fun dialog(content: View, widthDp: Int, scroll: Boolean = true): Dialog = Dialog(context).apply {
+    fun dialog(content: View, widthDp: Int, scroll: Boolean = true, pinned: View? = null): Dialog = Dialog(context).apply {
         requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
-        setContentView(if (scroll) ScrollView(context).apply { addView(content) } else content)
+        val body = if (scroll) ScrollView(context).apply { addView(content) } else content
+        // `pinned` (e.g. footer) stays visible below the scrolling body, so the main action is never off screen.
+        setContentView(if (pinned == null) body else column(body.also { it.layoutParams = lp(-1, 0, weight = 1f) }, pinned).apply { background = shape(R.color.paper, radius = 25); clipChildren = true; outlineProvider = roundOutline(25); clipToOutline = true })
         window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         window?.setLayout(minOf(px(widthDp), (context.resources.displayMetrics.widthPixels * 0.94f).toInt()), -2)
         setCanceledOnTouchOutside(false)
         noExtractUi(content)
+        pinned?.let(::noExtractUi)
     }
 
     /** Landscape keyboards go fullscreen and hide the dialog; keep typed text visible in place. */

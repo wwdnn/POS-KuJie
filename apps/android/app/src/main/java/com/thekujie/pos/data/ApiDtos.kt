@@ -44,6 +44,15 @@ object ApiParsers {
         }
     }
 
+    fun transactions(root: JSONObject): com.thekujie.pos.domain.TransactionPage = root.getJSONObject("data").let { d ->
+        val a = d.getJSONArray("items")
+        com.thekujie.pos.domain.TransactionPage((0 until a.length()).map { a.getJSONObject(it) }.map {
+            com.thekujie.pos.domain.Transaction(it.getString("order_id"), it.getString("order_code"), it.optString("table_name"), it.optInt("queue_number"),
+                it.optString("service_type"), it.optString("order_status"), it.optString("method"), it.getLong("total_rp"),
+                it.optLong("refund_pending_rp"), it.optLong("refund_done_rp"), java.time.OffsetDateTime.parse(it.getString("created_at")))
+        }, if (d.isNull("next_cursor")) null else d.getString("next_cursor"))
+    }
+
     fun cashCount(root: JSONObject) = CashCount(root.getJSONObject("data").getString("count_id"))
 
     /** Active items only; sold-out ones stay listed but flagged. Inactive options are dropped. */

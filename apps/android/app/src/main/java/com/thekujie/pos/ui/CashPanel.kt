@@ -2,9 +2,7 @@ package com.thekujie.pos.ui
 
 import android.app.Activity
 import android.app.Dialog
-import android.text.Editable
 import android.text.InputType
-import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.widget.EditText
@@ -46,6 +44,8 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
 
     fun start() = controller.load()
     fun dismiss() { dialog?.dismiss(); dialog = null }
+    fun stop() { cancelSearch(); dismiss() }
+    private var cancelSearch = {}
 
     fun render(state: CashState) {
         if (!built) build()
@@ -54,10 +54,12 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
         error?.text = state.error
         if (state.message.isNotEmpty() && state.message != lastMessage) { Toast.makeText(activity, state.message, Toast.LENGTH_SHORT).show(); controller.clearMessage() }
         lastMessage = state.message
-        dynamic.removeAllViews()
-        dynamic.addView(header(state), ui.lp(-1, -2))
-        dynamic.addView(places(state), ui.lp(-1, -2, top = 10))
-        dynamic.addView(history(state), ui.lp(-1, -2, top = 12))
+        search.keepFocusAcross {
+            dynamic.removeAllViews()
+            dynamic.addView(header(state), ui.lp(-1, -2))
+            dynamic.addView(places(state), ui.lp(-1, -2, top = 10))
+            dynamic.addView(history(state), ui.lp(-1, -2, top = 12))
+        }
     }
 
     private fun build() {
@@ -161,11 +163,7 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
             textSize = ui.sp(10); typeface = ui.font(800); setTextColor(ui.color(R.color.ink)); setHintTextColor(ui.color(R.color.pos_hint)); inputType = InputType.TYPE_CLASS_TEXT
             imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI or android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
             setOnEditorActionListener { v, _, _ -> v.clearFocus(); (activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(v.windowToken, 0); true }
-            if (tag == null) { tag = true; addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                override fun afterTextChanged(s: Editable?) { if (s.toString() != controller.state.query) controller.search(s.toString()) }
-            }) }
+            if (tag == null) { tag = true; cancelSearch = onDebouncedTextChange(SEARCH_DELAY_MS) { if (it != controller.state.query) controller.search(it) } }
             (parent as? android.view.ViewGroup)?.removeView(this)
         }
         return ui.row(ui.icon(R.drawable.ic_search, R.color.ink, 15), search.also { it.layoutParams = ui.lp(0, -2, start = 8, weight = 1f) }).apply {

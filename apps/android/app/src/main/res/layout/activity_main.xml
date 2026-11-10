@@ -88,6 +88,10 @@
             android:visibility="gone" />
         <FrameLayout android:id="@+id/cash_host" android:layout_width="match_parent" android:layout_height="match_parent"
             android:visibility="gone" />
+        <FrameLayout android:id="@+id/history_host" android:layout_width="match_parent" android:layout_height="match_parent"
+            android:visibility="gone" />
+        <FrameLayout android:id="@+id/settings_host" android:layout_width="match_parent" android:layout_height="match_parent"
+            android:visibility="gone" />
         <ScrollView android:id="@+id/panel_scroll" android:layout_width="match_parent" android:layout_height="match_parent">
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:orientation="vertical" android:padding="@dimen/space_5">

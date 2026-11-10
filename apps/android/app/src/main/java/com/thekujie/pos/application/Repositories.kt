@@ -76,6 +76,14 @@ interface CashRepository {
 }
 
 /** Cash page: ledger reads, manual movements (outbox), transfers and spot counts (online only, two sides commit together). */
+interface HistoryRepository {
+    fun page(query: String, refundOnly: Boolean, cursor: String?): com.thekujie.pos.domain.TransactionPage
+    fun order(code: String): QrisOrder
+    fun refunds(orderId: String): List<QrisRefund>
+    /** [method] is "cash" (paid out of the drawer) or "qris" (transfer, needs a reference). */
+    fun completeRefund(refundId: String, method: String, reference: String)
+}
+
 interface CashBookRepository {
     fun places(): List<com.thekujie.pos.domain.CashPlace>
     fun moves(): List<com.thekujie.pos.domain.CashMove>
