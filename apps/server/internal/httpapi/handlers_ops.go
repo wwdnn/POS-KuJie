@@ -12,6 +12,7 @@ import (
 func (a *API) mountOps(mux *http.ServeMux) {
 	mux.HandleFunc("GET /readyz", a.readyz)
 	mux.HandleFunc("GET /api/v1/staff/history", a.history)
+	mux.HandleFunc("GET /api/v1/staff/transactions", a.staffTransactions)
 	mux.HandleFunc("POST /api/v1/admin/sessions/{session_id}/export", a.exportSession)
 	mux.HandleFunc("POST /api/v1/admin/backups", a.runBackup)
 	mux.HandleFunc("GET /api/v1/admin/operations/status", a.operationsStatus)

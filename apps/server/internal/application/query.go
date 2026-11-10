@@ -23,6 +23,7 @@ type QueryRepository interface {
 	OrderByCode(ctx context.Context, code string) (*domain.Order, error)
 	OrdersByStatus(ctx context.Context, status domain.OrderStatus) ([]*domain.Order, error)
 	OrdersByCustomerSession(ctx context.Context, customerSessionID string, after *Cursor, limit int) ([]*domain.Order, error)
+	Transactions(ctx context.Context, filter TransactionFilter, after *Cursor, limit int) ([]TransactionRow, error)
 	PaymentsForOrder(ctx context.Context, orderID string) ([]domain.Payment, error)
 	PaymentsForOperationalSession(ctx context.Context, sessionID string) ([]domain.Payment, error)
 	RefundsForOperationalSession(ctx context.Context, sessionID string) ([]domain.Refund, error)
@@ -290,4 +291,43 @@ func (s *QueryService) Receipt(ctx context.Context, orderID, customerSessionID s
 		return nil
 	})
 	return result, err
+}
+
+// TransactionRow is one line of the staff Riwayat list: an order that took money.
+type TransactionRow struct {
+	OrderID         string    `json:"order_id"`
+	Code            string    `json:"order_code"`
+	Table           string    `json:"table_name"`
+	QueueNumber     int64     `json:"queue_number"`
+	ServiceType     string    `json:"service_type"`
+	Status          string    `json:"order_status"`
+	Method          string    `json:"method"`
+	TotalRp         int64     `json:"total_rp"`
+	RefundPendingRp int64     `json:"refund_pending_rp"`
+	RefundDoneRp    int64     `json:"refund_done_rp"`
+	CreatedAt       time.Time `json:"created_at"`
+}
+
+// TransactionFilter narrows the list: Search matches code or table name,
+// RefundPending keeps only orders with money still owed back.
+type TransactionFilter struct {
+	Search        string
+	RefundPending bool
+}
+
+// Transactions pages paid orders newest first. It reads limit+1 rows to learn
+// whether another page exists without a count query.
+func (s *QueryService) Transactions(ctx context.Context, filter TransactionFilter, after *Cursor, limit int) (rows []TransactionRow, next *Cursor, err error) {
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
+		rows, err = s.repository.Transactions(ctx, filter, after, limit+1)
+		if err == nil && len(rows) > limit {
+			rows = rows[:limit]
+			next = &Cursor{At: rows[limit-1].CreatedAt, ID: rows[limit-1].OrderID}
+		}
+		return err
+	})
+	return rows, next, err
 }

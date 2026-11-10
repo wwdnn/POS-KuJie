@@ -3,6 +3,7 @@ package httpapi
 import (
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/thekujie/server/internal/application"
@@ -90,4 +91,30 @@ func (a *API) staffOrderByCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respond(w, r, 200, order)
+}
+
+// staffTransactions is the Riwayat list. Both roles read it: it shows what the
+// cashier already handled, and acting on a refund stays behind its own endpoint.
+func (a *API) staffTransactions(w http.ResponseWriter, r *http.Request) {
+	if _, _, ok := a.auth(w, r); !ok {
+		return
+	}
+	limit, after, ok := pageParams(w, r)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	rows, next, err := a.services.Query.Transactions(r.Context(), application.TransactionFilter{
+		Search: strings.TrimSpace(q.Get("q")), RefundPending: q.Get("refund") == "pending",
+	}, after, limit)
+	if err != nil {
+		a.logger.Error("transactions failed", "error", err)
+		problem(w, 500, "INTERNAL_ERROR", "Kesalahan server", "Riwayat tidak dapat dibaca.")
+		return
+	}
+	out := map[string]any{"items": rows, "next_cursor": nil}
+	if next != nil {
+		out["next_cursor"] = signCursor(*next)
+	}
+	respond(w, r, 200, out)
 }
