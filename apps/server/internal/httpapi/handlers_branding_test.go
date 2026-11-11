@@ -351,7 +351,7 @@ func TestReceiptTemplateDefaultsRolesValidationAndConflict(t *testing.T) {
 	if rec := doRequest(t, h, "PUT", "/api/v1/staff/settings/receipt-template", admin, `{"paper_mm":58}`); rec.Code != 400 {
 		t.Fatalf("missing fields = %d", rec.Code)
 	}
-	if rec := putTemplate(t, h, admin, map[string]any{"cafe_name": strings.Repeat("é", 40), "footer": strings.Repeat("é", 200)}); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"revision":1`) {
+	if rec := putTemplate(t, h, admin, map[string]any{"paper_mm": 80, "cafe_name": strings.Repeat("é", 40), "footer": strings.Repeat("é", 200)}); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"revision":1`) {
 		t.Fatalf("limits (runes) = %d %s", rec.Code, rec.Body.String())
 	}
 	if rec := putTemplate(t, h, admin, map[string]any{"expected_revision": 0}); rec.Code != 409 || !strings.Contains(rec.Body.String(), "REVISION_CONFLICT") {

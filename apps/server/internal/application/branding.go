@@ -18,7 +18,8 @@ var (
 )
 
 const (
-	MaxReceiptLineRunes   = 40
+	MaxReceiptLineRunes   = 40 // 80 mm paper
+	MaxReceipt58LineRunes = 32 // 58 mm paper
 	MaxReceiptAddressRows = 4
 	MaxReceiptFooterRunes = 200
 	MaxReceiptLogoBytes   = 200 << 10
@@ -108,7 +109,7 @@ func (s *BrandingService) QRIS(ctx context.Context) (result *QRISSetting, err er
 // an orphan (kept for the retention period); orders already created keep nothing of it. O(1)+orphan sweep.
 func (s *BrandingService) SetQRIS(ctx context.Context, mediaID, merchant, actorID, actorRole string) (result QRISSetting, err error) {
 	merchant = strings.TrimSpace(merchant)
-	if n := utf8.RuneCountInString(merchant); !mediaIDPattern(mediaID) || n < 1 || n > MaxMerchantNameRunes || hasControl(merchant, false) {
+	if !mediaIDPattern(mediaID) || !ValidMerchantName(merchant) {
 		return result, ErrInvalidBranding
 	}
 	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
@@ -126,6 +127,20 @@ func (s *BrandingService) SetQRIS(ctx context.Context, mediaID, merchant, actorI
 		return s.record(ctx, "settings.set_qris", "qris", actorID, actorRole, result)
 	})
 	return result, err
+}
+
+// ValidMerchantName lets a handler reject a bad name before it stores an upload.
+func ValidMerchantName(name string) bool {
+	n := utf8.RuneCountInString(name)
+	return n >= 1 && n <= MaxMerchantNameRunes && !hasControl(name, false)
+}
+
+// receiptLineLimit is the column count of one printed line.
+func receiptLineLimit(paperMM int) int {
+	if paperMM == 58 {
+		return MaxReceipt58LineRunes
+	}
+	return MaxReceiptLineRunes
 }
 
 // ReceiptTemplate reads the active template or the built-in default. O(1), no lock.
@@ -196,7 +211,7 @@ func validateReceipt(t ReceiptTemplate, expected int64) error {
 	if expected < 0 || (t.PaperMM != 58 && t.PaperMM != 80) {
 		return ErrInvalidBranding
 	}
-	if n := utf8.RuneCountInString(t.CafeName); n < 1 || n > MaxReceiptLineRunes || hasControl(t.CafeName, false) {
+	if n := utf8.RuneCountInString(t.CafeName); n < 1 || n > receiptLineLimit(t.PaperMM) || hasControl(t.CafeName, false) {
 		return ErrInvalidBranding
 	}
 	if hasControl(t.Address, true) || hasControl(t.Footer, true) || utf8.RuneCountInString(t.Footer) > MaxReceiptFooterRunes {
@@ -208,7 +223,7 @@ func validateReceipt(t ReceiptTemplate, expected int64) error {
 			return ErrInvalidBranding
 		}
 		for _, row := range rows {
-			if utf8.RuneCountInString(row) > MaxReceiptLineRunes {
+			if utf8.RuneCountInString(row) > receiptLineLimit(t.PaperMM) {
 				return ErrInvalidBranding
 			}
 		}
@@ -221,7 +236,8 @@ func validateReceipt(t ReceiptTemplate, expected int64) error {
 
 func hasControl(s string, allowNewline bool) bool {
 	for _, r := range s {
-		if unicode.IsControl(r) && !(allowNewline && r == '\n') {
+		// Cf (zero-width, bidi override) is invisible yet reorders or hides printed text.
+		if unicode.IsControl(r) && !(allowNewline && r == '\n') || unicode.Is(unicode.Cf, r) {
 			return true
 		}
 	}

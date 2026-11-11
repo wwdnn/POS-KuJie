@@ -11,7 +11,7 @@ Hasil `dist/thekujie-<versi>-linux-<arch>.tar.gz` + `.sha256`. Isi: `bin/{server
 ## 2. Instal pertama (host, root)
 1. Pasang PostgreSQL, Caddy, `age`, `rclone`. Buat database dan role `thekujie`.
 2. `ops/ubuntu/install.sh install <tarball>` membuat user `thekujie`, folder, unit, Caddyfile (divalidasi dulu), symlink `current`.
-3. Salin `ops/ubuntu/thekujie.env.example` ke `/etc/thekujie/thekujie.env` (root:thekujie, 0640), isi rahasia (`DATABASE_URL`, `CURSOR_SECRET` wajib; tanpa itu cursor lama jadi 400 setelah restart). Set `THEKUJIE_DOMAIN` untuk Caddy. `QRIS_IMAGE_FILE`/`QRIS_MERCHANT_NAME` hanya cadangan: dipakai selama tabel `qris_settings` kosong. Admin mengganti QRIS dari aplikasi (tanpa restart); unggahan itu mengalahkan env. Isi `PUBLIC_BASE_URL` agar QR meja yang dicetak memakai domain publik.
+3. Salin `ops/ubuntu/thekujie.env.example` ke `/etc/thekujie/thekujie.env` (root:thekujie, 0640), isi rahasia (`DATABASE_URL`, `CURSOR_SECRET` wajib; tanpa itu cursor lama jadi 400 setelah restart). Set `THEKUJIE_DOMAIN` untuk Caddy. `QRIS_IMAGE_FILE`/`QRIS_MERCHANT_NAME` hanya cadangan: dipakai selama tabel `qris_settings` kosong. Admin mengganti QRIS dari aplikasi (tanpa restart); unggahan itu mengalahkan env. `PUBLIC_BASE_URL` WAJIB (origin http(s) tanpa path; server gagal start bila kosong di production) agar QR meja yang dicetak memakai domain publik.
 4. `install.sh` lagi atau `systemctl enable --now thekujie-api thekujie-worker thekujie-backup.timer thekujie-monitor.timer`.
 
 ## 3. Update dan rollback

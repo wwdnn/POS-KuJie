@@ -39,20 +39,25 @@ type API struct {
 	printOff bool
 	// qris is the official recipient shown on the customer payment page; nil when not configured.
 	qris *qrisConfig
+	// publicBase is the validated PUBLIC_BASE_URL ("" = unset); prodEnv forbids falling back to the request origin.
+	publicBaseURL string
+	prodEnv       bool
 }
 
 // NewRouterWithServices is the only entry point: every handler reaches storage
 // through use cases, so the HTTP layer holds no persistence of its own.
 func NewRouterWithServices(logger *slog.Logger, services *application.Services, readiness readinessChecker) http.Handler {
 	a := &API{
-		services:     services,
-		readiness:    readiness,
-		logger:       logger,
-		integrations: ops.NewIntegrations(os.Getenv("SHEETS_WEBHOOK_URL"), os.Getenv("TELEGRAM_BOT_URL"), os.Getenv("TELEGRAM_CHAT_ID")),
-		logins:       newLoginLimiter(),
-		qrisSaleOff:  os.Getenv("POS_QRIS_ENABLED") == "false",
-		printOff:     os.Getenv("PRINT_AUDIT_ENABLED") == "false",
-		qris:         loadQRIS(os.Getenv("QRIS_MERCHANT_NAME"), os.Getenv("QRIS_IMAGE_FILE")),
+		services:      services,
+		readiness:     readiness,
+		logger:        logger,
+		integrations:  ops.NewIntegrations(os.Getenv("SHEETS_WEBHOOK_URL"), os.Getenv("TELEGRAM_BOT_URL"), os.Getenv("TELEGRAM_CHAT_ID")),
+		logins:        newLoginLimiter(),
+		qrisSaleOff:   os.Getenv("POS_QRIS_ENABLED") == "false",
+		printOff:      os.Getenv("PRINT_AUDIT_ENABLED") == "false",
+		publicBaseURL: publicBaseFromEnv(),
+		prodEnv:       os.Getenv("APP_ENV") == "production",
+		qris:          loadQRIS(os.Getenv("QRIS_MERCHANT_NAME"), os.Getenv("QRIS_IMAGE_FILE")),
 	}
 	a.cust = &customerAPI{API: a}
 	return a.routes(logger)
@@ -259,11 +264,9 @@ func (a *API) action(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Format aksi tidak valid.")
 		return
 	}
-	if strings.HasPrefix(cmd.Type, "catalog.") || cmd.Type == "table.upsert" || cmd.Type == "table.set_active" || cmd.Type == "table.regenerate_qr" || cmd.Type == "cash.create_account" {
-		if u.Role != domain.Admin {
-			problem(w, 403, "FORBIDDEN", "Akses ditolak", "Hanya admin dapat mengubah katalog, meja, dan tempat uang.")
-			return
-		}
+	if !roleMayAct(u.Role, cmd.Type) {
+		problem(w, 403, "FORBIDDEN", "Akses ditolak", "Aksi ini hanya untuk admin.")
+		return
 	}
 	// Every action is funnelled through one idempotent envelope so a tablet
 	// that resends after a dropped reply gets the first answer back instead
@@ -271,9 +274,9 @@ func (a *API) action(w http.ResponseWriter, r *http.Request) {
 	result, err := a.services.Action.Execute(r.Context(), application.ActionCommand{
 		ScopeType: "staff", ScopeID: u.ID, ActionID: cmd.ID, Type: cmd.Type,
 		ActorID: u.ID, ActorRole: string(u.Role), Request: cmd.Payload,
-		EntityType: entityTypeOf(cmd.Type), EntityID: cmd.ID,
+		EntityType: entityTypeOf(cmd.Type), EntityID: cmd.ID, Redact: redactorFor(cmd.Type),
 	}, func(ctx context.Context) (json.RawMessage, error) {
-		ctx = context.WithValue(ctx, baseKey{}, a.publicBase(r))
+		ctx = context.WithValue(ctx, baseKey{}, a.baseFor(r))
 		return a.applyStaffAction(ctx, u, cmd.Type, cmd.Payload)
 	})
 	if err != nil {
@@ -311,6 +314,43 @@ func (a *API) action(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
 	_ = json.NewEncoder(w).Encode(map[string]any{"data": json.RawMessage(result.Response), "meta": map[string]any{"server_time": time.Now().UTC().Format(time.RFC3339), "request_id": requestID()}})
+}
+
+// staffActionCashier is the allowlist of action types a cashier may send; admin may send every
+// type. Anything not listed (including future types and unknown ones) is admin-only by default.
+// true = cashier allowed, false = admin only. Keep in step with applyStaffAction.
+var staffActionCashier = map[string]bool{
+	"session.open": true, "session.stop_orders": true, "session.resume_orders": true, "session.close": true,
+	"reserve.release": true, "order.create_qris_sale": true, "menu.set_availability": true,
+	"cash.create_account": false, "catalog.set_menu_active": false, "catalog.copy_option_group": false,
+	"catalog.upsert_category": false, "catalog.upsert_work_group": false, "catalog.upsert_menu": false,
+	"catalog.upsert_option_group": false, "table.set_active": false, "table.regenerate_qr": false,
+	"table.upsert": false, "settings.update_rounding": false,
+}
+
+func roleMayAct(role domain.Role, actionType string) bool {
+	return role == domain.Admin || role == domain.Cashier && staffActionCashier[actionType]
+}
+
+// redactorFor drops table QR secrets (token "code", "qr_url") from what is stored for replay,
+// change_log and audit; the live reply to the admin still carries them.
+func redactorFor(actionType string) func(json.RawMessage) json.RawMessage {
+	if !strings.HasPrefix(actionType, "table.") {
+		return nil
+	}
+	return func(raw json.RawMessage) json.RawMessage {
+		var m map[string]any
+		if json.Unmarshal(raw, &m) != nil {
+			return raw
+		}
+		delete(m, "code")
+		delete(m, "qr_url")
+		out, err := json.Marshal(m)
+		if err != nil {
+			return raw
+		}
+		return out
+	}
 }
 
 func entityTypeOf(actionType string) string {

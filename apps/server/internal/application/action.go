@@ -55,6 +55,9 @@ type ActionCommand struct {
 	Request    json.RawMessage
 	EntityType string
 	EntityID   string
+	// Redact strips secrets (QR tokens) from what is persisted: change_log payload,
+	// audit request and processed_actions.response. The live reply keeps them.
+	Redact func(json.RawMessage) json.RawMessage
 }
 
 type ActionResult struct {
@@ -107,15 +110,19 @@ func (s *ActionService) Execute(ctx context.Context, command ActionCommand, appl
 		if !json.Valid(response) {
 			return ErrInvalidAction
 		}
-		position, err := s.repository.SaveChange(ctx, Change{EntityType: command.EntityType, EntityID: command.EntityID, Operation: command.Type, Payload: response})
+		persisted, auditRequest := response, json.RawMessage(canonical)
+		if command.Redact != nil {
+			persisted, auditRequest = command.Redact(response), command.Redact(auditRequest)
+		}
+		position, err := s.repository.SaveChange(ctx, Change{EntityType: command.EntityType, EntityID: command.EntityID, Operation: command.Type, Payload: persisted})
 		if err != nil {
 			return err
 		}
-		metadata, _ := json.Marshal(map[string]any{"request": json.RawMessage(canonical), "change_position": position})
+		metadata, _ := json.Marshal(map[string]any{"request": auditRequest, "change_position": position})
 		if err := s.repository.SaveAudit(ctx, AuditEvent{ActorID: command.ActorID, ActorRole: command.ActorRole, Action: command.Type, EntityType: command.EntityType, EntityID: command.EntityID, Metadata: metadata}); err != nil {
 			return err
 		}
-		action := ProcessedAction{ScopeType: command.ScopeType, ScopeID: command.ScopeID, ID: command.ActionID, RequestHash: requestHash, ActorID: command.ActorID, Outcome: "accepted", Response: response, ChangePosition: position, CreatedAt: time.Now().UTC()}
+		action := ProcessedAction{ScopeType: command.ScopeType, ScopeID: command.ScopeID, ID: command.ActionID, RequestHash: requestHash, ActorID: command.ActorID, Outcome: "accepted", Response: persisted, ChangePosition: position, CreatedAt: time.Now().UTC()}
 		if err := s.repository.SaveAction(ctx, action); err != nil {
 			return err
 		}

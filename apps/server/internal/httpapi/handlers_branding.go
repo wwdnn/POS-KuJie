@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/thekujie/server/internal/application"
+	"github.com/thekujie/server/internal/config"
 	"github.com/thekujie/server/internal/domain"
 )
 
@@ -23,17 +24,28 @@ func (a *API) mountBranding(mux *http.ServeMux) {
 
 type baseKey struct{}
 
-// publicBase is the origin guests open. PUBLIC_BASE_URL wins (a QR is printed and must not
-// depend on the Host header of whoever asked); without it the request origin is used.
-func (a *API) publicBase(r *http.Request) string {
-	if base := strings.TrimRight(os.Getenv("PUBLIC_BASE_URL"), "/"); base != "" {
-		return base
+// publicBaseFromEnv re-validates PUBLIC_BASE_URL (config.Load already failed boot on a bad one).
+func publicBaseFromEnv() string {
+	base, _ := config.ParsePublicBase(os.Getenv("PUBLIC_BASE_URL"))
+	return base
+}
+
+// baseFor is the origin guests open. PUBLIC_BASE_URL wins: a QR is printed and must not depend on
+// the Host header of whoever asked. Unset in production -> "" (qr_url null). Unset in development ->
+// request origin, https only when this connection is TLS (X-Forwarded-Proto is spoofable, ignored).
+func (a *API) baseFor(r *http.Request) string {
+	if a.publicBaseURL != "" || a.prodEnv {
+		return a.publicBaseURL
 	}
 	scheme := "http"
-	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+	if r.TLS != nil {
 		scheme = "https"
 	}
-	return scheme + "://" + r.Host
+	base, err := config.ParsePublicBase(scheme + "://" + r.Host)
+	if err != nil {
+		return ""
+	}
+	return base
 }
 
 type tableView struct {
@@ -48,7 +60,7 @@ type tableView struct {
 // until an admin regenerates it: qr_url is null for it.
 func newTableView(base string, t domain.Table) tableView {
 	v := tableView{ID: t.ID, Name: t.Name, Active: t.Active, Version: t.Version}
-	if t.Code != "" {
+	if t.Code != "" && base != "" {
 		u := base + "/#/t/" + t.Code
 		v.QRURL = &u
 	}
@@ -74,7 +86,7 @@ func (a *API) listTables(w http.ResponseWriter, r *http.Request) {
 		problem(w, 500, "INTERNAL_ERROR", "Kesalahan server", "Daftar meja tidak dapat dibaca.")
 		return
 	}
-	base := a.publicBase(r)
+	base := a.baseFor(r)
 	out := make([]tableView, len(tables))
 	for i, t := range tables {
 		out[i] = newTableView(base, t)
@@ -138,6 +150,7 @@ func (a *API) postQRIS(w http.ResponseWriter, r *http.Request) {
 	}
 	var merchant string
 	var object *domain.MediaObject
+	var haveMerchant bool
 	for {
 		part, err := reader.NextPart()
 		if errors.Is(err, io.EOF) {
@@ -154,8 +167,27 @@ func (a *API) postQRIS(w http.ResponseWriter, r *http.Request) {
 		switch part.FormName() {
 		case "merchant_name":
 			b, _ := io.ReadAll(io.LimitReader(part, 1024))
-			merchant = string(b)
+			if object != nil {
+				problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Kirim merchant_name sebelum berkas.")
+				return
+			}
+			merchant, haveMerchant = string(b), true
 		case "file":
+			// merchant_name must precede the file so a bad name never leaves an orphan upload.
+			if !haveMerchant || !application.ValidMerchantName(strings.TrimSpace(merchant)) {
+				if !haveMerchant {
+					cur, err := a.qrisView(r.Context())
+					if err != nil {
+						problem(w, 500, "INTERNAL_ERROR", "Kesalahan server", "Pengaturan QRIS tidak dapat dibaca.")
+						return
+					}
+					merchant = cur.MerchantName
+				}
+				if !application.ValidMerchantName(strings.TrimSpace(merchant)) {
+					problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Nama merchant wajib, maksimal 60 karakter, dan kirim sebelum berkas.")
+					return
+				}
+			}
 			if object != nil {
 				problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Hanya satu berkas.")
 				return
@@ -189,9 +221,12 @@ func (a *API) postQRIS(w http.ResponseWriter, r *http.Request) {
 		merchant = cur.MerchantName
 	}
 	if _, err := a.services.Branding.SetQRIS(r.Context(), object.ID, merchant, u.ID, string(u.Role)); err != nil {
-		if errors.Is(err, application.ErrInvalidBranding) {
+		switch {
+		case errors.Is(err, application.ErrInvalidBranding):
 			problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Nama merchant wajib, maksimal 60 karakter.")
-		} else {
+		case errors.Is(err, application.ErrMediaNotFound):
+			problem(w, 409, "MEDIA_NOT_FOUND", "Gambar tidak ditemukan", "Gambar yang diunggah sudah dihapus. Unggah ulang.")
+		default:
 			a.logger.Error("set qris failed", "error", err)
 			problem(w, 500, "INTERNAL_ERROR", "Kesalahan server", "QRIS tidak dapat disimpan.")
 		}
@@ -287,7 +322,7 @@ func (a *API) putReceiptTemplate(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, application.ErrBrandingConflict):
 		problem(w, 409, "REVISION_CONFLICT", "Template berubah", "Muat template terbaru lalu ulangi.")
 	case errors.Is(err, application.ErrInvalidBranding):
-		problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Nama 1-40 karakter, alamat maksimal 4 baris x 40, footer maksimal 200, kertas 58 atau 80, logo maksimal 200 KiB.")
+		problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Nama 1-40 karakter (58 mm: 32), alamat maksimal 4 baris x 40 (58 mm: 32), tanpa karakter format tak terlihat, footer maksimal 200, kertas 58 atau 80, logo maksimal 200 KiB.")
 	default:
 		a.logger.Error("set receipt template failed", "error", err)
 		problem(w, 500, "INTERNAL_ERROR", "Kesalahan server", "Template tidak dapat disimpan.")
