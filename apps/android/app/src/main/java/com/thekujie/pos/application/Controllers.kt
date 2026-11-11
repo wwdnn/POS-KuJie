@@ -2,6 +2,8 @@ package com.thekujie.pos.application
 
 import com.thekujie.pos.domain.CashSaleDraft
 import com.thekujie.pos.domain.ClosingBarrier
+import com.thekujie.pos.domain.ClosingDraft
+import com.thekujie.pos.domain.CloseOutcome
 import com.thekujie.pos.domain.ClosingRules
 import com.thekujie.pos.domain.Catalog
 import com.thekujie.pos.domain.OptionGroup
@@ -107,7 +109,7 @@ class MainController(
 // ---------- Cash POS
 
 /** [stopFirst]: orders still accepted, so the mockup asks to stop them before the count form. */
-data class ClosingStep(val sessionId: String, val barriers: List<ClosingBarrier>, val expectedRp: Long, val stopFirst: Boolean)
+data class ClosingStep(val sessionId: String, val barriers: List<ClosingBarrier>, val expectedRp: Long, val stopFirst: Boolean, val draft: ClosingDraft? = null)
 data class ClosedSession(val code: String, val physicalRp: Long)
 
 /** Item dialog draft: [index] is the cart line being edited, null for a new line. */
@@ -136,6 +138,7 @@ data class PosState(
     val message: String = "",
     val closing: ClosingStep? = null,
     val closed: ClosedSession? = null,
+    val closeBusy: Boolean = false,
     val page: Int = 0,
     val removing: Int? = null,
     val review: Boolean = false,
@@ -288,14 +291,19 @@ class PosCashController(
         }
     }
 
+    private var closingRequest = 0
+
+    /** Newest request wins: a slow earlier closing-check must not overwrite the dialog of a later one. */
     fun startClosing() = background {
+        val request = synchronized(this) { ++closingRequest }
         val session = runCatching { sessions.current() }.getOrNull()
         if (session == null || session.status == SessionStatus.DITUTUP) return@background update { it.copy(message = "Tidak ada sesi aktif.") }
         sessionId = session.id
         if (session.status == SessionStatus.AKTIF) return@background update { it.copy(closing = ClosingStep(session.id, emptyList(), 0, true)) }
+        val draft = runCatching { cash.closingDraft(session.id) }.getOrNull()
         runCatching { cash.closingCheck(session.id) }.fold(
-            { check -> update { it.copy(closing = ClosingStep(session.id, check.barriers, check.expectedRp, false)) } },
-            { update { s -> s.copy(message = "Closing check gagal. Jaringan bermasalah.") } })
+            { check -> if (request == closingRequest) update { it.copy(closing = ClosingStep(session.id, check.barriers, check.expectedRp, false, draft)) } },
+            { if (request == closingRequest) update { s -> s.copy(message = "Closing check gagal. Jaringan bermasalah.") } })
     }
 
     /** Server has no resume action, so only stopping is wired; resuming reports the gap. */
@@ -312,24 +320,56 @@ class PosCashController(
     fun dismissDialogs() = update { it.copy(closing = null) }
     fun dismissClosed() = update { it.copy(closed = null) }
 
-    /** Mockup `saveclosing`: records the count only; the session stays open. Form validation lives in the dialog. */
+    /** Mockup `saveclosing`: stores the count as a local draft (works offline); the server only sees it at final close. */
     fun saveCount(text: String, note: String) {
-        val physical = ClosingRules.parse(text) ?: return
-        background {
-            val saved = runCatching { cash.recordCount(physical, note) }.isSuccess
-            update { it.copy(message = if (saved) "Hitung tersimpan \u00b7 sesi belum ditutup." else "Gagal mencatat hitung fisik.") }
-        }
-    }
-
-    /** Mockup `finalclosing`: count, then close. A server refusal keeps the saved count and says why. */
-    fun finalClose(text: String, note: String) {
         val physical = ClosingRules.parse(text) ?: return
         val id = sessionId ?: return
         background {
-            val count = runCatching { cash.recordCount(physical, note) }.getOrNull()
-                ?: return@background update { it.copy(message = "Gagal mencatat hitung fisik.") }
-            val closed = runCatching { cash.close(id, count) }.isSuccess
-            update { if (closed) it.copy(closed = ClosedSession(id, physical)) else it.copy(message = "Hitung fisik tersimpan, closing ditolak. Periksa penghalang.") }
+            val saved = runCatching { cash.saveClosingDraft(draftFor(id, physical, note)) }.isSuccess
+            update { it.copy(message = if (saved) "Hitung tersimpan di perangkat \u00b7 sesi belum ditutup." else "Gagal menyimpan draf hitung.") }
+        }
+    }
+
+    /** Same count id while the amount is unchanged or was never sent; a changed, already-sent amount is a new count. */
+    private fun draftFor(id: String, physical: Long, note: String): ClosingDraft {
+        val old = runCatching { cash.closingDraft(id) }.getOrNull()
+        val reuse = old != null && (!old.countSent || old.physicalRp == physical)
+        return ClosingDraft(id, if (reuse) old!!.countId else ids.next(), physical, note, reuse && old!!.countSent)
+    }
+
+    /**
+     * Mockup `finalclosing`. Online only. Double tap is dropped by [claim]; a retry reuses the draft's count id and
+     * the server treats reaching Closed again as success, so the session closes exactly once.
+     */
+    fun finalClose(text: String, note: String, paperDone: Boolean) {
+        val physical = ClosingRules.parse(text) ?: return
+        val id = sessionId ?: return
+        if (!claim({ it.closeBusy }, { it.copy(closeBusy = true) })) return
+        background {
+            val outcome = try {
+                var draft = draftFor(id, physical, note)
+                val maybeStored = draft.countSent
+                // Persist "maybe sent" first: if the response is lost the retry must not assume the count is absent.
+                draft = draft.copy(countSent = true).also { cash.saveClosingDraft(it) }
+                val counted = runCatching { cash.recordCount(draft.countId, physical, note) }
+                // A repeated id is rejected by the server insert; that only matters when the first send never landed.
+                if (counted.isFailure && !maybeStored) throw counted.exceptionOrNull()!!
+                cash.close(id, draft.countId, paperDone).also { r ->
+                    // Count never landed and close says so: next try starts a fresh count instead of looping on a dead id.
+                    if (r is CloseOutcome.Failed && counted.isFailure) cash.saveClosingDraft(draft.copy(countId = ids.next(), countSent = false))
+                }
+            } catch (e: Throwable) {
+                CloseOutcome.Failed(message(e, "Gagal menutup sesi. Draf hitung tersimpan."))
+            }
+            when (outcome) {
+                CloseOutcome.Closed -> {
+                    runCatching { cash.clearClosingDraft(id) }
+                    update { it.copy(closeBusy = false, closing = null, closed = ClosedSession(id, physical)) }
+                }
+                is CloseOutcome.Blocked -> update { s -> s.copy(closeBusy = false, message = "Masih ada ${outcome.barriers.size} pesanan aktif. Hitung tersimpan.",
+                    closing = s.closing?.copy(barriers = outcome.barriers) ?: ClosingStep(id, outcome.barriers, 0, false)) }
+                is CloseOutcome.Failed -> update { it.copy(closeBusy = false, message = outcome.message) }
+            }
         }
     }
 

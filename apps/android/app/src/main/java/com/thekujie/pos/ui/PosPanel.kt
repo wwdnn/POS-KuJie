@@ -106,12 +106,14 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
     private var closingShown: Any? = null
     private var closedShown: Any? = null
     var onGoQueue: () -> Unit = {}
+    /** Closing form lists tickets whose handover is unconfirmed (failed or unknown print, not manual). */
+    var unresolvedTickets: () -> List<String> = { emptyList() }
 
     private fun closingDialogs(state: PosState) {
         val closing = state.closing
         if (closing != null && closing !== closingShown) {
             if (closing.stopFirst) { dialogs.stopFirst(); controller.dismissDialogs() }
-            else dialogs.closing(closing, { controller.dismissDialogs() }, { controller.dismissDialogs(); onGoQueue() }, { t, n -> controller.dismissDialogs(); controller.saveCount(t, n) }) { t, n -> controller.dismissDialogs(); controller.finalClose(t, n) }
+            else dialogs.closing(closing, { controller.dismissDialogs() }, { controller.dismissDialogs(); onGoQueue() }, { t, n -> controller.dismissDialogs(); controller.saveCount(t, n) }, { t, n, paper -> controller.dismissDialogs(); controller.finalClose(t, n, paper) }, unresolvedTickets())
         }
         closingShown = closing
         val closed = state.closed

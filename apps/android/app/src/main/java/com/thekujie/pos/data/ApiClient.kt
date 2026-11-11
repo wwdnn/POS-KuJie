@@ -93,7 +93,7 @@ class ApiClient(
                 return ApiResult.Unauthorized
             }
             if (status !in 200..299) return httpError(status, text)
-            return try { ApiResult.Success(parse(JSONObject(text))) } catch (e: Exception) { ApiResult.ParseError(e) }
+            return try { ApiResult.Success(parse(JSONObject(text.ifBlank { "{}" }))) } catch (e: Exception) { ApiResult.ParseError(e) }
         } catch (e: IOException) {
             return if (written) ApiResult.UnknownCommit else ApiResult.NetworkError(e)
         } finally {

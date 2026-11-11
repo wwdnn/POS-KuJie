@@ -39,6 +39,19 @@ data class PosSettings(val roundingMode: String, val roundingMultipleRp: Long, v
 data class ClosingBarrier(val code: String, val place: String)
 data class ClosingStatus(val barriers: List<ClosingBarrier>, val expectedRp: Long) { val barrierCount get() = barriers.size }
 
+/** Final close result. [Closed] is also the answer for a session someone already closed (retry-safe). */
+sealed interface CloseOutcome {
+    data object Closed : CloseOutcome
+    data class Blocked(val barriers: List<ClosingBarrier>) : CloseOutcome
+    data class Failed(val message: String) : CloseOutcome
+}
+
+/**
+ * Closing count kept locally (offline draft). [countId] is stable per attempt; [countSent] flips once the server
+ * may have stored it, because the server insert is not replay-safe: a retry then goes straight to close.
+ */
+data class ClosingDraft(val sessionId: String, val countId: String, val physicalRp: Long, val note: String, val countSent: Boolean = false)
+
 sealed interface OpenOutcome {
     data class Opened(val session: SessionInfo) : OpenOutcome
     data object AlreadyOpen : OpenOutcome
@@ -81,11 +94,44 @@ object TicketBuilder {
         lines.add(order.tableName?.let { "MEJA $it" } ?: "BAWA PULANG")
         lines.add("== $groupName ==")
         for (item in order.items) {
-            if (item.groupId.isNotBlank() && item.groupId != groupName) continue
+            if (item.groupId.ifBlank { "umum" } != groupName) continue
             lines.add("${item.quantity}x ${item.name}")
             if (item.notes.isNotBlank()) lines.add("   catatan: ${item.notes}")
             item.options.forEach { lines.add("   + $it") }
         }
+        return lines
+    }
+
+    /** Staff-driven reprint of a stored ticket: same lines, same queue number, marker on top once. */
+    fun withReprintMarker(lines: List<String>): List<String> =
+        if (lines.any { it.contains("CETAK ULANG") }) lines else listOf("*** CETAK ULANG ***") + lines
+
+    private fun rp(value: Long) = "Rp" + "%,d".format(value).replace(',', '.')
+
+    private fun pair(left: String, right: String): String {
+        val gap = WIDTH - right.length - left.length
+        return if (gap >= 1) left + " ".repeat(gap) + right else left + "\n" + right.padStart(WIDTH)
+    }
+
+    /** Customer receipt from a real order; [time] is already formatted by the caller. */
+    fun receipt(order: QrisOrder, time: String, reprint: Boolean): List<String> {
+        val lines = mutableListOf<String>()
+        if (reprint) lines.add("*** CETAK ULANG ***")
+        lines.add("TheKujie")
+        lines.add(order.code + if (time.isBlank()) "" else "  $time")
+        order.queueNumber?.let { lines.add("ANTREAN $it") }
+        lines.add(order.tableName?.let { "MEJA $it" } ?: if (order.serviceType == "takeaway") "BAWA PULANG" else "DINE IN")
+        lines.add("-".repeat(WIDTH))
+        for (item in order.items) {
+            lines.addAll(pair("${item.quantity}x ${item.name}", rp(item.lineTotalRp)).split("\n"))
+            item.options.forEach { lines.add("   + ${it.name}") }
+            if (item.notes.isNotBlank()) lines.add("   catatan: ${item.notes}")
+        }
+        if (order.takeawayFeeRp > 0) lines.add(pair("Biaya bungkus", rp(order.takeawayFeeRp)))
+        lines.add("-".repeat(WIDTH))
+        lines.add(pair("TOTAL", rp(order.totalDueRp)))
+        if (order.paidRp > 0) lines.add(pair("Dibayar", rp(order.paidRp)))
+        lines.add("Terima kasih")
         return lines
     }
 }

@@ -15,12 +15,13 @@ import com.thekujie.pos.R
 import com.thekujie.pos.application.HistoryController
 import com.thekujie.pos.application.HistoryDetail
 import com.thekujie.pos.application.HistoryState
+import com.thekujie.pos.application.PrintActions
 import com.thekujie.pos.domain.HistoryRules
 import com.thekujie.pos.domain.HistoryTone
 import com.thekujie.pos.domain.Transaction
 
 /** Riwayat page, 1:1 with mockup `.kh-*`: heading with search, tabs, transaction table, detail and refund dialogs. */
-class HistoryPanel(private val activity: Activity, private val controller: HistoryController, private val host: FrameLayout) {
+class HistoryPanel(private val activity: Activity, private val controller: HistoryController, private val host: FrameLayout, private val actions: PrintActions) {
     private val ui = PosUi(activity)
     private val dynamic = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     private val search = EditText(activity)
@@ -234,7 +235,9 @@ class HistoryPanel(private val activity: Activity, private val controller: Histo
             setPadding(ui.px(6), ui.px(6), ui.px(6), ui.px(6)); setOnClickListener { soon("Catat masalah menyusul.") }; contentDescription = "Catat masalah"
         }, min = 48, minWidth = 48)
         val actions = ui.row(
-            foot("Cetak struk", !waiting) { soon("Cetak struk menyusul.") },
+            foot(if (order == null) "Memuat pesanan…" else "CETAK ULANG struk", !waiting) {
+                if (order == null) soon("Pesanan masih dimuat.") else actions.reprintReceipt(t.orderId, order, "${HistoryRules.date(t)} ${HistoryRules.time(t)} WIB")
+            },
             *(if (waiting) arrayOf(foot("Catat pengembalian", true) { openRefund(d) }) else emptyArray()),
         )
         val footer = pad(ui.row(problem, ui.spacer(), actions), 22, 15, 22, 15)

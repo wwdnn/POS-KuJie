@@ -16,6 +16,11 @@ import com.thekujie.pos.application.HistoryController
 import com.thekujie.pos.application.SettingsController
 import com.thekujie.pos.application.MenuController
 import com.thekujie.pos.application.WorkQueueController
+import com.thekujie.pos.application.PrintActions
+import com.thekujie.pos.application.PrintController
+import com.thekujie.pos.data.printer.PrinterPermissions
+import com.thekujie.pos.domain.PrintJobRules
+import com.thekujie.pos.domain.PrinterStatus
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import com.thekujie.pos.domain.SessionStatus
@@ -48,6 +53,11 @@ class MainActivity : Activity() {
     private var historyController: HistoryController? = null
     private var settings: SettingsPanel? = null
     private var settingsController: SettingsController? = null
+    private var printing: com.thekujie.pos.data.Printing? = null
+    private var printActions: PrintActions? = null
+    private var unsubscribePrint: () -> Unit = {}
+    private var printSeq = 0
+    private var printState = PrintController.ScreenState()
     private val rupiah = NumberFormat.getCurrencyInstance(Locale.forLanguageTag("id-ID"))
 
     private val nav = mapOf(
@@ -62,6 +72,11 @@ class MainActivity : Activity() {
         if (findViewById<View>(R.id.shell_root) == null) return
         val start = savedInstanceState?.getString(KEY_DESTINATION)?.let { runCatching { Destination.valueOf(it) }.getOrNull() }
         val repositories = PosServices.repositories(this)
+        // Print pipeline lives in PosServices (one per process); recoverInterrupted runs on its worker at creation.
+        val services = PosServices.printing(this).also { printing = it }
+        printActions = PrintActions(services.controller, services.device, repositories.orders, executor.runner())
+        printSeq = services.controller.state.value.outcomeSeq
+        unsubscribePrint = services.controller.state.collect { next -> runOnUiThread { if (!isFinishing && !isDestroyed) onPrint(next) } }
         controller = ShellController(repositories.auth, repositories.sync, start ?: Destination.POS, executor.runner())
         nav.forEach { (destination, id) -> findViewById<View>(id).setOnClickListener { controller.select(destination) } }
         val dialogs = SessionDialogs(this, { posController?.startClosing() }, { controller.logout() }, { posController?.confirmSwitch() })
@@ -70,6 +85,30 @@ class MainActivity : Activity() {
         bind(controller, ::render)
         session.onState = { state -> runOnUiThread { if (!isFinishing && !isDestroyed) renderSession(state) } }
         refresh()
+    }
+
+    /** Job results reach the visible panels; a new outcome message becomes one toast. */
+    private fun onPrint(next: PrintController.ScreenState) {
+        printState = next
+        if (next.outcomeSeq != printSeq) {
+            printSeq = next.outcomeSeq
+            if (next.lastOutcome.isNotBlank()) android.widget.Toast.makeText(this, next.lastOutcome, android.widget.Toast.LENGTH_LONG).show()
+        }
+        queue?.renderPrint(next)
+        settings?.refreshPrinter()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == PrinterPermissions.REQUEST_CODE) settings?.refreshPrinter()
+    }
+
+    /** Failed/unknown tickets still open at closing, labeled by queue number and group. */
+    private fun unresolvedTickets(): List<String> = (printing?.controller?.state?.value?.jobs ?: emptyList()).let { jobs ->
+        PrintJobRules.unresolved(jobs).map { j ->
+            val head = j.queueNumber?.let { "ANTREAN $it" } ?: j.lines.firstOrNull { !it.contains("CETAK ULANG") }.orEmpty()
+            "$head · ${com.thekujie.pos.domain.QueueRules.label(j.groupId.orEmpty())} · " + if (j.state == com.thekujie.pos.domain.PrintJobState.UNKNOWN) "cek kertas" else "gagal cetak"
+        }
     }
 
     private fun refresh() { controller.refresh(); session.refresh() }
@@ -116,6 +155,7 @@ class MainActivity : Activity() {
         val panel = PosPanel(this, posController, findViewById<FrameLayout>(R.id.pos_host))
         this.posController = posController; pos = panel
         panel.onGoQueue = { controller.select(Destination.QUEUE) }
+        panel.unresolvedTickets = ::unresolvedTickets
         panel.onSessionChanged = { session.refresh() }
         posController.onStopped = { session.refresh() }
         panel.onOpen = { OpeningDialog(this, controller.state.staff?.name.orEmpty(), session.state.previousClosingCash) { cash, reason -> session.confirmOpening(cash.toString(), reason) }.show() }
@@ -129,7 +169,9 @@ class MainActivity : Activity() {
         val repositories = PosServices.repositories(this)
         val clock = DateTimeFormatter.ofPattern("HH:mm")
         val queueController = WorkQueueController(repositories.fulfillment, repositories.orders, { LocalTime.now().format(clock) }, executor.runner())
-        val panel = QueuePanel(this, queueController, findViewById<FrameLayout>(R.id.queue_host))
+        val services = printing ?: return
+        val panel = QueuePanel(this, queueController, findViewById<FrameLayout>(R.id.queue_host), services.controller, printActions ?: return) { controller.state.staff?.name.orEmpty() }
+        panel.renderPrint(printState)
         panel.onVerify = { startActivity(Intent(this, QrisVerificationActivity::class.java)) }
         this.queueController = queueController; queue = panel
         bind(queueController, panel::render)
@@ -162,7 +204,7 @@ class MainActivity : Activity() {
     private fun startHistory() {
         if (history != null) return
         val historyController = HistoryController(PosServices.repositories(this).history, executor.runner())
-        val panel = HistoryPanel(this, historyController, findViewById<FrameLayout>(R.id.history_host))
+        val panel = HistoryPanel(this, historyController, findViewById<FrameLayout>(R.id.history_host), printActions ?: return)
         this.historyController = historyController; history = panel
         bind(historyController, panel::render)
         panel.start()
@@ -171,8 +213,17 @@ class MainActivity : Activity() {
     private fun startSettings() {
         if (settings != null) return
         val repositories = PosServices.repositories(this)
-        val settingsController = SettingsController(repositories.catalog, repositories.sync, executor.runner())
-        val panel = SettingsPanel(this, settingsController, findViewById<FrameLayout>(R.id.settings_host)) { controller.state.staff }
+        val settingsController = SettingsController(repositories.catalog, repositories.sync, repositories.settingsAdmin, controller.state.staff?.role == StaffRole.ADMIN, executor.runner())
+        val services = printing ?: return
+        val hooks = PrinterHooks(
+            snapshot = services.device::snapshot,
+            requestPermission = { if (PrinterPermissions.required(this).isNotEmpty()) requestPermissions(PrinterPermissions.required(this), PrinterPermissions.REQUEST_CODE) },
+            testPrint = { printActions?.testPrint() },
+            openBluetoothSettings = { startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)) },
+            lastOutcome = { printState.lastOutcome },
+            busy = { printState.busy },
+        )
+        val panel = SettingsPanel(this, settingsController, findViewById<FrameLayout>(R.id.settings_host), hooks)
         this.settingsController = settingsController; settings = panel
         bind(settingsController, panel::render)
         panel.start()
@@ -211,6 +262,8 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (::controller.isInitialized) refresh()
+        printing?.controller?.refresh()
+        settings?.refreshPrinter() // user may have paired / enabled Bluetooth while away
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -262,6 +315,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        unsubscribePrint()
         stopPos(); stopQueue(); stopMenu(); stopCash(); stopHistory(); stopSettings()
         executor.shutdown()
         super.onDestroy()

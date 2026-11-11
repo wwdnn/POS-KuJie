@@ -10,11 +10,13 @@ import com.thekujie.pos.application.OrderRepository
 import com.thekujie.pos.application.PaymentRepository
 import com.thekujie.pos.application.PrintRepository
 import com.thekujie.pos.application.SessionRepository
+import com.thekujie.pos.application.SettingsAdminRepository
 import com.thekujie.pos.application.SyncRepository
 import com.thekujie.pos.data.ActionResult
 import com.thekujie.pos.data.ApiResult
 import com.thekujie.pos.data.LocalOrder
 import com.thekujie.pos.data.OperationalSession
+import com.thekujie.pos.data.Draft
 import com.thekujie.pos.data.PosDatabase
 import com.thekujie.pos.data.PrintTicket
 import com.thekujie.pos.data.ApiFailure
@@ -23,8 +25,13 @@ import com.thekujie.pos.data.StaffUser
 import com.thekujie.pos.data.SyncEngine
 import com.thekujie.pos.domain.Catalog
 import com.thekujie.pos.domain.CashSaleDraft
+import com.thekujie.pos.domain.ClosingDraft
+import com.thekujie.pos.domain.CloseOutcome
 import com.thekujie.pos.domain.ClosingStatus
 import com.thekujie.pos.domain.LoginCredentials
+import com.thekujie.pos.domain.ManagedUser
+import com.thekujie.pos.domain.MasterRow
+import com.thekujie.pos.domain.VersionConflict
 import com.thekujie.pos.domain.MenuEntry
 import com.thekujie.pos.domain.OpenOutcome
 import com.thekujie.pos.domain.OpeningSummary
@@ -164,7 +171,7 @@ class FulfillmentRepositoryImpl(private val engine: SyncEngine, private val data
     }
 }
 
-class CashRepositoryImpl(private val remote: StaffRemoteDataSource, private val engine: SyncEngine) : CashRepository {
+class CashRepositoryImpl(private val remote: StaffRemoteDataSource, private val engine: SyncEngine, private val database: PosDatabase) : CashRepository {
     override fun recordSale(draft: CashSaleDraft): SaleOutcome {
         val payload = JSONObject()
             .put("order_id", draft.orderId)
@@ -191,8 +198,32 @@ class CashRepositoryImpl(private val remote: StaffRemoteDataSource, private val 
     }
 
     override fun closingCheck(sessionId: String) = ClosingStatus(remote.closingCheck(sessionId).barriers, remote.drawerBalance())
-    override fun recordCount(physicalRp: Long, reason: String): String = remote.recordCashCount("drawer", physicalRp, reason).countId
-    override fun close(sessionId: String, countId: String) = remote.closeSession(sessionId, countId)
+    override fun recordCount(countId: String, physicalRp: Long, reason: String) { remote.recordCashCount("drawer", physicalRp, reason, countId = countId) }
+
+    override fun close(sessionId: String, countId: String, paperDone: Boolean): CloseOutcome = when (val r = remote.closeSession(sessionId, countId, paperDone)) {
+        is ApiResult.Success -> CloseOutcome.Closed
+        is ApiResult.Conflict -> runCatching { remote.closingCheck(sessionId).barriers }.fold(
+            { CloseOutcome.Blocked(it) }, { CloseOutcome.Failed("Closing ditolak. Muat ulang penghalang.") })
+        // 404: no open session with this id any more. Closed (by a lost-response first try or another device) is success.
+        is ApiResult.HttpError -> if (r.status == 404 && alreadyClosed(sessionId)) CloseOutcome.Closed else CloseOutcome.Failed(r.message)
+        ApiResult.UnknownCommit -> if (alreadyClosed(sessionId)) CloseOutcome.Closed else CloseOutcome.Failed("Hasil closing belum pasti. Periksa lalu ulangi.")
+        is ApiResult.NetworkError -> CloseOutcome.Failed("Jaringan bermasalah. Draf hitung tersimpan, ulangi saat tersambung.")
+        is ApiResult.ParseError -> CloseOutcome.Failed("Respons server tidak dikenali.")
+        ApiResult.Unauthorized -> throw ApiFailure(r, "Sesi berakhir. Masuk lagi.")
+    }
+
+    private fun alreadyClosed(sessionId: String) = runCatching { remote.currentSession()?.id != sessionId }.getOrDefault(false)
+
+    override fun closingDraft(sessionId: String): ClosingDraft? = database.draftDao().find(draftId(sessionId))?.let {
+        runCatching { JSONObject(it.payloadJson).let { j -> ClosingDraft(sessionId, j.getString("count_id"), j.getLong("physical_rp"), j.optString("note"), j.optBoolean("count_sent")) } }.getOrNull()
+    }
+
+    override fun saveClosingDraft(draft: ClosingDraft) = database.draftDao().put(Draft(draftId(draft.sessionId), "closing",
+        JSONObject().put("count_id", draft.countId).put("physical_rp", draft.physicalRp).put("note", draft.note).put("count_sent", draft.countSent).toString(), System.currentTimeMillis()))
+
+    override fun clearClosingDraft(sessionId: String) = database.draftDao().delete(draftId(sessionId))
+
+    private fun draftId(sessionId: String) = "closing:$sessionId"
 
     private companion object { const val TYPE = "order.record_cash_sale" }
 }
@@ -215,4 +246,35 @@ class SyncRepositoryImpl(private val engine: SyncEngine) : SyncRepository {
     override fun pull(): Int = engine.pull()
     override fun push() { engine.push() }
     override fun pendingCount(): Int = engine.pendingCount()
+}
+
+class SettingsAdminRepositoryImpl(private val remote: StaffRemoteDataSource) : SettingsAdminRepository {
+    private fun roleName(role: StaffRole) = if (role == StaffRole.ADMIN) "admin" else "cashier"
+
+    /** Maps the server's VERSION_CONFLICT so the controller can tell "stale edit" from other failures. */
+    private fun <T> versioned(block: () -> T): T = try { block() } catch (e: ApiFailure) {
+        val result = e.result
+        if (result is ApiResult.Conflict && result.code == "VERSION_CONFLICT") throw VersionConflict(e.message ?: "Data berubah.") else throw e
+    }
+
+    override fun users(): List<ManagedUser> = remote.adminUsers()
+    override fun createUser(id: String, username: String, name: String, role: StaffRole, password: String) = remote.createUser(id, username, name, roleName(role), password)
+    override fun updateUser(id: String, name: String?, role: StaffRole?, active: Boolean?) = remote.updateUser(id, name, role?.let(::roleName), active)
+    override fun resetPassword(id: String, password: String) = remote.resetPassword(id, password)
+    override fun categories(): List<MasterRow> = remote.adminCategories()
+    override fun workGroups(): List<MasterRow> = remote.adminWorkGroups()
+
+    override fun saveCategory(actionId: String, row: MasterRow) = versioned {
+        remote.staffAction(actionId, "catalog.upsert_category", JSONObject().put("category_id", row.id).put("name", row.name)
+            .put("display_order", row.displayOrder).put("active", row.active).put("version", row.version))
+    }
+
+    override fun saveWorkGroup(actionId: String, row: MasterRow) = versioned {
+        remote.staffAction(actionId, "catalog.upsert_work_group", JSONObject().put("group_id", row.id).put("name", row.name)
+            .put("active", row.active).put("version", row.version))
+    }
+
+    override fun updateRounding(actionId: String, mode: String, multipleRp: Long, takeawayFeeRp: Long) =
+        remote.staffAction(actionId, "settings.update_rounding", JSONObject().put("cash_rounding_mode", mode)
+            .put("rounding_multiple_rp", multipleRp).put("takeaway_fee_rp", takeawayFeeRp))
 }

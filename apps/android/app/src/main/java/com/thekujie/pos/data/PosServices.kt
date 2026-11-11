@@ -1,7 +1,17 @@
 package com.thekujie.pos.data
 
 import android.content.Context
+import android.bluetooth.BluetoothManager
 import androidx.room.Room
+import com.thekujie.pos.application.IdGenerator
+import com.thekujie.pos.application.PrintController
+import com.thekujie.pos.data.printer.BluetoothPrinterTransportFactory
+import com.thekujie.pos.data.printer.PrintJobStore
+import com.thekujie.pos.data.printer.PrinterDevice
+import com.thekujie.pos.data.printer.PrinterPermissions
+import java.io.File
+import java.util.UUID
+import java.util.concurrent.Executors
 import com.thekujie.pos.BuildConfig
 import com.thekujie.pos.application.AuthRepository
 import com.thekujie.pos.application.CashBookRepository
@@ -13,6 +23,7 @@ import com.thekujie.pos.application.OrderRepository
 import com.thekujie.pos.application.PaymentRepository
 import com.thekujie.pos.application.PrintRepository
 import com.thekujie.pos.application.SessionRepository
+import com.thekujie.pos.application.SettingsAdminRepository
 import com.thekujie.pos.application.SyncRepository
 import com.thekujie.pos.data.repository.AuthRepositoryImpl
 import com.thekujie.pos.data.repository.CashBookRepositoryImpl
@@ -24,6 +35,7 @@ import com.thekujie.pos.data.repository.OrderRepositoryImpl
 import com.thekujie.pos.data.repository.PaymentRepositoryImpl
 import com.thekujie.pos.data.repository.PrintRepositoryImpl
 import com.thekujie.pos.data.repository.SessionRepositoryImpl
+import com.thekujie.pos.data.repository.SettingsAdminRepositoryImpl
 import com.thekujie.pos.data.repository.SyncRepositoryImpl
 
 class Repositories(remote: StaffRemoteDataSource, database: PosDatabase) {
@@ -34,14 +46,33 @@ class Repositories(remote: StaffRemoteDataSource, database: PosDatabase) {
     val orders: OrderRepository = OrderRepositoryImpl(remote)
     val payments: PaymentRepository = PaymentRepositoryImpl(remote)
     val fulfillment: FulfillmentRepository = FulfillmentRepositoryImpl(engine, database, remote)
-    val cash: CashRepository = CashRepositoryImpl(remote, engine)
+    val cash: CashRepository = CashRepositoryImpl(remote, engine, database)
     val cashBook: CashBookRepository = CashBookRepositoryImpl(remote, engine)
     val history: HistoryRepository = HistoryRepositoryImpl(remote)
     val print: PrintRepository = PrintRepositoryImpl(database)
+    val settingsAdmin: SettingsAdminRepository = SettingsAdminRepositoryImpl(remote)
     val sync: SyncRepository = SyncRepositoryImpl(engine)
 }
 
+/** One print pipeline per process: jobs and the single printer worker outlive Activity recreation. */
+class Printing(val controller: PrintController, val device: PrinterDevice)
+
 object PosServices {
+    @Volatile private var printing: Printing? = null
+
+    fun printing(context: Context): Printing = printing ?: synchronized(this) {
+        printing ?: run {
+            val app = context.applicationContext
+            val adapter = app.getSystemService(BluetoothManager::class.java)?.adapter
+            val granted = { PrinterPermissions.granted(app) }
+            // One daemon thread: all printer I/O and job-store writes stay serialized and off the UI thread.
+            val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "printer").apply { isDaemon = true } }
+            val controller = PrintController(PrintJobStore(File(app.filesDir, "print-jobs.jsonl")), BluetoothPrinterTransportFactory(adapter, granted),
+                IdGenerator { UUID.randomUUID().toString() }, runner = { worker.execute(it) })
+            Printing(controller, PrinterDevice(adapter, granted))
+        }.also { printing = it }
+    }
+
     @Volatile private var repositories: Repositories? = null
 
     fun repositories(context: Context): Repositories = repositories ?: synchronized(this) {

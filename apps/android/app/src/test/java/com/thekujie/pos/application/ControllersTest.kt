@@ -7,6 +7,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 private class Ids : IdGenerator { var n = 0; override fun next() = "id${++n}" }
@@ -15,8 +16,15 @@ private class FakeCash(var script: MutableList<() -> SaleOutcome>) : CashReposit
     val drafts = mutableListOf<CashSaleDraft>()
     override fun recordSale(draft: CashSaleDraft): SaleOutcome { drafts += draft; return script.removeAt(0)() }
     override fun closingCheck(sessionId: String) = ClosingStatus(listOf(ClosingBarrier("A-08", "Dine in"), ClosingBarrier("A-09", "Takeaway")), 383000)
-    override fun recordCount(physicalRp: Long, reason: String) = "count1"
-    override fun close(sessionId: String, countId: String) {}
+    val counts = mutableListOf<String>()
+    var countFails = false
+    var closeResults = mutableListOf<CloseOutcome>()
+    var saved: ClosingDraft? = null
+    override fun recordCount(countId: String, physicalRp: Long, reason: String) { if (countFails) throw RuntimeException("net"); counts += countId }
+    override fun close(sessionId: String, countId: String, paperDone: Boolean) = if (closeResults.isEmpty()) CloseOutcome.Closed else closeResults.removeAt(0)
+    override fun closingDraft(sessionId: String) = saved
+    override fun saveClosingDraft(draft: ClosingDraft) { saved = draft }
+    override fun clearClosingDraft(sessionId: String) { saved = null }
 }
 
 private class FakeCatalog : CatalogRepository {
@@ -71,6 +79,70 @@ class ControllersTest {
         assertTrue(f.calls.isEmpty())
         c.askFinish("o1", "bar"); c.confirmFinish()
         assertEquals(listOf("prod:2:3"), f.calls)
+    }
+
+    private fun stopped(cash: FakeCash, ids: Ids = Ids()) =
+        PosCashController(FakeCatalog(), cash, FakeSessions(SessionInfo("s", SessionStatus.BERHENTI_MENERIMA, 0, null)), ids).apply { startClosing() }
+
+    @Test fun closingLoadsBarriersAndSavedDraft() {
+        val cash = FakeCash(mutableListOf()).apply { saved = ClosingDraft("s", "c9", 100, "hilang") }
+        val c = stopped(cash)
+        assertEquals(2, c.state.closing!!.barriers.size)
+        assertEquals("c9", c.state.closing!!.draft!!.countId)
+    }
+
+    @Test fun saveCountOnlyStoresLocalDraft() {
+        val cash = FakeCash(mutableListOf()); val c = stopped(cash)
+        c.saveCount("1.000", "selisih")
+        assertEquals(1000L, cash.saved!!.physicalRp)
+        assertTrue(cash.counts.isEmpty())
+    }
+
+    @Test fun finalCloseClosesOnceAndClearsDraft() {
+        val cash = FakeCash(mutableListOf()); val c = stopped(cash)
+        c.finalClose("383.000", "", true)
+        assertEquals(1, cash.counts.size)
+        assertEquals("s", c.state.closed!!.code)
+        assertNull(cash.saved)
+        assertFalse(c.state.closeBusy)
+    }
+
+    @Test fun retryAfterLostResponseReusesCountId() {
+        val cash = FakeCash(mutableListOf()).apply { closeResults = mutableListOf(CloseOutcome.Failed("net")) }
+        val c = stopped(cash)
+        c.finalClose("383.000", "", true)
+        assertNull(c.state.closed)
+        val first = cash.counts.single()
+        cash.countFails = true // server already has the count: resend is rejected, close must still go ahead
+        c.finalClose("383.000", "", true)
+        assertEquals("s", c.state.closed!!.code)
+        assertEquals(listOf(first), cash.counts)
+    }
+
+    @Test fun countFailureBeforeSendIsReported() {
+        val cash = FakeCash(mutableListOf()).apply { countFails = true }
+        val c = stopped(cash)
+        c.finalClose("383.000", "", true)
+        assertNull(c.state.closed)
+        assertFalse(c.state.closeBusy)
+    }
+
+    @Test fun blockedCloseKeepsDraftAndUpdatesBarriers() {
+        val cash = FakeCash(mutableListOf()).apply { closeResults = mutableListOf(CloseOutcome.Blocked(listOf(ClosingBarrier("A-08", "Dine in")))) }
+        val c = stopped(cash)
+        c.finalClose("383.000", "", true)
+        assertNull(c.state.closed)
+        assertEquals(1, c.state.closing!!.barriers.size)
+        assertEquals(383000L, cash.saved!!.physicalRp)
+    }
+
+    @Test fun changedAmountAfterSendUsesNewCountId() {
+        val cash = FakeCash(mutableListOf()).apply { closeResults = mutableListOf(CloseOutcome.Failed("net")) }
+        val c = stopped(cash)
+        c.finalClose("383.000", "", true)
+        c.finalClose("380.000", "hitung ulang", true)
+        assertEquals(2, cash.counts.size)
+        assertTrue(cash.counts[0] != cash.counts[1])
     }
 
     private fun pos(cash: FakeCash, ids: Ids = Ids()) = PosCashController(FakeCatalog(), cash, FakeSessions(), ids).apply {

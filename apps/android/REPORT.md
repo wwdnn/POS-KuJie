@@ -243,3 +243,11 @@ Enam bagian di rel kiri: User, Kategori, Group kerja, Pembulatan, Printer, Sinkr
 - Sinkronisasi: jumlah perubahan menunggu dan tombol "Sinkronkan sekarang" (kirim antrean lokal).
 - Printer: status "Belum terhubung" apa adanya, menunggu T059.
 - Belum ada: kelola user, kategori, group kerja, dan ubah pembulatan (butuh endpoint server baru, menunggu keputusan).
+
+## T057 fungsional, T058, T059 (belum diuji di HP)
+Status: kode, tes JVM (126 lulus), lint, assembleRelease hijau. Belum ada bukti HP dan printer fisik; jangan dianggap selesai UAT.
+
+- Setting: admin kelola User (tambah, ubah, aktif/nonaktif, reset password), Kategori, Group kerja, Pembulatan. Kasir hanya Pembulatan (baca), Printer, Sinkronisasi. Konflik versi memuat ulang data.
+- Closing: draf hitung kas tersimpan lokal, kirim saat closing final online, retry memakai count id sama (tidak dobel), klik ganda dibuang. Pengakuan wajib bila ada tiket FAILED/UNKNOWN.
+- Printer ECO80BT: encoder ESC/POS, job tersimpan (JSONL), UNKNOWN tidak pernah auto-reprint, cetak ulang berlabel CETAK ULANG nomor tetap, dialog "Disampaikan manual" (FR74), Setting > Printer jujur soal izin/Bluetooth/paired.
+- Belum: kertas 32 kolom belum dicek, codepage non-ASCII, tombol cetak di dialog sukses POS, job store masih file (bukan Room), waktu bayar di struk antrean kosong, daftar pesanan aktif terpisah di closing.

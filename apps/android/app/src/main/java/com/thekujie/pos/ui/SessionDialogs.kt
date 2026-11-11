@@ -142,7 +142,7 @@ class SessionDialogs(private val activity: Activity, private val onClosing: () -
     }
 
     /** Mockup closing form: count, difference, reason, paper checkbox, Simpan hitung / Selesaikan closing. */
-    fun closing(step: ClosingStep, cancel: () -> Unit, goQueue: () -> Unit, save: (String, String) -> Unit, finish: (String, String) -> Unit): Dialog {
+    fun closing(step: ClosingStep, cancel: () -> Unit, goQueue: () -> Unit, save: (String, String) -> Unit, finish: (String, String, Boolean) -> Unit, unresolvedTickets: List<String> = emptyList()): Dialog {
         lateinit var d: Dialog
         val blockers = step.barriers
         val error = ui.text("", 11, R.color.pos_red_text, 700).also { it.layoutParams = ui.lp(-1, -2, top = 8) }
@@ -187,14 +187,24 @@ class SessionDialogs(private val activity: Activity, private val onClosing: () -
         }
         val paper = CheckBox(activity).apply { isChecked = true; buttonTintList = android.content.res.ColorStateList.valueOf(ui.color(R.color.leaf)); setPadding(ui.px(8), 0, 0, 0)
             text = "Semua catatan kertas sudah dimasukkan"; textSize = 11f; typeface = ui.font(800); setTextColor(ui.color(R.color.pos_paper_text)) }
+        // FR74: failed/unknown tickets must be acknowledged before closing. Added next to ClosingRules, which stays untouched.
+        val ack = CheckBox(activity).apply { isChecked = false; buttonTintList = android.content.res.ColorStateList.valueOf(ui.color(R.color.leaf)); setPadding(ui.px(8), 0, 0, 0)
+            text = "Saya sudah memeriksa tiket di atas dan menanganinya secara manual"; textSize = 11f; typeface = ui.font(800); setTextColor(ui.color(R.color.pos_red_text)); minimumHeight = ui.px(48) }
         fun fail(message: String?): Boolean { if (message != null) error.text = message; return message == null }
         val foot = footer(
             outline("Simpan hitung", 12) { if (fail(ClosingRules.validateCount(input.text.toString(), step.expectedRp, note.text.toString()))) { d.dismiss(); save(input.text.toString(), note.text.toString().trim()) } },
             if (blockers.isNotEmpty()) primary("Tangani pesanan") { d.dismiss(); goQueue() }
-            else primary("Selesaikan closing") { if (fail(ClosingRules.validateFinal(input.text.toString(), step.expectedRp, note.text.toString(), 0, paper.isChecked))) { d.dismiss(); finish(input.text.toString(), note.text.toString().trim()) } },
+            else primary("Selesaikan closing") { if (fail(ClosingRules.validateFinal(input.text.toString(), step.expectedRp, note.text.toString(), 0, paper.isChecked) ?: com.thekujie.pos.domain.PrintJobRules.closingAckError(unresolvedTickets.size, ack.isChecked))) { d.dismiss(); finish(input.text.toString(), note.text.toString().trim(), paper.isChecked) } },
         )
         val views = mutableListOf<View>(header("Tutup sesi") { d.dismiss(); cancel() }, checks)
         list?.let { views += it.also { v -> v.layoutParams = ui.lp(-1, -2, top = 12) } }
+        if (unresolvedTickets.isNotEmpty()) {
+            views += ui.column(
+                ui.text("Tiket kerja belum pasti sampai (${unresolvedTickets.size})", 11, R.color.pos_check_warn_text, 800),
+                *unresolvedTickets.map { ui.text(it, 11, R.color.pos_blocker_text, 400).also { v -> v.layoutParams = ui.lp(-1, -2, top = 5) } }.toTypedArray(),
+                ack.also { it.layoutParams = ui.lp(-1, -2, top = 6) },
+            ).apply { background = ui.shape(R.color.pos_blocker_bg, R.color.pos_blocker_line, 10); setPadding(ui.px(11), ui.px(9), ui.px(11), ui.px(9)); layoutParams = ui.lp(-1, -2, top = 12) }
+        }
         views += listOf(
             ui.text("Uang fisik di laci", 11, R.color.ink, 800).also { it.layoutParams = ui.lp(-1, -2, top = 12) },
             money.also { it.layoutParams = ui.lp(-1, ui.px(60), top = 7) },
@@ -203,12 +213,16 @@ class SessionDialogs(private val activity: Activity, private val onClosing: () -
             ui.text("Alasan selisih  \u00b7 Jika berbeda", 11, R.color.ink, 800).also { it.layoutParams = ui.lp(-1, -2, top = 6) },
             note.also { it.layoutParams = ui.lp(-1, -2, top = 5) },
             paper.also { it.layoutParams = ui.lp(-1, -2, top = 8) },
-            error,
             ui.text("Selisih dicatat tanpa transaksi kas fiktif.", 10, R.color.pos_hint, 400).also { it.layoutParams = ui.lp(-1, -2, top = 12) },
         )
-        // Whole card scrolls: with the keyboard open the window is ~400px, so the focused field must scroll into view.
-        val scroll = ScrollView(activity).apply { isVerticalScrollBarEnabled = false; addView(card(*views.toTypedArray(), foot.also { it.layoutParams = ui.lp(-1, -2, top = 12) })) }
-        d = dialog(scroll, 575)
+        // Body scrolls so the focused field stays visible above the keyboard; error and footer stay pinned and always reachable.
+        step.draft?.let { dr ->
+            input.setText("%,d".format(dr.physicalRp).replace(',', '.')); input.setSelection(input.text.length)
+            note.setText(dr.note)
+            error.text = ""
+        }
+        val pinned = ui.column(error, foot).apply { setPadding(ui.px(24), 0, ui.px(24), ui.px(24)) }
+        d = ui.dialog(card(*views.toTypedArray()).apply { setPadding(ui.px(24), ui.px(24), ui.px(24), ui.px(8)) }, 575, pinned = pinned)
         d.setOnCancelListener { cancel() }
         d.show()
         return d

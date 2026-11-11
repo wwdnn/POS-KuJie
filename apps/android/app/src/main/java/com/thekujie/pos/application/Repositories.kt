@@ -1,9 +1,14 @@
 package com.thekujie.pos.application
 
+import com.thekujie.pos.domain.ClosingDraft
 import com.thekujie.pos.domain.ClosingStatus
+import com.thekujie.pos.domain.CloseOutcome
 import com.thekujie.pos.domain.Catalog
 import com.thekujie.pos.domain.CashSaleDraft
 import com.thekujie.pos.domain.LoginCredentials
+import com.thekujie.pos.domain.ManagedUser
+import com.thekujie.pos.domain.MasterRow
+import com.thekujie.pos.domain.StaffRole
 import com.thekujie.pos.domain.MenuEntry
 import com.thekujie.pos.domain.OpenOutcome
 import com.thekujie.pos.domain.OpeningSummary
@@ -70,9 +75,13 @@ interface CashRepository {
     /** Online first; network failure or unknown commit falls back to the outbox with the same action ID. */
     fun recordSale(draft: CashSaleDraft): SaleOutcome
     fun closingCheck(sessionId: String): ClosingStatus
-    /** Returns the new count ID. */
-    fun recordCount(physicalRp: Long, reason: String): String
-    fun close(sessionId: String, countId: String)
+    /** Throws on failure. A retry of an already-stored [countId] fails on the server; callers go on to [close]. */
+    fun recordCount(countId: String, physicalRp: Long, reason: String)
+    /** Convergent: [CloseOutcome.Closed] also when the session was already closed by this or another device. */
+    fun close(sessionId: String, countId: String, paperDone: Boolean): CloseOutcome
+    fun closingDraft(sessionId: String): ClosingDraft?
+    fun saveClosingDraft(draft: ClosingDraft)
+    fun clearClosingDraft(sessionId: String)
 }
 
 /** Cash page: ledger reads, manual movements (outbox), transfers and spot counts (online only, two sides commit together). */
@@ -102,4 +111,19 @@ interface SyncRepository {
     fun pull(): Int
     fun push()
     fun pendingCount(): Int
+}
+
+/** Admin-only Setting writes. Failures throw; a stale version throws [com.thekujie.pos.domain.VersionConflict]. */
+interface SettingsAdminRepository {
+    fun users(): List<ManagedUser>
+    fun createUser(id: String, username: String, name: String, role: StaffRole, password: String)
+    /** Null fields stay unchanged. */
+    fun updateUser(id: String, name: String?, role: StaffRole?, active: Boolean?)
+    fun resetPassword(id: String, password: String)
+    fun categories(): List<MasterRow>
+    fun workGroups(): List<MasterRow>
+    /** [actionId] is the idempotency key; [MasterRow.version] is the one the editor read (0 for new). */
+    fun saveCategory(actionId: String, row: MasterRow)
+    fun saveWorkGroup(actionId: String, row: MasterRow)
+    fun updateRounding(actionId: String, mode: String, multipleRp: Long, takeawayFeeRp: Long)
 }

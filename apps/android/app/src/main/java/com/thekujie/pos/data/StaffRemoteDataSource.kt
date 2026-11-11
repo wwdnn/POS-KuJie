@@ -2,6 +2,9 @@ package com.thekujie.pos.data
 
 import com.thekujie.pos.domain.Catalog
 import com.thekujie.pos.domain.LoginCredentials
+import com.thekujie.pos.domain.ManagedUser
+import com.thekujie.pos.domain.MasterRow
+import com.thekujie.pos.domain.StaffRole
 import com.thekujie.pos.domain.OpeningSummary
 import com.thekujie.pos.domain.PushOutcome
 import com.thekujie.pos.domain.QrisOrder
@@ -115,13 +118,13 @@ class StaffRemoteDataSource(private val client: ApiClient) {
         call("POST", "/cash-transfers", JSONObject().put("transfer_id", transferId).put("source_account_id", source)
             .put("destination_account_id", dest).put("amount_rp", amountRp).put("reason", reason)) { }
     }
-    fun recordCashCount(accountId: String, physicalRp: Long, reason: String, countType: String = "closing"): CashCount =
+    fun recordCashCount(accountId: String, physicalRp: Long, reason: String, countType: String = "closing", countId: String? = null): CashCount =
         call("POST", "/cash-counts", JSONObject().put("account_id", accountId).put("physical_amount_rp", physicalRp)
-            .put("count_type", countType).put("difference_reason", reason), ApiParsers::cashCount)
-    fun closeSession(sessionId: String, countId: String) {
-        call("POST", "/operational-sessions/$sessionId/close",
-            JSONObject().put("final_count_id", countId).put("declared_paper_entries_complete", true)) { }
-    }
+            .put("count_type", countType).put("difference_reason", reason).apply { countId?.let { put("count_id", it) } }, ApiParsers::cashCount)
+    /** Raw result: the caller maps conflict (barriers), not-found (already closed) and unknown commit. */
+    fun closeSession(sessionId: String, countId: String, paperDone: Boolean): ApiResult<Unit> =
+        client.call("POST", "/api/v1/staff/operational-sessions/$sessionId/close",
+            JSONObject().put("final_count_id", countId).put("declared_paper_entries_complete", paperDone)) { }
 
     fun syncPush(actions: org.json.JSONArray): List<PushOutcome> =
         client.call("POST", "/api/v1/sync/push", JSONObject().put("actions", actions), parse = ApiParsers::pushOutcomes).orThrow()
@@ -130,6 +133,50 @@ class StaffRemoteDataSource(private val client: ApiClient) {
         client.call("POST", "/api/v1/sync/push", JSONObject().put("actions", org.json.JSONArray().put(action)), parse = ApiParsers::cashSale)
     fun syncChanges(cursor: String, limit: Int): SyncPage =
         client.call("GET", "/api/v1/sync/changes?cursor=${URLEncoder.encode(cursor, "UTF-8")}&limit=$limit", parse = ApiParsers::syncPage).orThrow()
+
+    // ---------- Setting (admin)
+
+    fun adminUsers(): List<ManagedUser> = client.call("GET", "/api/v1/admin/users") { root ->
+        rows(root.getJSONObject("data").getJSONArray("users")).map(::managed)
+    }.orThrow()
+
+    fun createUser(id: String, username: String, name: String, role: String, password: String) {
+        client.call("POST", "/api/v1/admin/users", JSONObject().put("user_id", id).put("username", username)
+            .put("name", name).put("role", role).put("password", password)) { }.orThrow()
+    }
+
+    fun updateUser(id: String, name: String?, role: String?, active: Boolean?) {
+        val body = JSONObject().apply { name?.let { put("name", it) }; role?.let { put("role", it) }; active?.let { put("active", it) } }
+        client.call("PATCH", "/api/v1/admin/users/${URLEncoder.encode(id, "UTF-8")}", body) { }.orThrow()
+    }
+
+    fun resetPassword(id: String, password: String) {
+        client.call("POST", "/api/v1/admin/users/${URLEncoder.encode(id, "UTF-8")}/reset-password", JSONObject().put("password", password)) { }.orThrow()
+    }
+
+    fun adminCategories(): List<MasterRow> = client.call("GET", "/api/v1/admin/catalog/categories") { root ->
+        rows(root.getJSONObject("data").getJSONArray("categories")).map {
+            MasterRow(it.getString("category_id"), it.getString("name"), it.optBoolean("active", true), it.optLong("version"), it.optInt("display_order"))
+        }
+    }.orThrow()
+
+    fun adminWorkGroups(): List<MasterRow> = client.call("GET", "/api/v1/admin/catalog/work-groups") { root ->
+        rows(root.getJSONObject("data").getJSONArray("work_groups")).map {
+            MasterRow(it.getString("group_id"), it.getString("name"), it.optBoolean("active", true), it.optLong("version"))
+        }
+    }.orThrow()
+
+    /** Idempotent action envelope; same [actionId] and payload replays the first answer. */
+    fun staffAction(actionId: String, type: String, payload: JSONObject) {
+        val body = JSONObject().put("action_id", actionId).put("type", type).put("payload", payload).put("occurred_at", Instant.now().toString())
+        client.call("POST", "/api/v1/staff/actions", body) { }.orThrow()
+    }
+
+    private fun rows(array: org.json.JSONArray) = (0 until array.length()).map { array.getJSONObject(it) }
+
+    private fun managed(value: JSONObject) = ManagedUser(
+        value.getString("user_id"), value.getString("username"), value.getString("name"),
+        if (value.getString("role") == "admin") StaffRole.ADMIN else StaffRole.KASIR, value.optBoolean("active", true))
 
     private fun user(value: JSONObject): StaffUser = StaffUser(
         value.getString("user_id"),

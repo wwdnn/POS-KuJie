@@ -15,7 +15,12 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Toast
 import com.thekujie.pos.R
+import com.thekujie.pos.application.PrintActions
+import com.thekujie.pos.application.PrintController
 import com.thekujie.pos.application.QueueState
+import com.thekujie.pos.domain.Handover
+import com.thekujie.pos.domain.PrintJobRules
+import com.thekujie.pos.domain.TicketAction
 import com.thekujie.pos.application.WorkQueueController
 import com.thekujie.pos.domain.QrisOrder
 import com.thekujie.pos.domain.QueueEntry
@@ -25,7 +30,14 @@ import com.thekujie.pos.domain.QueueGroup
  * Antrean page, 1:1 with mockup `.kq-*`: board (list), detail (groups, handoff), dock (incoming).
  * Pure renderer: every tap goes to [controller]; progress is whatever the server last said.
  */
-class QueuePanel(private val activity: Activity, private val controller: WorkQueueController, private val host: FrameLayout) {
+class QueuePanel(
+    private val activity: Activity,
+    private val controller: WorkQueueController,
+    private val host: FrameLayout,
+    private val print: PrintController,
+    private val actions: PrintActions,
+    private val staffName: () -> String,
+) {
     private val ui = PosUi(activity)
     private val body = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     private val handler = Handler(Looper.getMainLooper())
@@ -33,6 +45,8 @@ class QueuePanel(private val activity: Activity, private val controller: WorkQue
     private var handoffDialog: Dialog? = null
     private var finishDialog: Dialog? = null
     private var problemDialog: Dialog? = null
+    private var manualDialog: Dialog? = null
+    private var printState = PrintController.ScreenState()
     private var problemError: android.widget.TextView? = null
     private var lastMessage = ""
     private var compact = false
@@ -43,12 +57,19 @@ class QueuePanel(private val activity: Activity, private val controller: WorkQue
     }
 
     fun start() { handler.removeCallbacks(poll); poll.run() }
-    fun dismiss() { handler.removeCallbacks(poll); handoffDialog?.dismiss(); finishDialog?.dismiss(); problemDialog?.dismiss() }
+    fun dismiss() { handler.removeCallbacks(poll); manualDialog?.dismiss(); manualDialog = null; handoffDialog?.dismiss(); finishDialog?.dismiss(); problemDialog?.dismiss() }
 
     private var last = QueueState()
     private var size = 0
 
     private val scrolls = HashMap<String, Int>()
+
+    /** Print jobs changed (a job finished, was recorded manual): redraw so status and buttons follow the job. */
+    fun renderPrint(next: PrintController.ScreenState) {
+        if (next.jobs == printState.jobs && next.busy == printState.busy) return
+        printState = next
+        if (built) { size = -1; render(last) }
+    }
 
     fun render(state: QueueState) {
         if (built && state == last && size == host.height) return
@@ -150,8 +171,11 @@ class QueuePanel(private val activity: Activity, private val controller: WorkQue
             setPadding(0, ui.px(8), 0, ui.px(8)); minimumHeight = ui.px(33); gravity = Gravity.CENTER_VERTICAL
             isClickable = true; isFocusable = true; setOnClickListener { controller.openProblem() }
         }
-        val soon = { Toast.makeText(activity, "Cetak tiket dan struk menyusul.", Toast.LENGTH_SHORT).show() }
-        val foot = ui.row(problem, ui.spacer(), iconButton(R.drawable.ic_printer, "Tiket dapur / bar", soon), iconButton(R.drawable.ic_receipt_text, "Struk pelanggan", soon).also { it.layoutParams = ui.lp(ui.px(44), ui.px(44), start = 6) }).apply {
+        val receiptAction = PrintJobRules.ticketAction(printState.jobs, entry.order.id, null)
+        val receipt = ui.button(if (receiptAction == TicketAction.REPRINT) "CETAK ULANG struk" else "Cetak struk", 12, R.color.leaf, R.color.paper, R.color.kq_icon_btn_line, radius = 12, padH = 14, padV = 10) {
+            if (receiptAction != TicketAction.BUSY) actions.receipt(entry.order.id, entry.order.code, "")
+        }.apply { minimumHeight = ui.px(48); contentDescription = "Cetak struk pelanggan ${entry.code}"; isEnabled = receiptAction != TicketAction.BUSY; alpha = if (isEnabled) 1f else .6f }
+        val foot = ui.row(problem, ui.spacer(), receipt.also { it.layoutParams = ui.lp(-2, ui.px(48)) }).apply {
             background = ui.shape(R.color.paper); setPadding(ui.px(13), ui.px(7), ui.px(13), ui.px(7))
         }
         frame.addView(head, ui.lp(-1, -2))
@@ -175,6 +199,7 @@ class QueuePanel(private val activity: Activity, private val controller: WorkQue
             background = ui.shape(R.color.leaf, radius = 13); minimumHeight = ui.px(48); isClickable = true; isFocusable = true; contentDescription = "Semua ${name.lowercase()} selesai dibuat"
             setOnClickListener { controller.askFinish(entry.order.id, g.progress.groupId) }
         }, ui.lp(-1, -2, top = 8))
+        col.addView(ticketControls(entry, g), ui.lp(-1, -2, top = 8))
         g.items.forEachIndexed { idx, item ->
             if (idx > 0 || !g.delivered && !g.done) col.addView(View(activity).apply { setBackgroundColor(ui.color(R.color.kq_group_line)) }, ui.lp(-1, 1, top = if (idx == 0) 8 else 0))
             val text = ui.column(ui.text("${item.quantity}× ${item.name}", 12, R.color.ink, 700, lh = 1.4f), ui.text(item.note, 10, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 3) })
@@ -200,6 +225,70 @@ class QueuePanel(private val activity: Activity, private val controller: WorkQue
             background = when { handoff -> barred(R.color.kq_ready_bg, R.color.kq_ready_line, 13, R.color.kq_ready_bar, 3); g.delivered -> ui.shape(R.color.kq_deliv_bg, R.color.kq_group_line, 13); else -> ui.shape(R.color.paper, R.color.kq_group_line, 13) }
             if (g.delivered) alpha = 0.8f
         }
+    }
+
+    // ---------- tiket kerja (FR46-FR49, FR74)
+
+    /** Handover status comes ONLY from the stored job: printed, manual, check-paper or failed. Never auto-reprints. */
+    private fun ticketControls(entry: QueueEntry, g: QueueGroup): View {
+        val jobs = printState.jobs
+        val id = g.progress.groupId
+        val handover = PrintJobRules.handover(jobs, entry.order.id, id)
+        val manual = PrintJobRules.manualJob(jobs, entry.order.id, id)
+        val (text, color) = when (handover) {
+            Handover.SENT -> "Sudah diserahkan ke ${g.name}" to R.color.leaf
+            Handover.MANUAL -> "Diserahkan manual ke ${g.name}" + (manual?.let { " · ${it.manualReceiver} · ${it.manualStaff} · ${clock(it.manualAt ?: it.updatedAt)}" } ?: "") to R.color.leaf
+            Handover.PRINTING -> "Mencetak tiket ${g.name}…" to R.color.muted
+            Handover.CHECK_PAPER -> "Cek kertas: hasil cetak tiket ${g.name} belum pasti. Belum tentu diserahkan." to R.color.pos_red_text
+            Handover.FAILED -> "Tiket ${g.name} gagal tercetak. Belum diserahkan ke ${g.name}." to R.color.pos_red_text
+            Handover.NONE -> "Tiket ${g.name} belum dicetak" to R.color.muted
+        }
+        val action = PrintJobRules.ticketAction(jobs, entry.order.id, id)
+        val label = if (action == TicketAction.REPRINT) "CETAK ULANG tiket ${g.name}" else "Cetak tiket ${g.name}"
+        val printButton = ui.button(label, 12, R.color.leaf, R.color.paper, R.color.kq_icon_btn_line, radius = 12, padH = 12, padV = 10) {
+            if (action != TicketAction.BUSY) actions.ticket(entry.order, id)
+        }.apply { minimumHeight = ui.px(48); isEnabled = action != TicketAction.BUSY; alpha = if (isEnabled) 1f else .6f; contentDescription = label }
+        val open = PrintJobRules.openJob(jobs, entry.order.id, id)
+        val buttons = ui.row(printButton.also { it.layoutParams = ui.lp(0, ui.px(48), weight = 1f) }, gravity = Gravity.CENTER)
+        if (open != null && (handover == Handover.FAILED || handover == Handover.CHECK_PAPER)) {
+            buttons.addView(ui.button("Disampaikan manual", 12, R.color.paper, R.color.leaf, radius = 12, padH = 12, padV = 10) { manualDialog(open.id, g.name) }
+                .apply { minimumHeight = ui.px(48) }.also { it.layoutParams = ui.lp(0, ui.px(48), start = 8, weight = 1f) })
+        }
+        return ui.column(ui.text(text, 11, color, 700).also { it.layoutParams = ui.lp(-1, -2) }, buttons.also { it.layoutParams = ui.lp(-1, -2, top = 6) })
+    }
+
+    private fun clock(millis: Long) = java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneId.of("Asia/Jakarta")).format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+
+    /** FR74: record who received the work order by hand, who handed it over, and when. Saved with the job. */
+    private fun manualDialog(jobId: String, groupName: String) {
+        manualDialog?.dismiss()
+        fun field(hint: String, desc: String, initial: String = "") = EditText(activity).apply {
+            this.hint = hint; contentDescription = desc; setText(initial); setSingleLine(); includeFontPadding = false; textSize = ui.sp(16); typeface = ui.font(800)
+            setTextColor(ui.color(R.color.ink)); setHintTextColor(ui.color(R.color.pos_hint)); background = ui.shape(R.color.paper, R.color.line, 12)
+            setPadding(ui.px(12), ui.px(10), ui.px(12), ui.px(10)); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+            imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
+        }
+        val receiver = field("Nama penerima di $groupName", "Penerima tiket")
+        val staff = field("Nama petugas", "Petugas", staffName())
+        val error = ui.text("", 11, R.color.pos_red_text, 700).also { it.layoutParams = ui.lp(-1, -2, top = 8) }
+        val cancel = ui.button("Batal", 12, R.color.pos_outline_text, R.color.paper, R.color.pos_outline_line, radius = 13, padH = 14, padV = 10) { manualDialog?.dismiss(); manualDialog = null }
+        val save = ui.button("Simpan penyerahan", 12, R.color.paper, R.color.leaf, radius = 13, padH = 14, padV = 10) {
+            val problem = PrintJobRules.manualError(receiver.text.toString(), staff.text.toString())
+            if (problem != null) error.text = problem
+            else { print.markManual(jobId, receiver.text.toString(), staff.text.toString()); manualDialog?.dismiss(); manualDialog = null }
+        }
+        val body = ui.card(
+            ui.modalHeader(ui.text("Disampaikan manual", 22, R.color.ink, 900)) { manualDialog?.dismiss(); manualDialog = null },
+            ui.text("Pakai hanya bila tiket $groupName sudah diserahkan langsung di luar printer. Catatan ini tersimpan dan tiket tidak dicetak lagi saat printer pulih.", 12, R.color.muted).also { it.layoutParams = ui.lp(-1, -2, top = 4) },
+            ui.text("Penerima", 11, R.color.ink, 800).also { it.layoutParams = ui.lp(-1, -2, top = 14) },
+            receiver.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 6) },
+            ui.text("Petugas yang menyerahkan", 11, R.color.ink, 800).also { it.layoutParams = ui.lp(-1, -2, top = 12) },
+            staff.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 6) },
+            ui.text("Waktu dicatat otomatis saat disimpan (${clock(System.currentTimeMillis())} WIB).", 11, R.color.muted).also { it.layoutParams = ui.lp(-1, -2, top = 12) },
+        ).apply { setPadding(ui.px(24), ui.px(24), ui.px(24), ui.px(8)) }
+        val footer = ui.row(ui.spacer(), cancel.also { it.layoutParams = ui.lp(-2, ui.px(48)) }, save.also { it.layoutParams = ui.lp(-2, ui.px(48), start = 9) })
+            .apply { setPadding(ui.px(24), ui.px(8), ui.px(24), ui.px(24)) }
+        manualDialog = ui.dialog(body, 520, pinned = ui.column(error.also { it.setPadding(ui.px(24), 0, ui.px(24), 0) }, footer)).also { it.show() }
     }
 
     // ---------- dock
