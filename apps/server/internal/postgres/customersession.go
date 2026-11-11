@@ -21,7 +21,7 @@ func NewCustomerSessionRepository(transactions *TransactionRunner) *CustomerSess
 
 func (r *CustomerSessionRepository) TableExists(ctx context.Context, tableID string) (bool, error) {
 	var exists bool
-	err := r.transactions.QueryRow(ctx, `select exists(select 1 from cafe_tables where id=$1)`, tableID).Scan(&exists)
+	err := r.transactions.QueryRow(ctx, `select exists(select 1 from cafe_tables where id=$1 and active)`, tableID).Scan(&exists)
 	return exists, err
 }
 

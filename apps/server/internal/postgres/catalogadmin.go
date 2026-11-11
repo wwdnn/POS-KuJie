@@ -73,8 +73,7 @@ func (r *CatalogAdminRepository) UpsertMenuItem(ctx context.Context, item domain
 			return err
 		}
 	}
-	if _, err := r.transactions.Exec(ctx, `update media_objects set status='orphan', orphaned_at=now()
-		where status='active' and not exists (select 1 from menu_items m where m.media_id=media_objects.id)`); err != nil {
+	if err := orphanUnusedMedia(ctx, r.transactions); err != nil {
 		return err
 	}
 	// The link rows are replaced wholesale: an edit that drops an option
@@ -114,10 +113,10 @@ func (r *CatalogAdminRepository) UpsertOptionGroup(ctx context.Context, group do
 }
 
 func (r *CatalogAdminRepository) UpsertTable(ctx context.Context, table domain.Table, tokenHash []byte) error {
-	_, err := r.transactions.Exec(ctx, `insert into cafe_tables(id,name,qr_token_hash,active,version) values($1,$2,$3,$4,$5)
-		on conflict(id) do update set name=excluded.name, qr_token_hash=excluded.qr_token_hash,
+	_, err := r.transactions.Exec(ctx, `insert into cafe_tables(id,name,qr_token_hash,qr_token,active,version) values($1,$2,$3,$4,$5,$6)
+		on conflict(id) do update set name=excluded.name, qr_token_hash=excluded.qr_token_hash, qr_token=excluded.qr_token,
 			active=excluded.active, version=excluded.version`,
-		table.ID, table.Name, tokenHash, table.Active, table.Version)
+		table.ID, table.Name, tokenHash, table.Code, table.Active, table.Version)
 	return err
 }
 
@@ -188,4 +187,24 @@ func (r *CatalogAdminRepository) OptionGroup(ctx context.Context, id string) (*d
 		group.Options = append(group.Options, option)
 	}
 	return &group, rows.Err()
+}
+
+func (r *CatalogAdminRepository) LockTable(ctx context.Context, tableID string) (*domain.Table, error) {
+	var t domain.Table
+	err := r.transactions.QueryRow(ctx, `select id,name,coalesce(qr_token,''),active,version from cafe_tables where id=$1 for update`, tableID).
+		Scan(&t.ID, &t.Name, &t.Code, &t.Active, &t.Version)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	return &t, err
+}
+
+func (r *CatalogAdminRepository) SetTableActive(ctx context.Context, tableID string, active bool, version int64) error {
+	_, err := r.transactions.Exec(ctx, `update cafe_tables set active=$2, version=$3 where id=$1`, tableID, active, version)
+	return err
+}
+
+func (r *CatalogAdminRepository) ReplaceTableToken(ctx context.Context, tableID, token string, hash []byte, version int64) error {
+	_, err := r.transactions.Exec(ctx, `update cafe_tables set qr_token=$2, qr_token_hash=$3, version=$4 where id=$1`, tableID, token, hash, version)
+	return err
 }

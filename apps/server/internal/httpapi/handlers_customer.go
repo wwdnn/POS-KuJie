@@ -252,7 +252,7 @@ func (c *customerAPI) createOrder(w http.ResponseWriter, r *http.Request) {
 		if order.Replayed {
 			status = 200
 		}
-		respond(w, r, status, customerViewWithPayment{view, c.instructions()})
+		respond(w, r, status, customerViewWithPayment{view, c.instructions(r.Context())})
 	case errors.Is(err, application.ErrIdempotencyConflict):
 		problem(w, 409, "IDEMPOTENCY_CONFLICT", "Kunci sudah dipakai", "Kunci ini sudah dipakai untuk pesanan yang berbeda.")
 	case errors.Is(err, application.ErrOrderingClosed), errors.Is(err, application.ErrNoOpenSession):
@@ -317,7 +317,7 @@ func (c *customerAPI) getOrder(w http.ResponseWriter, r *http.Request) {
 		problem(w, 404, "NOT_FOUND", "Pesanan tidak ditemukan", "Pesanan tidak tersedia untuk sesi ini.")
 		return
 	}
-	respond(w, r, 200, customerViewWithPayment{view, c.instructions()})
+	respond(w, r, 200, customerViewWithPayment{view, c.instructions(r.Context())})
 }
 
 // submission lets a guest whose reply was lost ask "did my order go through?".
@@ -330,7 +330,7 @@ func (c *customerAPI) submission(w http.ResponseWriter, r *http.Request) {
 	view, err := c.services.Query.CustomerOrder(r.Context(), r.PathValue("id"), s.ID, time.Now().UTC())
 	switch {
 	case err == nil:
-		respond(w, r, 200, map[string]any{"state": "created", "order": customerViewWithPayment{view, c.instructions()}})
+		respond(w, r, 200, map[string]any{"state": "created", "order": customerViewWithPayment{view, c.instructions(r.Context())}})
 	case errors.Is(err, application.ErrOrderNotFound):
 		respond(w, r, 404, map[string]any{"state": "not_found"})
 	default:

@@ -19,6 +19,8 @@ func (f catalogFake) TableByToken(context.Context, string) (*domain.Table, error
 	return nil, nil
 }
 
+func (f catalogFake) Tables(context.Context) ([]domain.Table, error) { return nil, f.err }
+
 func (f catalogFake) Catalog(context.Context) ([]domain.MenuCategory, []domain.MenuItem, []domain.OptionGroup, error) {
 	return f.categories, f.items, f.groups, f.err
 }

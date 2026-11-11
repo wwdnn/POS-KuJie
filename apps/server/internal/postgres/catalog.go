@@ -167,3 +167,20 @@ func (r *CatalogRepository) optionGroups(ctx context.Context, all bool) ([]domai
 }
 
 var _ application.CatalogRepository = (*CatalogRepository)(nil)
+
+func (r *CatalogRepository) Tables(ctx context.Context) ([]domain.Table, error) {
+	rows, err := r.pool.Query(ctx, `select id,name,coalesce(qr_token,''),active,version from cafe_tables order by name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var tables []domain.Table
+	for rows.Next() {
+		var t domain.Table
+		if err := rows.Scan(&t.ID, &t.Name, &t.Code, &t.Active, &t.Version); err != nil {
+			return nil, err
+		}
+		tables = append(tables, t)
+	}
+	return tables, rows.Err()
+}

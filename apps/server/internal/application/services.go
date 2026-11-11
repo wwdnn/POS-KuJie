@@ -5,6 +5,7 @@ package application
 // use case does not ripple through every handler constructor.
 type Services struct {
 	Auth               *AuthService
+	Branding           *BrandingService
 	Action             *ActionService
 	Cash               *CashService
 	CashSale           *CashSaleService

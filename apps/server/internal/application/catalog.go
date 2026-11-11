@@ -16,6 +16,8 @@ type CatalogRepository interface {
 	AllMenuItems(ctx context.Context) ([]domain.MenuItem, error)
 	AllOptionGroups(ctx context.Context) ([]domain.OptionGroup, error)
 	TableByToken(ctx context.Context, token string) (*domain.Table, error)
+	// Tables lists every table, inactive included, with the readable QR token (Code; empty for legacy rows).
+	Tables(ctx context.Context) ([]domain.Table, error)
 }
 
 type CatalogResult struct {
@@ -100,4 +102,14 @@ func (q *CatalogQuery) TableByToken(ctx context.Context, token string) (domain.T
 		return domain.Table{}, ErrTableNotFound
 	}
 	return *table, nil
+}
+
+// Tables serves the staff QR list. O(T) over cafe_tables (tens of rows), ordered by the
+// unique name index; no paging needed.
+func (q *CatalogQuery) Tables(ctx context.Context) ([]domain.Table, error) {
+	tables, err := q.repository.Tables(ctx)
+	if tables == nil {
+		tables = []domain.Table{}
+	}
+	return tables, err
 }

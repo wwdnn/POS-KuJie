@@ -140,7 +140,7 @@ func ImportBackupBundle(ctx context.Context, pool *pgxpool.Pool, source io.Reade
 		}
 	}
 	for _, table := range bundle.Staff.Tables {
-		if _, err := tx.Exec(ctx, `insert into cafe_tables(id,name,qr_token_hash,active,version) values($1,$2,$3,$4,$5) on conflict(id) do nothing`, table.ID, table.Name, tokenHash(table.Code), table.Active, positiveVersion(table.Version)); err != nil {
+		if _, err := tx.Exec(ctx, `insert into cafe_tables(id,name,qr_token_hash,qr_token,active,version) values($1,$2,$3,$4,$5,$6) on conflict(id) do nothing`, table.ID, table.Name, tokenHash(table.Code), table.Code, table.Active, positiveVersion(table.Version)); err != nil {
 			return report, err
 		}
 	}

@@ -2,6 +2,8 @@ package application
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"unicode/utf8"
@@ -24,6 +26,9 @@ type CatalogAdminRepository interface {
 	UpsertMenuItem(ctx context.Context, item domain.MenuItem) error
 	UpsertOptionGroup(ctx context.Context, group domain.OptionGroup) error
 	UpsertTable(ctx context.Context, table domain.Table, tokenHash []byte) error
+	LockTable(ctx context.Context, tableID string) (*domain.Table, error)
+	SetTableActive(ctx context.Context, tableID string, active bool, version int64) error
+	ReplaceTableToken(ctx context.Context, tableID, token string, hash []byte, version int64) error
 	LockMenuItem(ctx context.Context, menuID string) (*domain.MenuItem, error)
 	MediaExists(ctx context.Context, id string) (bool, error)
 	SetMenuAvailability(ctx context.Context, menuID string, available bool, version int64) error
@@ -282,6 +287,65 @@ func (s *CatalogAdminService) CopyOptionGroup(ctx context.Context, sourceID, new
 		}
 		result, err = s.UpsertOptionGroup(ctx, clone)
 		return err
+	})
+	return result, err
+}
+
+// SetTableActive switches a table QR on or off (FR120). An inactive table is refused by
+// the guest lookup and by session creation. O(1): one row lock by primary key.
+func (s *CatalogAdminService) SetTableActive(ctx context.Context, tableID string, active bool, expectedVersion int64) (result domain.Table, err error) {
+	if tableID == "" {
+		return result, ErrInvalidCatalog
+	}
+	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
+		table, err := s.repository.LockTable(ctx, tableID)
+		if err != nil {
+			return err
+		}
+		if table == nil {
+			return ErrInvalidCatalog
+		}
+		if table.Version != expectedVersion {
+			return ErrVersionConflict
+		}
+		table.Active, table.Version = active, table.Version+1
+		if err := s.repository.SetTableActive(ctx, tableID, active, table.Version); err != nil {
+			return err
+		}
+		result = *table
+		return nil
+	})
+	return result, err
+}
+
+// RegenerateTableQR swaps the token: the old QR stops resolving at once because lookup is
+// by the hash of the current token only. Open customer sessions keep working (they carry
+// their own cookie), so a guest mid-order is not thrown out.
+func (s *CatalogAdminService) RegenerateTableQR(ctx context.Context, tableID string, expectedVersion int64) (result domain.Table, err error) {
+	if tableID == "" {
+		return result, ErrInvalidCatalog
+	}
+	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
+		table, err := s.repository.LockTable(ctx, tableID)
+		if err != nil {
+			return err
+		}
+		if table == nil {
+			return ErrInvalidCatalog
+		}
+		if table.Version != expectedVersion {
+			return ErrVersionConflict
+		}
+		raw := make([]byte, 24)
+		if _, err := rand.Read(raw); err != nil {
+			return err
+		}
+		table.Code, table.Version = hex.EncodeToString(raw), table.Version+1
+		if err := s.repository.ReplaceTableToken(ctx, tableID, table.Code, HashToken(table.Code), table.Version); err != nil {
+			return err
+		}
+		result = *table
+		return nil
 	})
 	return result, err
 }

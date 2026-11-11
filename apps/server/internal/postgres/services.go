@@ -10,9 +10,11 @@ import (
 // pool, and swapping storage stays a one-file change.
 func NewServices(pool *pgxpool.Pool, media application.MediaFiles) *application.Services {
 	transactions := NewTransactionRunner(pool)
+	actions := NewActionRepository(transactions)
 	return &application.Services{
 		Auth:               application.NewAuthService(transactions, NewAuthRepository(transactions)),
-		Action:             application.NewActionService(transactions, NewActionRepository(transactions)),
+		Action:             application.NewActionService(transactions, actions),
+		Branding:           application.NewBrandingService(transactions, NewBrandingRepository(transactions), actions),
 		Cash:               application.NewCashService(transactions, NewCashRepository(transactions)),
 		CashSale:           application.NewCashSaleService(transactions, NewCashSaleRepository(transactions)),
 		Catalog:            application.NewCatalogQuery(NewCatalogRepository(pool)),

@@ -86,6 +86,7 @@ func (a *API) routes(logger *slog.Logger) http.Handler {
 	a.mountMedia(mux)
 	a.mountPrint(mux)
 	a.mountUsers(mux)
+	a.mountBranding(mux)
 	var h http.Handler = mux
 	return recoverMiddleware(logger, loggingMiddleware(logger, gzipCatalog(h)))
 }
@@ -258,7 +259,7 @@ func (a *API) action(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Format aksi tidak valid.")
 		return
 	}
-	if strings.HasPrefix(cmd.Type, "catalog.") || cmd.Type == "table.upsert" || cmd.Type == "cash.create_account" {
+	if strings.HasPrefix(cmd.Type, "catalog.") || cmd.Type == "table.upsert" || cmd.Type == "table.set_active" || cmd.Type == "table.regenerate_qr" || cmd.Type == "cash.create_account" {
 		if u.Role != domain.Admin {
 			problem(w, 403, "FORBIDDEN", "Akses ditolak", "Hanya admin dapat mengubah katalog, meja, dan tempat uang.")
 			return
@@ -272,6 +273,7 @@ func (a *API) action(w http.ResponseWriter, r *http.Request) {
 		ActorID: u.ID, ActorRole: string(u.Role), Request: cmd.Payload,
 		EntityType: entityTypeOf(cmd.Type), EntityID: cmd.ID,
 	}, func(ctx context.Context) (json.RawMessage, error) {
+		ctx = context.WithValue(ctx, baseKey{}, a.publicBase(r))
 		return a.applyStaffAction(ctx, u, cmd.Type, cmd.Payload)
 	})
 	if err != nil {
@@ -473,6 +475,27 @@ func (a *API) applyStaffAction(ctx context.Context, u domain.StaffUser, actionTy
 			return nil, application.ErrInvalidAction
 		}
 		return marshalResult(a.services.CatalogAdmin.UpsertOptionGroup(ctx, p))
+	case "table.set_active":
+		var p struct {
+			TableID         string `json:"table_id"`
+			Active          *bool  `json:"active"`
+			ExpectedVersion int64  `json:"expected_version"`
+		}
+		if err := json.Unmarshal(payload, &p); err != nil || p.Active == nil {
+			return nil, application.ErrInvalidAction
+		}
+		t, err := a.services.CatalogAdmin.SetTableActive(ctx, p.TableID, *p.Active, p.ExpectedVersion)
+		return tableResult(ctx, t, err)
+	case "table.regenerate_qr":
+		var p struct {
+			TableID         string `json:"table_id"`
+			ExpectedVersion int64  `json:"expected_version"`
+		}
+		if err := json.Unmarshal(payload, &p); err != nil {
+			return nil, application.ErrInvalidAction
+		}
+		t, err := a.services.CatalogAdmin.RegenerateTableQR(ctx, p.TableID, p.ExpectedVersion)
+		return tableResult(ctx, t, err)
 	case "table.upsert":
 		var p domain.Table
 		if err := json.Unmarshal(payload, &p); err != nil {

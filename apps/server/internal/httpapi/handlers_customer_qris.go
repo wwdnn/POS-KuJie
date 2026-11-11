@@ -1,8 +1,10 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/thekujie/server/internal/application"
 	"github.com/thekujie/server/internal/domain"
@@ -37,11 +39,14 @@ type paymentInstructions struct {
 	QRURL        string `json:"qr_url"`
 }
 
-func (a *API) instructions() *paymentInstructions {
-	if a.qris == nil {
+// instructions reads the active QRIS per request: one primary-key row (O(1)), no lock.
+// Empty means "ask the cashier" (payment_instructions null).
+func (a *API) instructions(ctx context.Context) *paymentInstructions {
+	merchant, _, ok := a.activeQRIS(ctx)
+	if !ok {
 		return nil
 	}
-	return &paymentInstructions{MerchantName: a.qris.merchant, QRURL: qrisImagePath}
+	return &paymentInstructions{MerchantName: merchant, QRURL: qrisImagePath}
 }
 
 // Payment instructions ride on the order so the QR and the amount always come from one response.
@@ -55,11 +60,26 @@ type customerViewWithPayment struct {
 }
 
 func (c *customerAPI) qrisImage(w http.ResponseWriter, r *http.Request) {
-	if c.qris == nil {
+	_, mediaID, ok := c.activeQRIS(r.Context())
+	if !ok {
 		problem(w, 404, "NOT_FOUND", "QRIS belum tersedia", "Hubungi kasir untuk pembayaran.")
 		return
 	}
-	w.Header().Set("Content-Type", c.qris.mime)
-	w.Header().Set("Cache-Control", "no-cache")
-	_, _ = w.Write(c.qris.image)
+	h := w.Header()
+	h.Set("Cache-Control", "no-cache")
+	h.Set("X-Content-Type-Options", "nosniff")
+	if mediaID == "" {
+		h.Set("Content-Type", c.qris.mime)
+		_, _ = w.Write(c.qris.image)
+		return
+	}
+	f, err := c.services.Media.Open(mediaID, application.MediaCard)
+	if err != nil {
+		problem(w, 404, "NOT_FOUND", "QRIS belum tersedia", "Hubungi kasir untuk pembayaran.")
+		return
+	}
+	defer f.Close()
+	h.Set("Content-Type", "image/jpeg")
+	h.Set("ETag", `"`+mediaID+`"`)
+	http.ServeContent(w, r, "", time.Time{}, f)
 }
