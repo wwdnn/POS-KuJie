@@ -109,15 +109,14 @@ class SyncEngine(
             }
             cursor = page.nextCursor
             epoch = newEpoch
-            var found = emptyList<com.thekujie.pos.domain.OrderAlert>()
             database.runInTransaction {
                 val known = page.orders.filter { database.localOrderDao().find(it.id) != null }.mapTo(HashSet()) { it.id }
                 page.orders.forEach(::applyOrder)
-                // Ledger rows commit with the cursor: a replayed page cannot alert twice.
-                found = com.thekujie.pos.domain.OrderAlertRules.detect(page.signals.map { it.copy(known = it.orderId in known) }, bootstrap, ledger)
+                // Ledger rows (pending) commit with the cursor: a replayed page cannot alert twice, a crash before notify keeps them pending.
+                com.thekujie.pos.domain.OrderAlertRules.detect(page.signals.map { it.copy(known = it.orderId in known) }, bootstrap, ledger)
                 database.syncStateDao().put(SyncState(1, cursor, newEpoch))
             }
-            alerts?.deliver(found)
+            alerts?.flush(ledger)
             applied += page.orders.size
             if (!page.hasMore) break
         }

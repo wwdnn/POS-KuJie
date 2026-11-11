@@ -55,17 +55,18 @@ object BrandingJson {
 interface TemplateCache {
     fun get(): String?
     fun put(json: String)
+    fun clear()
 }
 
 class PrefsTemplateCache(context: android.content.Context) : TemplateCache {
     private val prefs = context.applicationContext.getSharedPreferences("receipt_template", android.content.Context.MODE_PRIVATE)
     override fun get() = prefs.getString("json", null)
     override fun put(json: String) { prefs.edit().putString("json", json).apply() }
+    override fun clear() { prefs.edit().clear().apply() }
 }
 
 class BrandingRepositoryImpl(private val remote: StaffRemoteDataSource, private val menu: MenuAdminRemote, private val cache: TemplateCache) : BrandingRepository {
     private val client get() = remote.client
-    @Volatile private var memo: ReceiptTemplate? = null
 
     /** Stale expected_version or revision becomes a typed conflict the controller can answer with a reload. */
     private fun <T> guarded(block: () -> T): T = try { block() } catch (e: ApiFailure) {
@@ -98,10 +99,9 @@ class BrandingRepositoryImpl(private val remote: StaffRemoteDataSource, private 
     }.also(::remember)
 
     /** The template last seen from the server; [ReceiptTemplate.LEGACY] when never fetched (offline first run). */
-    override fun cachedTemplate(): ReceiptTemplate = memo ?: runCatching { cache.get()?.let { BrandingJson.receipt(JSONObject(it)) } }.getOrNull()?.also { memo = it } ?: ReceiptTemplate.LEGACY
+    override fun cachedTemplate(): ReceiptTemplate = runCatching { cache.get()?.let { BrandingJson.receipt(JSONObject(it)) } }.getOrNull() ?: ReceiptTemplate.LEGACY
 
     private fun remember(t: ReceiptTemplate) {
-        memo = t
         runCatching { cache.put(BrandingJson.receiptPayload(t, t.revision).put("revision", t.revision).toString()) }
     }
 }

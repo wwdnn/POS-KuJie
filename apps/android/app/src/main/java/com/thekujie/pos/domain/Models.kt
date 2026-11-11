@@ -97,6 +97,10 @@ data class WorkOrder(val id: String, val code: String, val queueNumber: Int?, va
  */
 object TicketBuilder {
     const val WIDTH = 32
+    /** Image lines: the encoder swaps them for a raster, the preview shows them as text. */
+    const val LOGO = "[LOGO]"
+    fun qrMarker(url: String) = "[QR:${clean(url)}]"
+    fun isImageMarker(line: String) = line == LOGO || (line.startsWith("[QR:") && line.endsWith("]"))
 
     private fun clean(s: String) = TextRules.stripControl(s)
 
@@ -149,6 +153,7 @@ object TicketBuilder {
         val w = template.width
         val lines = mutableListOf<String>()
         if (reprint) lines.add("*** CETAK ULANG ***")
+        if (template.showLogo && template.logoMediaId.isNotBlank()) lines.add(LOGO)
         lines.addAll(center(template.cafeName, w))
         template.address.split("\n").filter { it.isNotBlank() }.forEach { lines.addAll(center(it, w)) }
         lines.add(clean(order.code) + if (time.isBlank()) "" else "  $time")

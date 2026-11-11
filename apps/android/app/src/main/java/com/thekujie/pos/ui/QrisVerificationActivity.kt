@@ -38,6 +38,10 @@ class QrisVerificationActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Opened from a notification with no session (logged out): the shell shows the login screen.
+        if (!PosServices.repositories(this).remote.client.hasToken) {
+            startActivity(android.content.Intent(this, MainActivity::class.java)); finish(); return
+        }
         content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(32, 24, 32, 24)
@@ -68,7 +72,7 @@ class QrisVerificationActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        handler.post(poll)
+        if (::controller.isInitialized) handler.post(poll)
     }
 
     override fun onPause() {

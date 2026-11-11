@@ -64,7 +64,7 @@ interface MasterDataDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) fun upsertTables(values: List<TableEntity>)
 }
 
-@Database(entities = [StaffUser::class, OperationalSession::class, MenuCategory::class, MenuItem::class, OptionGroup::class, Option::class, CashAccount::class, TableEntity::class, SyncOutbox::class, SyncState::class, LocalOrder::class, PrintTicket::class, Draft::class, DeviceCounter::class, OrderAlertSeen::class], version = 6, exportSchema = true)
+@Database(entities = [StaffUser::class, OperationalSession::class, MenuCategory::class, MenuItem::class, OptionGroup::class, Option::class, CashAccount::class, TableEntity::class, SyncOutbox::class, SyncState::class, LocalOrder::class, PrintTicket::class, Draft::class, DeviceCounter::class, OrderAlertSeen::class], version = 7, exportSchema = true)
 abstract class PosDatabase : RoomDatabase() {
     abstract fun staffDao(): StaffDao
     abstract fun sessionDao(): SessionDao
@@ -78,6 +78,15 @@ abstract class PosDatabase : RoomDatabase() {
     abstract fun orderAlertDao(): OrderAlertDao
 
     companion object {
+        /** v6 -> v7: ledger rows become pending/delivered. Existing rows were already handled: delivered = 1. */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `order_alerts` ADD COLUMN `delivered` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `order_alerts` ADD COLUMN `code` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `order_alerts` ADD COLUMN `tableName` TEXT")
+            }
+        }
+
         /** v5 -> v6: FR121 alert dedup ledger. New table only; no existing data touched. */
         val MIGRATION_5_6 = object : Migration(5, 6) {
             override fun migrate(db: SupportSQLiteDatabase) {

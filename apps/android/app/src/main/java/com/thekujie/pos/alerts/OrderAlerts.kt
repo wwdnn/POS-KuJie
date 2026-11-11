@@ -67,23 +67,24 @@ object OrderWatch {
     }
 }
 
-/** Posts the local notification. Missing permission or any platform error is swallowed: sync must never fail on it. */
+/** Posts the local notification; false (no permission, platform error) keeps the alert pending in the ledger. */
 class OrderNotifier(private val context: Context) : AlertNotifier {
-    override fun show(alert: OrderAlert) {
-        if (!OrderWatch.permissionGranted(context)) return
+    override fun show(alert: OrderAlert): Boolean {
+        if (!OrderWatch.permissionGranted(context)) return false
         OrderWatch.ensureChannels(context)
-        val claim = alert.kind == OrderAlertKind.PAYMENT_CLAIM
+        val summary = alert.count > 1
+        val claim = !summary && alert.kind == OrderAlertKind.PAYMENT_CLAIM
         val target = if (claim) Intent(context, QrisVerificationActivity::class.java)
         else Intent(context, MainActivity::class.java).putExtra(OrderWatch.EXTRA_OPEN, "QUEUE")
         target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         val id = (alert.orderId + alert.kind.key).hashCode()
         val tap = PendingIntent.getActivity(context, id, target, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val where = alert.tableName?.let { " · $it" }.orEmpty()
-        val title = if (claim) "Pembayaran menunggu verifikasi" else "Pesanan baru dari meja"
+        val title = if (claim) "Pembayaran menunggu verifikasi" else if (summary) "Pesanan masuk" else "Pesanan baru dari meja"
         val notification = Notification.Builder(context, CHANNEL_ORDERS)
             .setSmallIcon(R.drawable.ic_receipt_text).setContentTitle(title).setContentText("${alert.code}$where")
             .setCategory(Notification.CATEGORY_MESSAGE).setAutoCancel(true).setContentIntent(tap).build()
-        runCatching { context.getSystemService(NotificationManager::class.java).notify(id, notification) }
+        return runCatching { context.getSystemService(NotificationManager::class.java).notify(id, notification) }.isSuccess
     }
 }
 
@@ -99,6 +100,8 @@ class OrderWatchService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // STICKY restart arrives with a null intent, possibly after logout, toggle off or permission loss.
+        if (!PosServices.repositories(this).remote.client.hasToken || !AlertPrefs(this).enabled || !OrderWatch.permissionGranted(this)) { stopSelf(); return START_NOT_STICKY }
         OrderWatch.ensureChannels(this)
         val ongoing = Notification.Builder(this, CHANNEL_WATCH).setSmallIcon(R.drawable.ic_receipt_text)
             .setContentTitle("Memantau pesanan masuk").setOngoing(true).setCategory(Notification.CATEGORY_SERVICE).build()
@@ -111,19 +114,21 @@ class OrderWatchService : Service() {
         val repositories = PosServices.repositories(this)
         var delay = 2_000L
         while (running) {
+            var healthy = false
             try {
                 val conn = repositories.remote.client.openStream("/api/v1/staff/events", 45_000)
                 if (conn == null) { if (!repositories.remote.client.hasToken) break; Thread.sleep(delay); continue }
                 connection = conn
+                if (!running) { conn.disconnect(); break }
                 if (conn.responseCode in 200..299) {
-                    delay = 2_000L
+                    healthy = true
                     val parser = SseParser { event, _ -> if (event == "ready" || event == "changes_available") runCatching { repositories.sync.pull() } }
                     conn.inputStream.bufferedReader().use { reader -> while (running) parser.line(reader.readLine() ?: break) }
                 }
                 conn.disconnect()
             } catch (e: InterruptedException) { break } catch (e: Exception) { /* offline: retry below */ }
             if (running) try { Thread.sleep(delay) } catch (e: InterruptedException) { break }
-            delay = minOf(delay * 2, 60_000L)
+            delay = if (healthy) 2_000L else minOf(delay * 2, 60_000L)
         }
         stopSelf()
     }

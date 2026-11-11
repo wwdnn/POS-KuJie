@@ -100,6 +100,37 @@ class BrandingControllerTest {
         c.pickLogo(png); c.saveTemplate(repo.template.copy(showLogo = true))
         assertEquals("logo1", c.state.template?.logoMediaId)
     }
+    @Test fun pendingLogoWinsOverDraftLogo() {
+        val repo = FakeBranding().apply { template = template.copy(logoMediaId = "old", showLogo = true) }; val c = ctl(repo)
+        c.pickLogo(png)
+        c.saveTemplate(repo.template.copy(cafeName = "Kafe"))
+        assertEquals("logo1", c.state.template?.logoMediaId)
+    }
+
+    @Test fun removeLogoClearsItAndTurnsLogoOff() {
+        val repo = FakeBranding().apply { template = template.copy(logoMediaId = "old", showLogo = true) }; val c = ctl(repo)
+        c.removeLogo(); c.saveTemplate(repo.template.copy(cafeName = "Kafe", showLogo = false))
+        c.removeLogo(); c.saveTemplate(repo.template.copy(cafeName = "Kafe", showLogo = true)); assertTrue(c.state.formError.contains("logo")) // removed + still shown: refused
+        assertEquals("", c.state.template?.logoMediaId); assertEquals(listOf("save:4"), repo.calls)
+    }
+
+    @Test fun paperWidthDecidesNameAndAddressLimit() {
+        val name33 = "k".repeat(33); val name32 = "k".repeat(32)
+        assertTrue(BrandingRules.receiptError(name33, "", "", 58, false, "")!!.contains("32"))
+        assertNull(BrandingRules.receiptError(name33, "", "", 80, false, ""))
+        assertNull(BrandingRules.receiptError(name32, "x".repeat(32), "", 58, false, ""))
+        assertTrue(BrandingRules.receiptError("k", "x".repeat(33), "", 58, false, "")!!.contains("32"))
+        assertNull(BrandingRules.receiptError("k", "x".repeat(40), "", 80, false, ""))
+        assertTrue(BrandingRules.receiptError("k\u200Bk", "", "", 80, false, "") != null) // Cf (zero-width) refused like the server
+    }
+
+    @Test fun cappedReadStopsAtMaxPlusOne() {
+        var served = 0L
+        val huge = object : java.io.InputStream() { override fun read() = (served++ % 256).toInt().also { if (served > 50_000_000) error("read too much") }
+            override fun read(b: ByteArray, o: Int, l: Int): Int { served += l; if (served > 50_000_000) error("read too much"); return l } }
+        assertEquals(200 * 1024 + 1, huge.readCapped(200 * 1024).size)
+        assertEquals(3, java.io.ByteArrayInputStream(byteArrayOf(1, 2, 3)).readCapped(10).size)
+    }
 }
 
 class BrandingJsonTest {

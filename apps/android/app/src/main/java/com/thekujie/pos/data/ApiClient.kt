@@ -57,7 +57,7 @@ class ApiClient(
 
     val hasToken: Boolean get() = tokens.get() != null
     fun saveToken(token: String) = tokens.put(token)
-    fun clearToken() = tokens.clear()
+    fun clearToken() { tokens.clear(); onSignedOut() }
 
     fun <T> call(
         method: String,

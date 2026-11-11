@@ -7,8 +7,16 @@ import kotlin.test.assertTrue
 
 class OrderAlertsTest {
     private class Ledger : AlertLedger {
-        val seen = mutableSetOf<Pair<String, OrderAlertKind>>()
-        override fun firstTime(orderId: String, kind: OrderAlertKind) = seen.add(orderId to kind)
+        val rows = linkedMapOf<Pair<String, OrderAlertKind>, Triple<OrderAlert, Boolean, Long>>() // alert, delivered, createdAt
+        var clock = 0L
+        override fun firstTime(orderId: String, kind: OrderAlertKind, code: String, tableName: String?): Boolean {
+            if ((orderId to kind) in rows) return false
+            rows[orderId to kind] = Triple(OrderAlert(orderId, code, kind, tableName), false, clock); return true
+        }
+        override fun silence(orderId: String, kind: OrderAlertKind) { rows[orderId to kind] = rows.getValue(orderId to kind).copy(second = true) }
+        override fun pending() = rows.values.filter { !it.second }.map { it.first }
+        override fun delivered(alerts: List<OrderAlert>) = alerts.forEach { silence(it.orderId, it.kind) }
+        override fun purge(before: Long) { rows.entries.removeIf { it.value.second && it.value.third < before } }
     }
     private fun table(id: String, status: String = "queued", known: Boolean = false) = OrderSignal(id, "P-$id", "table", status, "Meja 3", "", known)
     private val counter = OrderSignal("c1", "P-c1", "counter", "queued", null, "")
@@ -58,15 +66,44 @@ class OrderAlertsTest {
         assertEquals(0, OrderAlertRules.detect(listOf(table("a", "expired"), table("b", "cancelled")), false, Ledger()).size)
     }
 
-    @Test fun deniedPermissionOrFailingNotifierNeverThrows() {
-        val alerts = listOf(OrderAlert("a", "P-a", OrderAlertKind.TABLE_ORDER, null))
-        var shown = 0
-        OrderAlertPipeline({ shown++; error("SecurityException: permission denied") }) { true }.deliver(alerts + alerts)
-        assertEquals(2, shown) // each tried, none escaped
-        OrderAlertPipeline({ shown++ }) { false }.deliver(alerts)
-        assertEquals(2, shown) // toggle off: silent
-        OrderAlertPipeline({ shown++ }) { error("prefs") }.deliver(alerts)
-        assertEquals(2, shown)
+    @Test fun failedNotifyStaysPendingAndRetries() {
+        val ledger = Ledger(); OrderAlertRules.detect(listOf(table("a")), false, ledger)
+        var ok = false; var shown = 0
+        val pipeline = OrderAlertPipeline({ shown++; if (!ok) error("SecurityException") else true }) { true }
+        pipeline.flush(ledger); assertEquals(1, ledger.pending().size) // throw: nothing lost
+        ok = true; pipeline.flush(ledger); assertEquals(0, ledger.pending().size); assertEquals(2, shown)
+        pipeline.flush(ledger); assertEquals(2, shown) // delivered: never again
+    }
+
+    @Test fun notifierReturningFalseOrToggleOffKeepsPending() {
+        val ledger = Ledger(); OrderAlertRules.detect(listOf(table("a")), false, ledger)
+        OrderAlertPipeline({ false }) { true }.flush(ledger); assertEquals(1, ledger.pending().size) // permission denied
+        var on = false; var shown = 0
+        val pipeline = OrderAlertPipeline({ shown++; true }) { on }
+        pipeline.flush(ledger); assertEquals(0, shown); assertEquals(1, ledger.pending().size) // toggle off
+        on = true; pipeline.flush(ledger); assertEquals(1, shown); assertEquals(0, ledger.pending().size)
+    }
+
+    @Test fun manyPendingBecomeOneSummary() {
+        val ledger = Ledger(); OrderAlertRules.detect((1..5).map { table("o$it") }, false, ledger)
+        val got = mutableListOf<OrderAlert>()
+        OrderAlertPipeline({ got += it; true }) { true }.flush(ledger)
+        assertEquals(1, got.size); assertEquals(5, got[0].count); assertEquals("5 pesanan baru", got[0].code); assertEquals(0, ledger.pending().size)
+    }
+
+    @Test fun bootstrapAndKnownAreNeverPending() {
+        val ledger = Ledger()
+        OrderAlertRules.detect(listOf(table("a"), table("b", "awaiting_verification")), true, ledger)
+        OrderAlertRules.detect(listOf(table("c", known = true)), false, ledger)
+        assertEquals(0, ledger.pending().size)
+    }
+
+    @Test fun purgeDropsOnlyOldDelivered() {
+        val ledger = Ledger(); OrderAlertRules.detect(listOf(table("old"), table("pend")), false, ledger)
+        ledger.delivered(listOf(OrderAlert("old", "", OrderAlertKind.TABLE_ORDER, null)))
+        ledger.clock = 10L * 24 * 3600 * 1000
+        OrderAlertPipeline({ false }, { ledger.clock }) { true }.flush(ledger)
+        assertEquals(listOf("pend"), ledger.rows.keys.map { it.first }) // delivered > 7 days gone, pending kept
     }
 
     @Test fun sseParserDispatchesEventsAndIgnoresHeartbeat() {

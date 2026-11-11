@@ -12,6 +12,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.thekujie.pos.R
+import com.thekujie.pos.domain.readCapped
 import com.thekujie.pos.application.PrintStatus
 import com.thekujie.pos.application.SettingsController
 import com.thekujie.pos.application.SettingsSection
@@ -30,6 +31,7 @@ class PrinterHooks(
     val openBluetoothSettings: () -> Unit,
     val lastOutcome: () -> String,
     val busy: () -> Boolean,
+    val printTableQr: (String, String) -> Unit = { _, _ -> },
 )
 
 /** Setting screen, following mockup `.ks-*`: section rail plus one focused operational panel. */
@@ -502,6 +504,7 @@ class SettingsPanel(
             val actions = mutableListOf<View>()
             if (b.admin) {
                 if (matrix != null) actions += outline("Simpan QR", "Simpan QR meja ${t.name}") { saveQr(t.name, matrix) }
+                if (matrix != null && t.qrUrl != null) actions += outline("Cetak", "Cetak QR meja ${t.name}") { printer.printTableQr(t.name, t.qrUrl) }
                 actions += outline(if (t.active) "Nonaktifkan" else "Aktifkan", (if (t.active) "Nonaktifkan " else "Aktifkan ") + "meja ${t.name}", danger = t.active) {
                     if (t.active) confirm("Nonaktifkan meja ${t.name}?", "Pelanggan tidak bisa memesan dari meja ini sampai diaktifkan lagi.", "Nonaktifkan") { branding.setTableActive(t, false) } else branding.setTableActive(t, true)
                 }
@@ -583,14 +586,15 @@ class SettingsPanel(
         body += toggle("Nomor antrean", showQueue) { showQueue = it }
         body += toggle("Nama kasir", showCashier) { showCashier = it }
         body += toggle("Logo", showLogo) { showLogo = it }
-        body += ui.row(outline("Pilih logo", "Pilih logo struk") { pickImage(PICK_LOGO) }.also { it.layoutParams = ui.lp(-2, ui.px(48), top = 6) }, logo)
+        body += ui.row(outline("Pilih logo", "Pilih logo struk") { pickImage(PICK_LOGO) }.also { it.layoutParams = ui.lp(-2, ui.px(48), top = 6) },
+            outline("Hapus logo", "Hapus logo struk") { showLogo = false; branding.removeLogo(); logoLabel?.text = "Logo dihapus, simpan untuk menerapkan"; refresh() }.also { it.layoutParams = ui.lp(-2, ui.px(48), top = 6, start = 8) }, logo)
         body += caption("Lebar kertas"); body += choices(listOf("58" to "58 mm (32)", "80" to "80 mm (48)"), paper.toString()) { paper = it.toInt(); refresh() }
         body += caption("Pratinjau"); body += preview.also { it.layoutParams = ui.lp(-1, -2, top = 6) }
         open("Ubah template struk", "Pratinjau memakai mesin cetak yang sama", body, "Simpan", 560, brand = true) { branding.saveTemplate(draft()) }
     }
 
     private fun pickImage(code: Int) = activity.startActivityForResult(
-        android.content.Intent(android.content.Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(android.content.Intent.CATEGORY_OPENABLE)
+        android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(android.content.Intent.CATEGORY_OPENABLE)
             .putExtra(android.content.Intent.EXTRA_MIME_TYPES, com.thekujie.pos.domain.MenuAdminRules.PHOTO_TYPES.toTypedArray()), code)
 
     /** Picker result: bytes are read on the network executor, capped so a huge file never fills memory. */
@@ -599,7 +603,7 @@ class SettingsPanel(
         val max = if (code == PICK_LOGO) com.thekujie.pos.domain.BrandingRules.LOGO_MAX_BYTES else com.thekujie.pos.domain.BrandingRules.QRIS_MAX_BYTES
         com.thekujie.pos.data.PosServices.network.execute {
             val mime = activity.contentResolver.getType(uri).orEmpty()
-            val bytes = runCatching { activity.contentResolver.openInputStream(uri)?.use { it.readBytes().let { all -> if (all.size > max) all.copyOf(max + 1) else all } } }.getOrNull() ?: ByteArray(0)
+            val bytes = runCatching { activity.contentResolver.openInputStream(uri)?.use { it.readCapped(max) } }.getOrNull() ?: ByteArray(0)
             val photo = com.thekujie.pos.domain.PickedPhoto(bytes, mime)
             activity.runOnUiThread {
                 if (code == PICK_LOGO) { branding.pickLogo(photo); logoLabel?.text = "Mengunggah logo…" }

@@ -1,6 +1,7 @@
 package com.thekujie.pos.data.printer
 
 import com.thekujie.pos.domain.TextRules
+import com.thekujie.pos.domain.TicketBuilder
 import java.io.ByteArrayOutputStream
 import java.nio.charset.Charset
 
@@ -14,7 +15,8 @@ class EscPosEncoder(
 ) {
     data class Style(val center: Boolean = false, val bold: Boolean = false, val big: Boolean = false)
 
-    fun encode(lines: List<String>, styles: Map<Int, Style> = emptyMap()): ByteArray {
+    /** [images] resolves an image marker line ([TicketBuilder.LOGO], `[QR:url]`) to a raster; null drops the line, the ticket still prints. */
+    fun encode(lines: List<String>, styles: Map<Int, Style> = emptyMap(), images: (String) -> Raster? = { null }): ByteArray {
         styles.keys.forEach { require(it in lines.indices) { "style untuk baris $it di luar tiket" } }
         val out = ByteArrayOutputStream()
         out.write(INIT)
@@ -22,6 +24,13 @@ class EscPosEncoder(
         var bold = false
         var big = false
         lines.forEachIndexed { i, line ->
+            if (TicketBuilder.isImageMarker(line)) {
+                images(line)?.let { r ->
+                    if (!center) { out.write(ALIGN); out.write(1); center = true }
+                    out.write(r.toEscPos())
+                }
+                return@forEachIndexed
+            }
             val s = styles[i] ?: Style()
             if (s.center != center) { out.write(ALIGN); out.write(if (s.center) 1 else 0); center = s.center }
             if (s.bold != bold) { out.write(EMPHASIS); out.write(if (s.bold) 1 else 0); bold = s.bold }
@@ -39,13 +48,14 @@ class EscPosEncoder(
      * Kitchen/queue ticket: the "ANTREAN n" line is the scannable headline (centered, big, bold),
      * a "*** CETAK ULANG ***" marker is centered and bold, the item lines stay plain left-aligned.
      */
-    fun encodeTicket(lines: List<String>): ByteArray = encode(lines, ticketStyles(lines))
+    fun encodeTicket(lines: List<String>, images: (String) -> Raster? = { null }): ByteArray = encode(lines, ticketStyles(lines), images)
 
     fun ticketStyles(lines: List<String>): Map<Int, Style> = buildMap {
         lines.forEachIndexed { i, line ->
             when {
                 line.startsWith("ANTREAN ") -> put(i, Style(center = true, bold = true, big = true))
                 line.contains("CETAK ULANG") -> put(i, Style(center = true, bold = true))
+                i > 0 && lines[i - 1].startsWith("[QR:") -> put(i, Style(center = true, bold = true))
             }
         }
     }

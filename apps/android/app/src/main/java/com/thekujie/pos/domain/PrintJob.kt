@@ -31,7 +31,7 @@ data class PrintJob(
 
 enum class PrintJobState { PENDING, PRINTING, SUCCESS, FAILED, UNKNOWN, MANUAL }
 
-enum class PrintJobKind { KITCHEN_TICKET, RECEIPT, TEST_PRINT }
+enum class PrintJobKind { KITCHEN_TICKET, RECEIPT, TEST_PRINT, TABLE_QR }
 
 object PrintJobRules {
 

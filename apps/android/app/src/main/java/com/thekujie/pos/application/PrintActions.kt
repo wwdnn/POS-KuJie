@@ -7,6 +7,7 @@ import com.thekujie.pos.domain.PrintJobRules
 import com.thekujie.pos.domain.PrinterSnapshot
 import com.thekujie.pos.domain.PrinterStatus
 import com.thekujie.pos.domain.QrisOrder
+import com.thekujie.pos.domain.TextRules
 import com.thekujie.pos.domain.TicketBuilder
 import com.thekujie.pos.domain.WorkOrder
 
@@ -110,6 +111,11 @@ class PrintActions(
         withPrinter { address ->
             print.printFor(orderId, null, PrintJobKind.RECEIPT, TicketBuilder.receipt(order, time, true, template(), cashier()), order.queueNumber, address, forceReprint = true)
         }
+    }
+
+    /** Table QR on paper: raster QR plus the table name. */
+    fun tableQr(name: String, url: String) = runner {
+        withPrinter { print.enqueueTicket(listOf(TicketBuilder.qrMarker(url), "MEJA ${TextRules.stripControl(name)}"), null, it, PrintJobKind.TABLE_QR) }
     }
 
     fun testPrint() = runner { withPrinter { print.testPrint(it) } }

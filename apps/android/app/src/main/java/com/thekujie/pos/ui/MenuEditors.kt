@@ -379,7 +379,7 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
         capture = {}
         val upload = ui.column(ui.text("Unggah foto sendiri", 14, R.color.ink, 900), ui.text("JPG, PNG, WebP · maksimal 500 KB", 11, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 3) }).apply {
             background = ui.shape(R.color.soft, R.color.line, 14); setPadding(ui.px(16), ui.px(16), ui.px(16), ui.px(16)); minimumHeight = ui.px(48); isClickable = true; contentDescription = "Unggah foto sendiri"
-            setOnClickListener { activity.startActivityForResult(android.content.Intent(android.content.Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(android.content.Intent.CATEGORY_OPENABLE).putExtra(android.content.Intent.EXTRA_MIME_TYPES, MenuAdminRules.PHOTO_TYPES.toTypedArray()), PICK_PHOTO) }
+            setOnClickListener { activity.startActivityForResult(android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(android.content.Intent.CATEGORY_OPENABLE).putExtra(android.content.Intent.EXTRA_MIME_TYPES, MenuAdminRules.PHOTO_TYPES.toTypedArray()), PICK_PHOTO) }
         }
         val col = body(title("Pilih foto menu") { controller.closeEditor() }, upload.also { it.layoutParams = ui.lp(-1, -2, top = 4) })
         if (state.busy) col.addView(ui.text("Mengunggah foto…", 11, R.color.muted), ui.lp(-1, -2, top = 10))

@@ -270,6 +270,7 @@ class MainActivity : Activity() {
             openBluetoothSettings = { startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)) },
             lastOutcome = { printState.lastOutcome },
             busy = { printState.busy },
+            printTableQr = { name, url -> printActions?.tableQr(name, url) },
         )
         val brandingController = BrandingController(repositories.branding, controller.state.staff?.role == StaffRole.ADMIN, executor.runner())
         val panel = SettingsPanel(this, settingsController, findViewById<FrameLayout>(R.id.settings_host), hooks, brandingController)

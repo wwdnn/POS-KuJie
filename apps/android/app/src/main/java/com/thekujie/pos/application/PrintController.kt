@@ -28,6 +28,8 @@ class PrintController(
     private val ids: IdGenerator,
     private val now: () -> Long = System::currentTimeMillis,
     private val runner: (() -> Unit) -> Unit,
+    /** Image marker -> raster (logo download, QR). Runs on the worker; null or a throw prints without the image. */
+    private val images: (String) -> com.thekujie.pos.data.printer.Raster? = { null },
 ) {
     /** Minimal mutable StateFlow: same subscribe/value contract without a coroutines dependency. */
     class StateFlow<S>(initial: S) {
@@ -157,6 +159,8 @@ class PrintController(
 
     /** One physical attempt. Write path failures are UNKNOWN by spec; only connect failures are FAILED. */
     private fun attempt(job: PrintJob, encoder: EscPosEncoder): AttemptResult {
+        // Encode (and fetch images) before connecting: a slow logo download must not hold the Bluetooth link open.
+        val payload = encoder.encodeTicket(job.lines) { marker -> runCatching { images(marker) }.getOrNull() }
         var link: PrinterTransport? = null
         try {
             link = transportFactory.open(job.printerAddress)
@@ -164,7 +168,7 @@ class PrintController(
             return AttemptResult.Failed(e.message ?: "Printer tidak terjangkau")
         }
         return try {
-            link.write(encoder.encodeTicket(job.lines))
+            link.write(payload)
             link.flush()
             link.close()
             AttemptResult.Success

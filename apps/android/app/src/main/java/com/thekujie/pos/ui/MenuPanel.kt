@@ -1,5 +1,6 @@
 package com.thekujie.pos.ui
 
+import com.thekujie.pos.domain.readCapped
 import android.app.Activity
 import android.app.Dialog
 import android.text.InputType
@@ -47,7 +48,7 @@ class MenuPanel(private val activity: Activity, private val controller: MenuCont
         uri ?: return
         com.thekujie.pos.data.PosServices.network.execute {
             val mime = activity.contentResolver.getType(uri).orEmpty()
-            val bytes = runCatching { activity.contentResolver.openInputStream(uri)?.use { it.readBytes().takeIf { b -> b.size <= com.thekujie.pos.domain.MenuAdminRules.MAX_PHOTO_BYTES } ?: ByteArray(com.thekujie.pos.domain.MenuAdminRules.MAX_PHOTO_BYTES + 1) } }.getOrNull() ?: ByteArray(0)
+            val bytes = runCatching { activity.contentResolver.openInputStream(uri)?.use { it.readCapped(com.thekujie.pos.domain.MenuAdminRules.MAX_PHOTO_BYTES) } }.getOrNull() ?: ByteArray(0)
             controller.pickPhoto(com.thekujie.pos.domain.PickedPhoto(bytes, mime))
         }
     }

@@ -39,17 +39,23 @@ object BrandingRules {
     const val QRIS_MAX_BYTES = 2 * 1024 * 1024
     const val LOGO_MAX_BYTES = 200 * 1024
 
-    private fun control(s: String, newline: Boolean) = s.codePoints().anyMatch { Character.isISOControl(it) && !(newline && it == '\n'.code) }
+    private fun control(s: String, newline: Boolean) = s.codePoints().anyMatch {
+        (Character.isISOControl(it) && !(newline && it == '\n'.code)) || Character.getType(it) == Character.FORMAT.toInt()
+    }
+
+    /** Characters per cafe name / address row: 32 on 58 mm paper, 40 on 80 mm. */
+    fun lineMax(paperMm: Int) = if (paperMm == 58) 32 else CAFE_MAX
 
     fun receiptError(cafe: String, address: String, footer: String, paperMm: Int, showLogo: Boolean, logoMediaId: String): String? {
         if (paperMm != 58 && paperMm != 80) return "Pilih lebar kertas 58 atau 80 mm."
-        if (cafe.isEmpty() || TextRules.length(cafe) > CAFE_MAX) return "Nama kafe 1 sampai $CAFE_MAX karakter."
-        if (control(cafe, false)) return "Nama kafe tidak boleh berisi karakter kontrol."
-        if (control(address, true) || control(footer, true)) return "Alamat dan footer tidak boleh berisi karakter kontrol."
+        val max = lineMax(paperMm)
+        if (cafe.isEmpty() || TextRules.length(cafe) > max) return "Nama kafe 1 sampai $max karakter untuk kertas $paperMm mm."
+        if (control(cafe, false)) return "Nama kafe tidak boleh berisi karakter kontrol atau karakter tak terlihat."
+        if (control(address, true) || control(footer, true)) return "Alamat dan footer tidak boleh berisi karakter kontrol atau karakter tak terlihat."
         if (address.isNotEmpty()) {
             val rows = address.split("\n")
             if (rows.size > ADDRESS_ROWS) return "Alamat maksimal $ADDRESS_ROWS baris."
-            if (rows.any { TextRules.length(it) > CAFE_MAX }) return "Tiap baris alamat maksimal $CAFE_MAX karakter."
+            if (rows.any { TextRules.length(it) > max }) return "Tiap baris alamat maksimal $max karakter untuk kertas $paperMm mm."
         }
         if (TextRules.length(footer) > FOOTER_MAX) return "Footer maksimal $FOOTER_MAX karakter."
         if (showLogo && logoMediaId.isEmpty()) return "Pilih logo dulu atau matikan logo."
@@ -78,4 +84,17 @@ object BrandingRules {
         415 -> "Format gambar tidak didukung. Gunakan JPG, PNG, atau WebP."
         else -> null
     }
+}
+
+/** Reads at most [max]+1 bytes so an oversized pick is rejected without ever filling memory. */
+fun java.io.InputStream.readCapped(max: Int): ByteArray {
+    val out = java.io.ByteArrayOutputStream(minOf(max + 1, 64 * 1024))
+    val buf = ByteArray(8192)
+    var left = max + 1
+    while (left > 0) {
+        val n = read(buf, 0, minOf(buf.size, left))
+        if (n < 0) break
+        out.write(buf, 0, n); left -= n
+    }
+    return out.toByteArray()
 }

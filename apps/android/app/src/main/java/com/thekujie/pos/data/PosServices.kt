@@ -38,7 +38,7 @@ import com.thekujie.pos.data.repository.SessionRepositoryImpl
 import com.thekujie.pos.data.repository.SettingsAdminRepositoryImpl
 import com.thekujie.pos.data.repository.SyncRepositoryImpl
 
-class Repositories(val remote: StaffRemoteDataSource, database: PosDatabase, alerts: com.thekujie.pos.domain.OrderAlertPipeline? = null, templateCache: TemplateCache = object : TemplateCache { var v: String? = null; override fun get() = v; override fun put(json: String) { v = json } }) {
+class Repositories(val remote: StaffRemoteDataSource, database: PosDatabase, alerts: com.thekujie.pos.domain.OrderAlertPipeline? = null, templateCache: TemplateCache = object : TemplateCache { var v: String? = null; override fun get() = v; override fun put(json: String) { v = json }; override fun clear() { v = null } }) {
     private val engine = SyncEngine(remote, database, alerts)
     val auth: AuthRepository = AuthRepositoryImpl(remote, database)
     val session: SessionRepository = SessionRepositoryImpl(remote, database)
@@ -76,7 +76,7 @@ object PosServices {
             // One daemon thread: all printer I/O and job-store writes stay serialized and off the UI thread.
             val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "printer").apply { isDaemon = true } }
             val controller = PrintController(PrintJobStore(File(app.filesDir, "print-jobs.jsonl")), BluetoothPrinterTransportFactory(adapter, granted),
-                IdGenerator { UUID.randomUUID().toString() }, runner = { worker.execute(it) })
+                IdGenerator { UUID.randomUUID().toString() }, runner = { worker.execute(it) }, images = com.thekujie.pos.data.printer.PrintImages(app)::resolve)
             Printing(controller, PrinterDevice(adapter, granted))
         }.also { printing = it }
     }
@@ -84,12 +84,15 @@ object PosServices {
     @Volatile private var repositories: Repositories? = null
 
     fun repositories(context: Context): Repositories = repositories ?: synchronized(this) {
+        val cache = PrefsTemplateCache(context)
+        // Every sign-out path (logout, 401 on a call, 401 on the SSE stream) ends here: stop the watcher, drop the receipt template.
+        val onSignedOut = { com.thekujie.pos.alerts.OrderWatch.stop(context.applicationContext); runCatching { cache.clear() }; Unit }
         repositories ?: Repositories(
-            StaffRemoteDataSource(ApiClient(BuildConfig.API_BASE_URL, SecureTokenStore(context))),
+            StaffRemoteDataSource(ApiClient(BuildConfig.API_BASE_URL, SecureTokenStore(context), onSignedOut)),
             Room.databaseBuilder(context.applicationContext, PosDatabase::class.java, "the-kujie-pos.db")
-                .addMigrations(PosDatabase.MIGRATION_3_4, PosDatabase.MIGRATION_4_5, PosDatabase.MIGRATION_5_6).build(),
+                .addMigrations(PosDatabase.MIGRATION_3_4, PosDatabase.MIGRATION_4_5, PosDatabase.MIGRATION_5_6, PosDatabase.MIGRATION_6_7).build(),
             com.thekujie.pos.domain.OrderAlertPipeline(com.thekujie.pos.alerts.OrderNotifier(context.applicationContext)) { com.thekujie.pos.alerts.AlertPrefs(context).enabled },
-            PrefsTemplateCache(context),
+            cache,
         ).also { repositories = it }
     }
 }

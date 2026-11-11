@@ -33,6 +33,8 @@ data class BrandingState(
     val template: ReceiptTemplate? = null,
     /** Logo uploaded in this form but not saved with the template yet. */
     val pendingLogoId: String = "",
+    /** Admin asked to drop the saved logo; applied with the next save. */
+    val logoRemoved: Boolean = false,
     val loaded: Boolean = false,
     val saving: Boolean = false,
     val uploading: Boolean = false,
@@ -94,17 +96,23 @@ class BrandingController(
         if (!claim({ it.uploading }, { it.copy(uploading = true, formError = "") })) return
         background {
             runCatching { repo.uploadLogo(photo!!) }.fold(
-                { id -> update { it.copy(uploading = false, pendingLogoId = id, message = "Logo diunggah. Simpan template untuk memakainya.") } },
+                { id -> update { it.copy(uploading = false, pendingLogoId = id, logoRemoved = false, message = "Logo diunggah. Simpan template untuk memakainya.") } },
                 { e -> update { it.copy(uploading = false, formError = message(e, "Gagal mengunggah logo.")) } },
             )
         }
+    }
+
+    fun removeLogo() {
+        if (!isAdmin) return reject("Hanya admin dapat mengubah bagian ini.")
+        update { it.copy(pendingLogoId = "", logoRemoved = true, message = "Logo dihapus. Simpan template untuk menerapkan.") }
     }
 
     /** Unsaved form fields in, validated, PUT with the revision the form was read at. */
     fun saveTemplate(draft: ReceiptTemplate) {
         if (!isAdmin) return reject("Hanya admin dapat mengubah bagian ini.")
         val base = state.template ?: return reject("Template belum termuat.")
-        val logo = draft.logoMediaId.ifEmpty { state.pendingLogoId.ifEmpty { base.logoMediaId } }
+        // A logo uploaded in this form wins over the one the draft carries; a removal clears both.
+        val logo = if (state.logoRemoved) "" else state.pendingLogoId.ifEmpty { draft.logoMediaId.ifEmpty { base.logoMediaId } }
         val clean = draft.copy(
             cafeName = TextRules.trim(draft.cafeName), address = BrandingRules.cleanAddress(draft.address),
             footer = TextRules.trim(draft.footer), logoMediaId = logo,
@@ -113,7 +121,7 @@ class BrandingController(
         if (!claim({ it.saving }, { it.copy(saving = true, formError = "", message = "") })) return
         background {
             runCatching { repo.saveReceiptTemplate(clean, base.revision) }.fold(
-                { t -> update { it.copy(saving = false, template = t, pendingLogoId = "", done = it.done + 1, message = "Template struk disimpan.") } },
+                { t -> update { it.copy(saving = false, template = t, pendingLogoId = "", logoRemoved = false, done = it.done + 1, message = "Template struk disimpan.") } },
                 { e ->
                     if (e is RevisionConflict) {
                         update { it.copy(saving = false, done = it.done + 1, message = "Template sudah diubah di perangkat lain. Data dimuat ulang, ulangi perubahan.") }
