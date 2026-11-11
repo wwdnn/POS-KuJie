@@ -13,7 +13,7 @@ fun queueCode(number: Int) = "A-" + number.toString().padStart(2, '0')
 
 data class QueueEntry(val order: WorkOrder, val groups: List<QueueGroup>) {
     val code: String get() = order.queueNumber?.let(::queueCode) ?: order.code
-    val place: String get() = order.tableName ?: if (order.serviceType == "takeaway") "Takeaway" else "Dine-in"
+    val place: String get() = order.tableName ?: order.customerLabel.ifBlank { null } ?: if (order.serviceType == "takeaway") "Takeaway" else "Dine-in"
     val ready: Boolean get() = groups.any { it.done && !it.delivered }
     val complete: Boolean get() = groups.isNotEmpty() && groups.all { it.delivered }
 

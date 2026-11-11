@@ -161,7 +161,7 @@ class ControllersTest {
     }
 
     private fun pos(cash: FakeCash, ids: Ids = Ids()) = PosCashController(FakeCatalog(), cash, FakeSessions(), ids).apply {
-        load(); addKopi(); setTendered("50000")
+        load(); addKopi(); setTendered("50000"); setCustomerLabel("Meja 5")
     }
 
     @Test fun cashSaleKeepsActionIdWhenResendingSameCart() {
@@ -207,6 +207,26 @@ class ControllersTest {
         assertEquals("Server tidak terjangkau. Penjualan disimpan lokal, akan disinkronkan.", c.state.message)
     }
 
+    @Test fun missingLabelBlocksCashAndQrisThenSendsTrimmedLabel() {
+        val cash = FakeCash(mutableListOf({ SaleOutcome.Accepted(1) }))
+        val c = pos(cash); c.setCustomerLabel("   ")
+        assertFalse(c.state.labelOk); c.submit()
+        assertTrue(cash.drafts.isEmpty()); assertEquals("Isi nomor meja dulu.", c.state.message)
+        c.toggleTakeaway(true); c.setCustomerLabel(""); c.submit()
+        assertEquals("Isi nama pelanggan dulu.", c.state.message)
+        qrisReady(c); c.setCustomerLabel(" "); c.submit()
+        assertTrue(cash.qrisCalls.isEmpty() && cash.drafts.isEmpty())
+        c.setCustomerLabel("  Budi  "); c.setMethod("Tunai"); c.setTendered("50000"); c.submit()
+        assertEquals("Budi", cash.drafts.single().customerLabel); assertEquals("", c.state.customerLabel, "label resets after sale")
+    }
+
+    @Test fun labelIsCappedAt60AndRulesTrim() {
+        val c = pos(FakeCash(mutableListOf()))
+        c.setCustomerLabel("x".repeat(80)); assertEquals(60, c.state.customerLabel.length)
+        assertEquals("a", PosRules.customerLabel("  a ")); assertNull(PosRules.customerLabel(" ")); assertNull(PosRules.customerLabel("x".repeat(61)))
+        assertEquals("Nomor meja", PosRules.labelTitle(false)); assertEquals("Nama pelanggan", PosRules.labelTitle(true))
+    }
+
     @Test fun shortTenderBlocksSubmitWithoutCallingRepository() {
         val cash = FakeCash(mutableListOf())
         val c = pos(cash); c.setTendered("1000"); c.submit()
@@ -217,7 +237,7 @@ class ControllersTest {
         val queue = mutableListOf<() -> Unit>()
         val cash = FakeCash(mutableListOf({ SaleOutcome.Queued }))
         val c = PosCashController(FakeCatalog(), cash, FakeSessions(), Ids(), runner = { queue += it })
-        c.load(); queue.removeAt(0)(); c.addKopi(); c.setTendered("50000")
+        c.load(); queue.removeAt(0)(); c.addKopi(); c.setTendered("50000"); c.setCustomerLabel("Meja 5")
         c.submit(); c.submit()
         assertEquals(1, queue.size, "second tap ignored while first is in flight")
         queue.single()()

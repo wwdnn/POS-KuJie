@@ -3,17 +3,20 @@ package application
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/thekujie/server/internal/domain"
 )
 
 var (
-	ErrDrawerShort       = errors.New("cash tendered is below amount due")
-	ErrDuplicateCashSale = errors.New("cash sale already recorded")
-	ErrCashOnTableOrder  = errors.New("table orders are qris only")
-	ErrStaleCashPolicy   = errors.New("cash policy revision moved")
-	ErrCapabilityOff     = errors.New("capability is switched off")
+	ErrDrawerShort          = errors.New("cash tendered is below amount due")
+	ErrDuplicateCashSale    = errors.New("cash sale already recorded")
+	ErrCashOnTableOrder     = errors.New("table orders are qris only")
+	ErrStaleCashPolicy      = errors.New("cash policy revision moved")
+	ErrCapabilityOff        = errors.New("capability is switched off")
+	ErrInvalidCustomerLabel = errors.New("customer label must be 1 to 60 characters")
 )
 
 // AccessDuration is how long a customer may still open a paid order's status
@@ -53,6 +56,7 @@ type CashSaleCommand struct {
 	MovementID      string
 	TableID         string
 	ServiceType     domain.ServiceType
+	CustomerLabel   string
 	Items           []CashSaleItem
 	AcceptedTotalRp int64
 	CashTenderedRp  int64
@@ -116,7 +120,7 @@ func (s *CashSaleService) RecordSale(ctx context.Context, command CashSaleComman
 		}
 		order := domain.Order{
 			ID: command.OrderID, OperationalSessionID: session.ID, ServiceType: command.ServiceType,
-			Status: domain.OrderAwaitingPayment, Payment: domain.PaymentUnpaid, Source: "counter", Version: 1,
+			Status: domain.OrderAwaitingPayment, Payment: domain.PaymentUnpaid, Source: "counter", Version: 1, CustomerLabel: command.CustomerLabel,
 		}
 		if command.TableID != "" {
 			table, err := s.repository.Table(ctx, command.TableID)
@@ -332,6 +336,7 @@ func (s *CashSaleService) priceItems(ctx context.Context, order *domain.Order, r
 type QRISSaleCommand struct {
 	OrderID         string
 	ServiceType     domain.ServiceType
+	CustomerLabel   string
 	Items           []CashSaleItem
 	AcceptedTotalRp int64
 	Now             time.Time
@@ -372,7 +377,7 @@ func (s *CashSaleService) CreateQRISSale(ctx context.Context, command QRISSaleCo
 		}
 		order := domain.Order{
 			ID: command.OrderID, OperationalSessionID: session.ID, ServiceType: command.ServiceType,
-			Status: domain.OrderAwaitingPayment, Payment: domain.PaymentUnpaid, Source: "counter", Version: 1,
+			Status: domain.OrderAwaitingPayment, Payment: domain.PaymentUnpaid, Source: "counter", Version: 1, CustomerLabel: command.CustomerLabel,
 		}
 		if command.ServiceType == domain.Takeaway {
 			order.TakeawayFeeRp = settings.TakeawayFeeRp
@@ -398,4 +403,21 @@ func (s *CashSaleService) CreateQRISSale(ctx context.Context, command QRISSaleCo
 		return nil
 	})
 	return result, err
+}
+
+// CustomerLabel trims and checks the FR122 identity of a counter order.
+// A missing field (nil) is an offline order queued before the field existed:
+// it passes as ” only when allowMissing. A present field must be 1 to 60 characters.
+func CustomerLabel(raw *string, allowMissing bool) (string, error) {
+	if raw == nil {
+		if allowMissing {
+			return "", nil
+		}
+		return "", ErrInvalidCustomerLabel
+	}
+	label := strings.TrimSpace(*raw)
+	if n := utf8.RuneCountInString(label); n == 0 || n > 60 {
+		return "", ErrInvalidCustomerLabel
+	}
+	return label, nil
 }

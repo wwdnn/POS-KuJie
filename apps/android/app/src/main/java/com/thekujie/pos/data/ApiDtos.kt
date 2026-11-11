@@ -58,7 +58,7 @@ object ApiParsers {
         com.thekujie.pos.domain.TransactionPage((0 until a.length()).map { a.getJSONObject(it) }.map {
             com.thekujie.pos.domain.Transaction(it.getString("order_id"), it.getString("order_code"), it.optString("table_name"), it.optInt("queue_number"),
                 it.optString("service_type"), it.optString("order_status"), it.optString("method"), it.getLong("total_rp"),
-                it.optLong("refund_pending_rp"), it.optLong("refund_done_rp"), java.time.OffsetDateTime.parse(it.getString("created_at")))
+                it.optLong("refund_pending_rp"), it.optLong("refund_done_rp"), java.time.OffsetDateTime.parse(it.getString("created_at")), it.optString("customer_label"))
         }, if (d.isNull("next_cursor")) null else d.getString("next_cursor"))
     }
 
@@ -115,5 +115,6 @@ object ApiParsers {
         itemsJson = order.getJSONArray("items").toString(),
         version = order.getLong("version"),
         updatedAt = now,
+        customerLabel = order.optString("customer_label"),
     )
 }

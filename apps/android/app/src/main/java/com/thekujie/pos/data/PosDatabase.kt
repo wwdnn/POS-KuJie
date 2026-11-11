@@ -64,7 +64,7 @@ interface MasterDataDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) fun upsertTables(values: List<TableEntity>)
 }
 
-@Database(entities = [StaffUser::class, OperationalSession::class, MenuCategory::class, MenuItem::class, OptionGroup::class, Option::class, CashAccount::class, TableEntity::class, SyncOutbox::class, SyncState::class, LocalOrder::class, PrintTicket::class, Draft::class, DeviceCounter::class], version = 4, exportSchema = true)
+@Database(entities = [StaffUser::class, OperationalSession::class, MenuCategory::class, MenuItem::class, OptionGroup::class, Option::class, CashAccount::class, TableEntity::class, SyncOutbox::class, SyncState::class, LocalOrder::class, PrintTicket::class, Draft::class, DeviceCounter::class], version = 5, exportSchema = true)
 abstract class PosDatabase : RoomDatabase() {
     abstract fun staffDao(): StaffDao
     abstract fun sessionDao(): SessionDao
@@ -77,6 +77,13 @@ abstract class PosDatabase : RoomDatabase() {
     abstract fun counterDao(): CounterDao
 
     companion object {
+        /** v4 -> v5: FR122 label on the local order copy; old rows get ''. */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `local_orders` ADD COLUMN `customerLabel` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         /** v3 -> v4: drafts + persistent device sequence, seeded from the highest outbox sequence. */
         val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {

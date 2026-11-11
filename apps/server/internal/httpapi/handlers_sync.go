@@ -148,6 +148,7 @@ func (a *API) applySyncEnvelope(ctx context.Context, u domain.StaffUser, env syn
 			OrderID         string             `json:"order_id"`
 			TableID         string             `json:"table_id"`
 			ServiceType     domain.ServiceType `json:"service_type"`
+			CustomerLabel   *string            `json:"customer_label"`
 			AcceptedTotalRp int64              `json:"accepted_total_rp"`
 			CashTenderedRp  int64              `json:"cash_tendered_rp"`
 			PolicyRevision  int64              `json:"policy_revision"`
@@ -159,7 +160,12 @@ func (a *API) applySyncEnvelope(ctx context.Context, u domain.StaffUser, env syn
 			} `json:"items"`
 		}
 		if err = json.Unmarshal(env.Payload, &p); err == nil {
-			command := application.CashSaleCommand{
+			var label string
+			// Outbox lama tanpa field: fallback '' (FR122), bukan ditolak.
+			if label, err = application.CustomerLabel(p.CustomerLabel, true); err != nil {
+				return application.SyncOutcome{ActionID: env.ActionID, Outcome: "rejected", DurablyArchived: true, Code: "INVALID_CUSTOMER_LABEL"}
+			}
+			command := application.CashSaleCommand{CustomerLabel: label,
 				OrderID: p.OrderID, PaymentID: env.ActionID + "-payment", MovementID: env.ActionID + "-movement",
 				TableID: p.TableID, ServiceType: p.ServiceType, AcceptedTotalRp: p.AcceptedTotalRp,
 				CashTenderedRp: p.CashTenderedRp, PolicyRevision: p.PolicyRevision,

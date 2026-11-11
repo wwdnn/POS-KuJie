@@ -9,6 +9,7 @@ import java.util.Locale
 data class Transaction(
     val orderId: String, val code: String, val place: String, val queueNumber: Int, val serviceType: String, val orderStatus: String,
     val method: String, val totalRp: Long, val refundPendingRp: Long, val refundDoneRp: Long, val createdAt: OffsetDateTime,
+    val customerLabel: String = "",
 )
 
 data class TransactionPage(val items: List<Transaction>, val nextCursor: String?)
@@ -27,7 +28,7 @@ object HistoryRules {
     fun date(t: Transaction) = t.createdAt.atZoneSameInstant(zone).format(day)
     fun today(now: OffsetDateTime = OffsetDateTime.now()) = now.atZoneSameInstant(zone).format(day)
 
-    fun place(t: Transaction) = t.place.ifBlank { if (t.serviceType == "takeaway") "Takeaway" else "Dine in" }
+    fun place(t: Transaction) = t.place.ifBlank { t.customerLabel }.ifBlank { if (t.serviceType == "takeaway") "Takeaway" else "Dine in" }
     fun queue(t: Transaction) = if (t.queueNumber > 0) "A-" + t.queueNumber.toString().padStart(2, '0') else "Tanpa antrean"
     fun method(t: Transaction) = if (t.method == "cash") "Tunai" else "QRIS"
     fun refundWaiting(t: Transaction) = t.refundPendingRp > 0

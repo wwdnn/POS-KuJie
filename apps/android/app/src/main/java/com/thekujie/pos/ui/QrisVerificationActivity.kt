@@ -97,7 +97,7 @@ class QrisVerificationActivity : Activity() {
         if (message.isNotBlank()) content.addView(label(message))
         if (orders.isEmpty() && message.isBlank()) content.addView(label("Belum ada pesanan pada status ini."))
         orders.forEach { order ->
-            val location = order.tableName ?: "Takeaway"
+            val location = order.tableName ?: order.customerLabel.ifBlank { "Takeaway" }
             val remaining = if (order.paidRp > 0) " · Sisa ${rupiah.format(order.remainingDueRp)}" else ""
             content.addView(button("${order.code} · $location · ${rupiah.format(order.totalDueRp)}$remaining") {
                 controller.open(order.code)
@@ -108,7 +108,7 @@ class QrisVerificationActivity : Activity() {
     private fun showDetail(order: QrisOrder, message: String = "") {
         content.removeAllViews()
         content.addView(button("← Kembali ke daftar") { controller.back() })
-        content.addView(label("${order.code} · ${order.tableName ?: "Takeaway"}", 26f))
+        content.addView(label("${order.code} · ${order.tableName ?: order.customerLabel.ifBlank { "Takeaway" }}", 26f))
         order.items.forEach { item ->
             content.addView(label("${item.quantity} × ${item.name} · ${rupiah.format(item.lineTotalRp)}"))
             item.options.forEach { content.addView(label("  ${it.name} · ${rupiah.format(it.priceRp)}", 14f)) }

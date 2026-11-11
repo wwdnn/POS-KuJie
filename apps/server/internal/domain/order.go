@@ -116,7 +116,8 @@ type Order struct {
 	CancelReason         string        `json:"cancel_reason"`
 	AccessUntil          time.Time     `json:"access_until"`
 	Corrections          []Correction  `json:"corrections,omitempty"`
-	Source               string        `json:"source"` // counter | table | manual
+	Source               string        `json:"source"`         // counter | table | manual
+	CustomerLabel        string        `json:"customer_label"` // FR122: nomor meja / nama pelanggan, hanya source=counter
 	CashRounding         *RoundInfo    `json:"cash_rounding,omitempty"`
 	Version              int64         `json:"version"`
 	CreatedAt            time.Time     `json:"created_at"`

@@ -68,7 +68,7 @@ internal fun LocalOrder.toWorkOrder(): WorkOrder {
             row.optString("work_group_id"),
         )
     }
-    return WorkOrder(id, code, queueNumber, tableName, items, serviceType)
+    return WorkOrder(id, code, queueNumber, tableName, items, serviceType, customerLabel)
 }
 
 class AuthRepositoryImpl(private val remote: StaffRemoteDataSource, private val database: PosDatabase) : AuthRepository {
@@ -183,6 +183,7 @@ class CashRepositoryImpl(private val remote: StaffRemoteDataSource, private val 
         val payload = JSONObject()
             .put("order_id", draft.orderId)
             .put("service_type", draft.serviceType)
+            .put("customer_label", draft.customerLabel)
             .put("items", JSONArray(draft.items.map {
                 JSONObject().put("menu_id", it.menuId).put("quantity", it.quantity)
                     .put("option_ids", JSONArray(it.optionIds)).put("notes", it.notes)
@@ -205,7 +206,7 @@ class CashRepositoryImpl(private val remote: StaffRemoteDataSource, private val 
     }
 
     override fun recordQris(draft: CashSaleDraft, reference: String, amountRp: Long): QrisOrder {
-        val payload = JSONObject().put("order_id", draft.orderId).put("service_type", draft.serviceType)
+        val payload = JSONObject().put("order_id", draft.orderId).put("service_type", draft.serviceType).put("customer_label", draft.customerLabel)
             .put("items", JSONArray(draft.items.map {
                 JSONObject().put("menu_id", it.menuId).put("quantity", it.quantity).put("option_ids", JSONArray(it.optionIds)).put("notes", it.notes)
             })).put("accepted_total_rp", draft.acceptedTotalRp)

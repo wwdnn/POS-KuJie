@@ -290,6 +290,8 @@ func (a *API) action(w http.ResponseWriter, r *http.Request) {
 			problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Periksa isi aksi.")
 		case errors.Is(err, application.ErrOrderNotFound):
 			problem(w, 404, "NOT_FOUND", "Pesanan tidak ditemukan", "Pesanan tidak tersedia.")
+		case errors.Is(err, application.ErrInvalidCustomerLabel):
+			problem(w, 400, "INVALID_CUSTOMER_LABEL", "Identitas pesanan tidak valid", "Isi nomor meja atau nama pelanggan, 1 sampai 60 karakter.")
 		case errors.Is(err, application.ErrCapabilityOff):
 			problem(w, 503, "CAPABILITY_OFF", "Fitur dimatikan", "Penjualan QRIS kasir sedang dimatikan.")
 		case errors.Is(err, application.ErrOrderingClosed), errors.Is(err, application.ErrNoOpenSession):
@@ -423,6 +425,7 @@ func (a *API) applyStaffAction(ctx context.Context, u domain.StaffUser, actionTy
 		var p struct {
 			OrderID         string             `json:"order_id"`
 			ServiceType     domain.ServiceType `json:"service_type"`
+			CustomerLabel   *string            `json:"customer_label"`
 			AcceptedTotalRp int64              `json:"accepted_total_rp"`
 			Items           []struct {
 				MenuID    string   `json:"menu_id"`
@@ -434,7 +437,11 @@ func (a *API) applyStaffAction(ctx context.Context, u domain.StaffUser, actionTy
 		if err := json.Unmarshal(payload, &p); err != nil {
 			return nil, application.ErrInvalidAction
 		}
-		command := application.QRISSaleCommand{OrderID: p.OrderID, ServiceType: p.ServiceType, AcceptedTotalRp: p.AcceptedTotalRp, Now: time.Now().UTC()}
+		label, err := application.CustomerLabel(p.CustomerLabel, false)
+		if err != nil {
+			return nil, err
+		}
+		command := application.QRISSaleCommand{CustomerLabel: label, OrderID: p.OrderID, ServiceType: p.ServiceType, AcceptedTotalRp: p.AcceptedTotalRp, Now: time.Now().UTC()}
 		for index, item := range p.Items {
 			command.Items = append(command.Items, application.CashSaleItem{
 				ItemID: fmt.Sprintf("%s-%d", p.OrderID, index+1), MenuID: item.MenuID,

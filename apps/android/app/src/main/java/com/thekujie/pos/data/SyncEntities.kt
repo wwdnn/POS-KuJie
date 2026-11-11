@@ -2,6 +2,7 @@ package com.thekujie.pos.data
 
 import androidx.room.Dao
 import androidx.room.Database
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.Insert
@@ -39,6 +40,7 @@ data class LocalOrder(
     val itemsJson: String,
     val version: Long,
     val updatedAt: Long,
+    @ColumnInfo(defaultValue = "''") val customerLabel: String = "",
 )
 
 @Entity(tableName = "print_queue")

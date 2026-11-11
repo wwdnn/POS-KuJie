@@ -86,7 +86,7 @@ object PosServices {
         repositories ?: Repositories(
             StaffRemoteDataSource(ApiClient(BuildConfig.API_BASE_URL, SecureTokenStore(context))),
             Room.databaseBuilder(context.applicationContext, PosDatabase::class.java, "the-kujie-pos.db")
-                .addMigrations(PosDatabase.MIGRATION_3_4).build(),
+                .addMigrations(PosDatabase.MIGRATION_3_4, PosDatabase.MIGRATION_4_5).build(),
         ).also { repositories = it }
     }
 }

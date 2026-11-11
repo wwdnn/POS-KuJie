@@ -393,7 +393,7 @@ class QueuePanel(
 
     private fun incoming(order: QrisOrder): View {
         val status = when { order.paymentStatus == "not_found" -> "Uang belum ditemukan"; order.paidRp > 0 -> "Lunasi selisih"; else -> "Periksa QRIS" }
-        val name = order.tableName?.let { "Meja $it" } ?: order.code
+        val name = order.displayName
         return dockCard(R.drawable.ic_armchair, R.color.kq_amber_icon_bg, R.color.kq_amber_icon, R.color.kq_amber_edge, name, status, "$name, $status") { controller.openVerify(order) }
     }
 
@@ -473,7 +473,7 @@ class QueuePanel(
         val (amountBox, amount) = ui.moneyInput("Nominal uang masuk")
         val matched = android.widget.CheckBox(activity).apply { text = "Transaksi penerimaan sudah cocok."; textSize = ui.sp(12); typeface = ui.font(400); setTextColor(ui.color(R.color.kq_confirm_text)); minHeight = ui.px(48); minimumHeight = ui.px(48)
             background = ui.shape(R.color.kq_confirm_bg, radius = 12); setPadding(ui.px(10), ui.px(10), ui.px(10), ui.px(10)); buttonTintList = android.content.res.ColorStateList.valueOf(ui.color(R.color.leaf)) }
-        val card = ui.card(ui.modalHeader(ui.text("QRIS · ${order.tableName?.let { "Meja $it" } ?: order.code}", 22, R.color.ink, 900)) { controller.closePopups() },
+        val card = ui.card(ui.modalHeader(ui.text("QRIS · ${order.displayName}", 22, R.color.ink, 900)) { controller.closePopups() },
             hero.also { it.layoutParams = ui.lp(-1, -2, top = 8) }, notice.also { it.layoutParams = ui.lp(-1, -2, top = 12) },
             label("Referensi penerimaan"), reference.also { it.layoutParams = ui.lp(-1, -2, top = 6) },
             label("Nominal uang masuk"), amountBox.also { it.layoutParams = ui.lp(-1, -2, top = 6) },

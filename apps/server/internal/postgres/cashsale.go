@@ -77,12 +77,12 @@ func (r *CashSaleRepository) SaveCounterOrder(ctx context.Context, order domain.
 		(id,code,operational_session_id,table_id,table_name_snapshot,service_type,order_status,payment_status,queue_number,
 		 subtotal_rp,takeaway_fee_rp,total_rp,paid_rp,remaining_due_rp,source,
 		 rounding_mode,rounding_multiple_rp,rounding_before_rp,rounding_delta_rp,rounding_revision,
-		 received_at,access_until,version,checkout_started_at,checkout_deadline_at)
-		values($1,$2,$3,nullif($4,''),$5,$6,$7,$8,nullif($9,0)::integer,$10,$11,$12,$13,$14,'counter',$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)`,
+		 received_at,access_until,version,checkout_started_at,checkout_deadline_at,customer_label)
+		values($1,$2,$3,nullif($4,''),$5,$6,$7,$8,nullif($9,0)::integer,$10,$11,$12,$13,$14,'counter',$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)`,
 		order.ID, order.Code, order.OperationalSessionID, tableID, tableName, order.ServiceType, order.Status, order.Payment, order.QueueNumber,
 		subtotal, order.TakeawayFeeRp, order.TotalRp, order.PaidRp, order.RemainingDueRp,
 		rounding.Mode, rounding.MultipleRp, rounding.BeforeRp, rounding.DeltaRp, rounding.Revision,
-		order.AccessUntil, order.AccessUntil, order.Version, checkoutAt(order.Checkout, order.Checkout.StartedAt), checkoutAt(order.Checkout, order.Checkout.DeadlineAt))
+		order.AccessUntil, order.AccessUntil, order.Version, checkoutAt(order.Checkout, order.Checkout.StartedAt), checkoutAt(order.Checkout, order.Checkout.DeadlineAt), order.CustomerLabel)
 	if err != nil {
 		return err
 	}

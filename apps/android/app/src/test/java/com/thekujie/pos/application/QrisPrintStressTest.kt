@@ -63,7 +63,7 @@ class QrisPrintStressTest {
 
     private fun pos(cash: QCash, d: Deferred? = null) =
         PosCashController(QCatalog(), cash, QSessions(), QIds(), d?.run ?: { it() }).apply {
-            load(); d?.drain(); openItem(state.catalog.items[0]); saveItem()
+            load(); d?.drain(); openItem(state.catalog.items[0]); saveItem(); setCustomerLabel("Meja 1")
         }
 
     private fun ready(c: PosCashController, ref: String = "SP-1", amount: String = "20000") {

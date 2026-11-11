@@ -22,7 +22,7 @@ const orderColumns = `id,code,coalesce(operational_session_id,''),coalesce(custo
 	coalesce(table_id,''),coalesce(table_name_snapshot,''),service_type,order_status,payment_status,
 	takeaway_fee_rp,total_rp,paid_rp,remaining_due_rp,queue_number,access_until,version,
 	source,rounding_mode,rounding_multiple_rp,rounding_before_rp,rounding_delta_rp,rounding_revision,created_at,
-	checkout_started_at,checkout_deadline_at,coalesce(cancel_reason,'')`
+	checkout_started_at,checkout_deadline_at,coalesce(cancel_reason,''),customer_label`
 
 // scanOrders reads a whole result set of orders, then fills all their items
 // and options in two more queries (not two per order): the queue and the
@@ -66,7 +66,7 @@ func scanOrderRow(row rowScanner) (*domain.Order, error) {
 		&order.TakeawayFeeRp, &order.TotalRp, &order.PaidRp, &order.RemainingDueRp,
 		&queueNumber, &accessUntil, &order.Version,
 		&order.Source, &rounding.Mode, &rounding.MultipleRp, &rounding.BeforeRp, &rounding.DeltaRp, &rounding.Revision, &order.CreatedAt,
-		&checkoutStart, &checkoutDeadline, &order.CancelReason); err != nil {
+		&checkoutStart, &checkoutDeadline, &order.CancelReason, &order.CustomerLabel); err != nil {
 		return nil, err
 	}
 	if tableID != "" {
@@ -308,13 +308,13 @@ var _ application.QueryRepository = (*QueryRepository)(nil)
 // ponytail: scans orders by created_at; add a partial index on paid orders if
 // one venue's table ever makes this slow.
 func (r *QueryRepository) Transactions(ctx context.Context, filter application.TransactionFilter, after *application.Cursor, limit int) ([]application.TransactionRow, error) {
-	query := `select o.id,o.code,coalesce(o.table_name_snapshot,''),coalesce(o.queue_number,0),o.service_type,o.order_status,
+	query := `select o.id,o.code,coalesce(o.table_name_snapshot,''),o.customer_label,coalesce(o.queue_number,0),o.service_type,o.order_status,
 		coalesce((select p.method from payments p where p.order_id=o.id and p.status='verified' order by p.created_at,p.id limit 1),''),
 		o.total_rp,
 		coalesce((select sum(f.amount_rp) from refunds f where f.order_id=o.id and f.status='pending_return'),0),
 		coalesce((select sum(f.amount_rp) from refunds f where f.order_id=o.id and f.status in ('done','allocated')),0),
 		o.created_at
-		from orders o where o.paid_rp>0 and ($1='' or position(lower($1) in lower(concat_ws(' ',o.code,o.table_name_snapshot,'A-'||lpad(coalesce(o.queue_number,0)::text,2,'0'))))>0)
+		from orders o where o.paid_rp>0 and ($1='' or position(lower($1) in lower(concat_ws(' ',o.code,o.table_name_snapshot,o.customer_label,'A-'||lpad(coalesce(o.queue_number,0)::text,2,'0'))))>0)
 		and (not $2 or exists(select 1 from refunds f where f.order_id=o.id and f.status='pending_return'))`
 	args := []any{filter.Search, filter.RefundPending, limit}
 	if after != nil {
@@ -329,7 +329,7 @@ func (r *QueryRepository) Transactions(ctx context.Context, filter application.T
 	out := make([]application.TransactionRow, 0, limit)
 	for rows.Next() {
 		var t application.TransactionRow
-		if err := rows.Scan(&t.OrderID, &t.Code, &t.Table, &t.QueueNumber, &t.ServiceType, &t.Status, &t.Method, &t.TotalRp, &t.RefundPendingRp, &t.RefundDoneRp, &t.CreatedAt); err != nil {
+		if err := rows.Scan(&t.OrderID, &t.Code, &t.Table, &t.CustomerLabel, &t.QueueNumber, &t.ServiceType, &t.Status, &t.Method, &t.TotalRp, &t.RefundPendingRp, &t.RefundDoneRp, &t.CreatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, t)

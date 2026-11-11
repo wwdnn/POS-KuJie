@@ -17,7 +17,11 @@ data class QrisOrder(
     val paymentStatus: String = "unpaid",
     val cancelReason: String = "",
     val version: Long = 0,
-)
+    val customerLabel: String = "",
+) {
+    /** Cashier-facing name: table first, then the FR122 label, else the code. */
+    val displayName: String get() = tableName?.let { "Meja $it" } ?: customerLabel.ifBlank { code }
+}
 
 data class QrisRefund(val id: String, val amountRp: Long, val reason: String, val status: String, val doneMethod: String, val doneRef: String)
 
@@ -71,6 +75,7 @@ data class CashSaleDraft(
     val items: List<SaleLine>,
     val acceptedTotalRp: Long,
     val cashTenderedRp: Long,
+    val customerLabel: String = "",
 ) {
     fun sameContent(other: CashSaleDraft) = copy(actionId = other.actionId, orderId = other.orderId) == other
 }
@@ -84,7 +89,7 @@ sealed interface SaleOutcome {
 }
 
 data class WorkItem(val name: String, val quantity: Int, val notes: String, val options: List<String>, val groupId: String)
-data class WorkOrder(val id: String, val code: String, val queueNumber: Int?, val tableName: String?, val items: List<WorkItem>, val serviceType: String = "")
+data class WorkOrder(val id: String, val code: String, val queueNumber: Int?, val tableName: String?, val items: List<WorkItem>, val serviceType: String = "", val customerLabel: String = "")
 
 /** Pure ECO80BT 58mm ticket text. */
 object TicketBuilder {
@@ -94,7 +99,7 @@ object TicketBuilder {
         val lines = mutableListOf<String>()
         if (reprint) lines.add("*** CETAK ULANG ***")
         lines.add(order.queueNumber?.let { "ANTREAN $it" } ?: order.code)
-        lines.add(order.tableName?.let { "MEJA $it" } ?: "BAWA PULANG")
+        lines.addAll(placeLines(order.tableName, order.customerLabel, order.serviceType == "takeaway", "BAWA PULANG"))
         lines.add("== $groupName ==")
         for (item in order.items) {
             if (item.groupId.ifBlank { "umum" } != groupName) continue
@@ -108,6 +113,14 @@ object TicketBuilder {
     /** Staff-driven reprint of a stored ticket: same lines, same queue number, marker on top once. */
     fun withReprintMarker(lines: List<String>): List<String> =
         if (lines.any { it.contains("CETAK ULANG") }) lines else listOf("*** CETAK ULANG ***") + lines
+
+    /** FR122: a counter order has no table, so its label names the table (dine in) or the customer (takeaway). */
+    private fun placeLines(table: String?, label: String, takeaway: Boolean, fallback: String): List<String> = when {
+        table != null -> listOf("MEJA $table")
+        label.isBlank() -> listOf(fallback)
+        takeaway -> listOf("BAWA PULANG", "A/N $label")
+        else -> listOf("MEJA $label")
+    }.flatMap { it.chunked(WIDTH) }
 
     private fun rp(value: Long) = "Rp" + "%,d".format(value).replace(',', '.')
 
@@ -123,7 +136,7 @@ object TicketBuilder {
         lines.add("TheKujie")
         lines.add(order.code + if (time.isBlank()) "" else "  $time")
         order.queueNumber?.let { lines.add("ANTREAN $it") }
-        lines.add(order.tableName?.let { "MEJA $it" } ?: if (order.serviceType == "takeaway") "BAWA PULANG" else "DINE IN")
+        lines.addAll(placeLines(order.tableName, order.customerLabel, order.serviceType == "takeaway", if (order.serviceType == "takeaway") "BAWA PULANG" else "DINE IN"))
         lines.add("-".repeat(WIDTH))
         for (item in order.items) {
             lines.addAll(pair("${item.quantity}x ${item.name}", rp(item.lineTotalRp)).split("\n"))

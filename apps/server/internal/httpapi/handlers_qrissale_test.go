@@ -18,7 +18,7 @@ import (
 )
 
 func qrisSale(orderID string, total int64) map[string]any {
-	return map[string]any{"order_id": orderID, "service_type": "takeaway", "accepted_total_rp": total,
+	return map[string]any{"order_id": orderID, "service_type": "takeaway", "customer_label": "Budi", "accepted_total_rp": total,
 		"items": []map[string]any{{"menu_id": "M1", "quantity": 2}}}
 }
 
@@ -125,12 +125,12 @@ func TestQRISSaleRejectsStalePriceClosedShiftAndBadInput(t *testing.T) {
 		want    int
 	}{
 		"stale price":    {qrisSale("q-a", qrisSaleTotal-1000), 409},
-		"empty cart":     {map[string]any{"order_id": "q-b", "service_type": "dine_in", "accepted_total_rp": 0, "items": []any{}}, 400},
+		"empty cart":     {map[string]any{"order_id": "q-b", "customer_label": "Meja 1", "service_type": "dine_in", "accepted_total_rp": 0, "items": []any{}}, 400},
 		"no order id":    {qrisSale("", qrisSaleTotal), 400},
-		"zero quantity":  {map[string]any{"order_id": "q-c", "service_type": "dine_in", "accepted_total_rp": 0, "items": []map[string]any{{"menu_id": "M1", "quantity": 0}}}, 400},
-		"unknown menu":   {map[string]any{"order_id": "q-d", "service_type": "dine_in", "accepted_total_rp": 1, "items": []map[string]any{{"menu_id": "NOPE", "quantity": 1}}}, 409},
-		"long notes":     {map[string]any{"order_id": "q-e", "service_type": "dine_in", "accepted_total_rp": 22000, "items": []map[string]any{{"menu_id": "M1", "quantity": 1, "notes": strings.Repeat("x", 501)}}}, 400},
-		"unknown option": {map[string]any{"order_id": "q-f", "service_type": "dine_in", "accepted_total_rp": 22000, "items": []map[string]any{{"menu_id": "M1", "quantity": 1, "option_ids": []string{"NOPE"}}}}, 409},
+		"zero quantity":  {map[string]any{"order_id": "q-c", "customer_label": "Meja 1", "service_type": "dine_in", "accepted_total_rp": 0, "items": []map[string]any{{"menu_id": "M1", "quantity": 0}}}, 400},
+		"unknown menu":   {map[string]any{"order_id": "q-d", "customer_label": "Meja 1", "service_type": "dine_in", "accepted_total_rp": 1, "items": []map[string]any{{"menu_id": "NOPE", "quantity": 1}}}, 409},
+		"long notes":     {map[string]any{"order_id": "q-e", "customer_label": "Meja 1", "service_type": "dine_in", "accepted_total_rp": 22000, "items": []map[string]any{{"menu_id": "M1", "quantity": 1, "notes": strings.Repeat("x", 501)}}}, 400},
+		"unknown option": {map[string]any{"order_id": "q-f", "customer_label": "Meja 1", "service_type": "dine_in", "accepted_total_rp": 22000, "items": []map[string]any{{"menu_id": "M1", "quantity": 1, "option_ids": []string{"NOPE"}}}}, 409},
 	}
 	for name, tc := range cases {
 		if code, body := qaAction(t, h, cashier, "order.create_qris_sale", tc.payload); code != tc.want {

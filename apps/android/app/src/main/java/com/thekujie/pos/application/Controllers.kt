@@ -161,7 +161,10 @@ data class PosState(
     val qrisAmountText: String = "",
     val qrisChecked: Boolean = false,
     val payError: String = "",
+    val customerLabel: String = "",
 ) {
+    /** FR122: the sale cannot be paid until the counter order has its table number or customer name. */
+    val labelOk get() = PosRules.customerLabel(customerLabel) != null
     private val rounding get() = PosRules.Rounding(settings.roundingMode, settings.roundingMultipleRp)
     val menu get() = catalog.items.filter { (categoryId.isEmpty() || it.categoryId == categoryId) && it.name.contains(query.trim(), ignoreCase = true) }
     val groupsOf: (MenuEntry) -> List<OptionGroup> = { e -> e.optionGroupIds.mapNotNull { id -> catalog.groups.find { it.id == id } } }
@@ -269,6 +272,7 @@ class PosCashController(
     fun closeResult() = update { it.copy(result = null) }
 
     fun toggleTakeaway(takeaway: Boolean) = update { it.copy(takeaway = takeaway) }
+    fun setCustomerLabel(text: String) = update { it.copy(customerLabel = text.take(PosRules.LABEL_MAX), message = "", payError = "") }
     fun setTendered(text: String) = update { it.copy(tenderedText = text) }
     /** Re-reads the catalog first: a sold-out or removed menu in the cart blocks payment until reviewed. */
     fun openPay() {
@@ -292,6 +296,7 @@ class PosCashController(
     fun submit() {
         val s = state
         if (s.cart.isEmpty()) return update { it.copy(message = "Keranjang masih kosong.") }
+        if (!s.labelOk) return update { it.copy(message = "Isi ${PosRules.labelTitle(s.takeaway).lowercase()} dulu.", payError = "Isi ${PosRules.labelTitle(s.takeaway).lowercase()} dulu.") }
         if (s.method == "QRIS") return submitQris(s)
         val tendered = s.tenderedRp
         if (tendered == null || !PosRules.tenderValid(s.totals.afterRp, tendered)) {
@@ -299,7 +304,7 @@ class PosCashController(
         }
         if (!claim({ it.busy }, { it.copy(busy = true, message = "Menyimpan penjualan tunai…") })) return
         val fresh = CashSaleDraft("", "", if (s.takeaway) "takeaway" else "dine_in",
-            s.cart.map { SaleLine(it.menuId, it.quantity, it.optionIds, it.notes) }, s.beforeRp, tendered)
+            s.cart.map { SaleLine(it.menuId, it.quantity, it.optionIds, it.notes) }, s.beforeRp, tendered, s.customerLabel.trim())
         // Same content on retry keeps the IDs, so a lost response can never become a second sale.
         val draft = pending?.takeIf { it.sameContent(fresh.copy(actionId = it.actionId, orderId = it.orderId)) }
             ?: fresh.copy(actionId = ids.next(), orderId = "cash-" + ids.next()).also { pending = it }
@@ -309,7 +314,7 @@ class PosCashController(
                 val queue = (outcome as? SaleOutcome.Accepted)?.queueNumber?.let { n -> "A-" + n.toString().padStart(2, '0') }
                 val number = (outcome as? SaleOutcome.Accepted)?.queueNumber
                 val (work, receipt) = printable(s, draft.orderId, queue.orEmpty().ifEmpty { "Lokal" }, number, s.totals.afterRp)
-                update { it.copy(busy = false, paying = false, cart = emptyList(), tenderedText = "", result = SaleResult(queue, s.totals.afterRp, tendered, tendered - s.totals.afterRp, work = work, receipt = receipt), message = when (outcome) {
+                update { it.copy(busy = false, paying = false, cart = emptyList(), tenderedText = "", customerLabel = "", result = SaleResult(queue, s.totals.afterRp, tendered, tendered - s.totals.afterRp, work = work, receipt = receipt), message = when (outcome) {
                     is SaleOutcome.Accepted -> ""
                     SaleOutcome.Queued -> "Server tidak terjangkau. Penjualan disimpan lokal, akan disinkronkan." }) }
             }, { e ->
@@ -326,7 +331,7 @@ class PosCashController(
         val amount = s.qrisAmountRp ?: return
         if (!claim({ it.busy }, { it.copy(busy = true, payError = "") })) return
         val fresh = CashSaleDraft("", "", if (s.takeaway) "takeaway" else "dine_in",
-            s.cart.map { SaleLine(it.menuId, it.quantity, it.optionIds, it.notes) }, s.beforeRp, amount)
+            s.cart.map { SaleLine(it.menuId, it.quantity, it.optionIds, it.notes) }, s.beforeRp, amount, s.customerLabel.trim())
         val draft = pendingQris?.takeIf { it.sameContent(fresh.copy(actionId = it.actionId, orderId = it.orderId)) }
             ?: fresh.copy(actionId = ids.next(), orderId = "qris-" + ids.next()).also { pendingQris = it }
         val reference = s.qrisRef.trim()
@@ -335,7 +340,7 @@ class PosCashController(
                 pendingQris = null
                 val queue = order.queueNumber?.let(::queueCode)
                 val (work, receipt) = printable(s, order.id, order.code.ifEmpty { queue.orEmpty() }, order.queueNumber, s.beforeRp)
-                update { it.copy(busy = false, paying = false, cart = emptyList(), method = "Tunai", qrisRef = "", qrisAmountText = "", qrisChecked = false, payError = "",
+                update { it.copy(busy = false, paying = false, cart = emptyList(), customerLabel = "", method = "Tunai", qrisRef = "", qrisAmountText = "", qrisChecked = false, payError = "",
                     result = SaleResult(queue, s.beforeRp, amount, 0, "QRIS", reference, work, receipt)) }
             }, { e ->
                 if (e is SaleRejected) pendingQris = null
@@ -351,11 +356,11 @@ class PosCashController(
         val picked = { l: PosRules.CartLine -> l.optionIds.mapNotNull { choices[it] } }
         val work = WorkOrder(orderId, code, queueNumber, null,
             s.cart.map { l -> WorkItem(l.name, l.quantity, l.notes, picked(l).map { it.name }, menu[l.menuId]?.workGroupId.orEmpty()) },
-            if (s.takeaway) "takeaway" else "dine_in")
+            if (s.takeaway) "takeaway" else "dine_in", s.customerLabel.trim())
         val fee = if (s.takeaway) s.settings.takeawayFeeRp else 0L
         val receipt = QrisOrder(orderId, code, null, work.serviceType,
             s.cart.map { l -> QrisItem(l.name, l.quantity, l.notes, picked(l).map { QrisOption(it.name, it.priceRp) }, l.unitPriceRp, l.lineTotalRp) },
-            fee, paidRp, paidRp, 0, queueNumber, "queued", "paid")
+            fee, paidRp, paidRp, 0, queueNumber, "queued", "paid", customerLabel = work.customerLabel)
         return work to receipt
     }
 

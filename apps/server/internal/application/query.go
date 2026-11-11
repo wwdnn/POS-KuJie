@@ -309,6 +309,7 @@ type TransactionRow struct {
 	OrderID         string    `json:"order_id"`
 	Code            string    `json:"order_code"`
 	Table           string    `json:"table_name"`
+	CustomerLabel   string    `json:"customer_label"`
 	QueueNumber     int64     `json:"queue_number"`
 	ServiceType     string    `json:"service_type"`
 	Status          string    `json:"order_status"`
@@ -319,7 +320,7 @@ type TransactionRow struct {
 	CreatedAt       time.Time `json:"created_at"`
 }
 
-// TransactionFilter narrows the list: Search matches code or table name,
+// TransactionFilter narrows the list: Search matches code, table name, or customer label,
 // RefundPending keeps only orders with money still owed back.
 type TransactionFilter struct {
 	Search        string
