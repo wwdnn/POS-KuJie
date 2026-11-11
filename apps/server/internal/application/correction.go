@@ -21,6 +21,7 @@ type CorrectionRepository interface {
 	UpdatePaymentStatus(ctx context.Context, orderID string, status domain.PaymentStatus, accessUntil time.Time, expectedVersion int64) (int64, error)
 	CancelOrder(ctx context.Context, orderID, reason string, accessUntil time.Time, expectedVersion int64) (int64, error)
 	SaveRefund(ctx context.Context, refund domain.Refund) error
+	RaiseDue(ctx context.Context, orderID string, amountRp, expectedVersion int64) (int64, error)
 	SaveCorrection(ctx context.Context, correction domain.Correction, refundID string) error
 	CorrectionsForOrder(ctx context.Context, orderID string) ([]domain.Correction, error)
 	RefundedTotal(ctx context.Context, orderID string) (int64, error)
@@ -116,6 +117,10 @@ func (s *CorrectionService) Add(ctx context.Context, command CorrectionCommand) 
 		if command.AmountRp <= 0 || command.RefundID == "" {
 			return domain.Correction{}, ErrInvalidCorrection
 		}
+	case "item_replacement_pricier":
+		if command.AmountRp <= 0 {
+			return domain.Correction{}, ErrInvalidCorrection
+		}
 	default:
 		return domain.Correction{}, ErrInvalidCorrection
 	}
@@ -128,6 +133,15 @@ func (s *CorrectionService) Add(ctx context.Context, command CorrectionCommand) 
 			return ErrOrderNotPaid
 		}
 		refundID := ""
+		if command.Kind == "item_replacement_pricier" {
+			// Selisih jadi tagihan di pesanan yang sama; nomor antrean tetap, pesanan baru bisa selesai setelah lunas.
+			if order.Status != domain.OrderQueued && order.Status != domain.OrderReservePaid {
+				return ErrOrderNotPaid
+			}
+			if _, err := s.repository.RaiseDue(ctx, command.OrderID, command.AmountRp, order.Version); err != nil {
+				return err
+			}
+		}
 		if command.Kind == "item_replacement_cheaper" {
 			// Order row is locked, so concurrent corrections queue here and
 			// each sees the refunds booked before it.

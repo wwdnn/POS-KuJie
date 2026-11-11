@@ -299,3 +299,34 @@ func TestQRISSaleCapabilityFlagStopsNewSalesButKeepsExistingOnes(t *testing.T) {
 		t.Fatalf("existing order not verifiable with flag off: %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+// FR35 + FR69: uang pembayaran terlambat dipakai membeli pesanan konter baru.
+func TestLatePaymentRefundCanBeAllocatedToNewCounterOrder(t *testing.T) {
+	h, pool, _, cashier := qrisFixture(t)
+	qaAction(t, h, cashier, "order.create_qris_sale", qrisSale("q1", qrisSaleTotal))
+	if _, err := pool.Exec(t.Context(), `update orders set checkout_deadline_at=now()-interval '1 minute' where id='q1'`); err != nil {
+		t.Fatal(err)
+	}
+	qrisVerify(t, h, cashier, "q1", "BANK-LATE", qrisSaleTotal)
+	if rec := doRequest(t, h, "POST", "/api/v1/staff/orders/q1/late-payment", cashier, fmt.Sprintf(`{"provider_reference":"BANK-LATE","amount_rp":%d}`, qrisSaleTotal)); rec.Code != 200 {
+		t.Fatalf("late payment = %d %s", rec.Code, rec.Body.String())
+	}
+	var refundID string
+	if err := pool.QueryRow(t.Context(), `select id from refunds where order_id='q1'`).Scan(&refundID); err != nil {
+		t.Fatal(err)
+	}
+	qaAction(t, h, cashier, "order.create_qris_sale", qrisSale("q2", qrisSaleTotal))
+	rec := doRequest(t, h, "POST", "/api/v1/staff/refunds/"+refundID+"/allocate", cashier, `{"order_id":"q2"}`)
+	if rec.Code != 200 {
+		t.Fatalf("allocate = %d %s", rec.Code, rec.Body.String())
+	}
+	if status, payment, _, queue, _, _ := orderRow(t, pool, "q2"); status != "queued" || payment != "verified" || queue == nil {
+		t.Fatalf("pesanan baru belum masuk antrean: %s %s %v", status, payment, queue)
+	}
+	if status, _, _, _, _, _ := orderRow(t, pool, "q1"); status != "expired" {
+		t.Fatalf("pesanan lama berubah: %s", status)
+	}
+	if rec := doRequest(t, h, "POST", "/api/v1/staff/refunds/"+refundID+"/allocate", cashier, `{"order_id":"q2"}`); rec.Code != 409 {
+		t.Fatalf("alokasi ulang = %d", rec.Code)
+	}
+}

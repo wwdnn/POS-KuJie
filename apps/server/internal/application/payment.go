@@ -21,6 +21,9 @@ type PaymentRepository interface {
 	NextQueueNumber(context.Context, string) (int64, error)
 	SavePayment(context.Context, domain.Payment) error
 	SaveRefund(context.Context, domain.Refund) error
+	LockRefund(context.Context, string) (*domain.Refund, error)
+	UpdateRefund(context.Context, domain.Refund) error
+	CompleteIfDelivered(ctx context.Context, orderID string, at time.Time) (bool, error)
 	SaveWorkRequirements(context.Context, []domain.WorkRequirement) error
 	SaveOrder(context.Context, domain.Order) error
 }
@@ -81,8 +84,9 @@ func (s *PaymentService) VerifyQRIS(ctx context.Context, command VerifyQRISComma
 		if owner != "" { // referensi bank dipakai sekali, juga oleh order yang sama
 			return ErrPaymentReferenceUsed
 		}
+		wasQueued := order.Status == domain.OrderQueued
 		queueNumber := int64(0)
-		if order.PaidRp+command.AmountRp >= order.TotalRp && order.ServiceType != domain.Reserve {
+		if order.PaidRp+command.AmountRp >= order.TotalRp && order.ServiceType != domain.Reserve && !wasQueued {
 			queueNumber, err = s.repository.NextQueueNumber(ctx, order.OperationalSessionID)
 			if err != nil {
 				return err
@@ -100,19 +104,8 @@ func (s *PaymentService) VerifyQRIS(ctx context.Context, command VerifyQRISComma
 		if err := s.repository.SavePayment(ctx, payment); err != nil {
 			return err
 		}
-		if order.Status == domain.OrderQueued {
-			quantities := map[string]int64{}
-			for _, item := range order.Items {
-				quantities[item.WorkGroupID] += int64(item.Quantity)
-			}
-			requirements := make([]domain.WorkRequirement, 0, len(quantities))
-			for groupID, quantity := range quantities {
-				requirements = append(requirements, domain.WorkRequirement{
-					ID: order.ID + "/" + groupID, OrderID: order.ID, GroupID: groupID,
-					Status: "pending", RequiredQuantity: quantity, Version: 1,
-				})
-			}
-			if err := s.repository.SaveWorkRequirements(ctx, requirements); err != nil {
+		if order.Status == domain.OrderQueued && !wasQueued {
+			if err := s.repository.SaveWorkRequirements(ctx, workRequirements(*order)); err != nil {
 				return err
 			}
 		}
@@ -126,6 +119,13 @@ func (s *PaymentService) VerifyQRIS(ctx context.Context, command VerifyQRISComma
 		}
 		if err := s.repository.SaveOrder(ctx, *order); err != nil {
 			return err
+		}
+		if wasQueued && order.Payment == domain.PaymentVerified {
+			if done, err := s.repository.CompleteIfDelivered(ctx, order.ID, command.VerifiedAt); err != nil {
+				return err
+			} else if done {
+				order.Status = domain.OrderCompleted
+			}
 		}
 		result.Order = *order
 		return nil
@@ -185,7 +185,7 @@ func (s *PaymentService) HandleLatePayment(ctx context.Context, command LatePaym
 			refund := domain.Refund{
 				ID: command.RefundID, OrderID: order.ID, AmountRp: order.PaidRp,
 				Reason: "pembayaran diterima setelah pesanan berakhir", Status: "pending_return",
-				CreatedBy: command.ActorID,
+				CreatedBy: command.ActorID, SourcePaymentID: payment.ID,
 			}
 			if err := s.repository.SaveRefund(ctx, refund); err != nil {
 				return err
@@ -240,7 +240,7 @@ func (s *PaymentService) LinkDoublePayment(ctx context.Context, command DoublePa
 		}
 		refund := domain.Refund{
 			ID: command.RefundID, OrderID: order.ID, AmountRp: command.AmountRp,
-			Reason: "pembayaran ganda", Status: "pending_return", CreatedBy: command.ActorID,
+			Reason: "pembayaran ganda", Status: "pending_return", CreatedBy: command.ActorID, SourcePaymentID: payment.ID,
 		}
 		if err := s.repository.SaveRefund(ctx, refund); err != nil {
 			return err
@@ -293,6 +293,107 @@ func (s *PaymentService) ReleaseReserve(ctx context.Context, orderID string, exp
 			return err
 		}
 		result = *order
+		return nil
+	})
+	return result, err
+}
+
+func workRequirements(order domain.Order) []domain.WorkRequirement {
+	quantities := map[string]int64{}
+	for _, item := range order.Items {
+		quantities[item.WorkGroupID] += int64(item.Quantity)
+	}
+	requirements := make([]domain.WorkRequirement, 0, len(quantities))
+	for groupID, quantity := range quantities {
+		requirements = append(requirements, domain.WorkRequirement{
+			ID: order.ID + "/" + groupID, OrderID: order.ID, GroupID: groupID,
+			Status: "pending", RequiredQuantity: quantity, Version: 1,
+		})
+	}
+	return requirements
+}
+
+type AllocateRefundCommand struct {
+	RefundID     string // refund being re-used
+	OrderID      string // new order that receives the money
+	PaymentID    string // id for the payment row recorded on the new order
+	RestRefundID string // id for the refund of whatever the new order could not absorb
+	ActorID      string
+	At           time.Time
+}
+
+// AllocateRefund spends a pending refund (late or double payment) on a new
+// order instead of handing the cash back (FR35, FR68, FR69). The refund row
+// becomes "allocated" for the amount used, so payments minus refunds still
+// equals revenue; any leftover stays a pending refund. The old order is never
+// touched.
+func (s *PaymentService) AllocateRefund(ctx context.Context, command AllocateRefundCommand) (result VerifyQRISResult, err error) {
+	if command.RefundID == "" || command.OrderID == "" || command.PaymentID == "" || command.RestRefundID == "" || command.ActorID == "" {
+		return VerifyQRISResult{}, ErrInvalidPayment
+	}
+	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
+		refund, err := s.repository.LockRefund(ctx, command.RefundID)
+		if err != nil {
+			return err
+		}
+		if refund.Status != "pending_return" || refund.SourcePaymentID == "" || refund.OrderID == command.OrderID {
+			return ErrInvalidRefund
+		}
+		order, err := s.repository.LockOrder(ctx, command.OrderID)
+		if err != nil {
+			return err
+		}
+		if order.Source != "counter" || (order.Status != domain.OrderAwaitingPayment && order.Status != domain.OrderAwaitingVerification) {
+			return ErrInvalidPayment
+		}
+		if !order.Checkout.DeadlineAt.IsZero() && command.At.After(order.Checkout.DeadlineAt) {
+			return ErrCounterCheckoutExpired
+		}
+		applied := min(refund.AmountRp, order.RemainingDueRp)
+		if applied <= 0 {
+			return ErrInvalidPayment
+		}
+		order.Status = domain.OrderAwaitingVerification
+		queueNumber := int64(0)
+		if order.PaidRp+applied >= order.TotalRp && order.ServiceType != domain.Reserve {
+			if queueNumber, err = s.repository.NextQueueNumber(ctx, order.OperationalSessionID); err != nil {
+				return err
+			}
+		}
+		if _, err := order.ApplyVerifiedPayment(applied, queueNumber, command.At); err != nil {
+			return err
+		}
+		if err := s.repository.SavePayment(ctx, domain.Payment{
+			ID: command.PaymentID, OrderID: order.ID, Method: "qris", AmountRp: applied,
+			ReceivedAt: command.At, VerifiedByID: command.ActorID, VerifiedAt: command.At,
+		}); err != nil {
+			return err
+		}
+		if order.Status == domain.OrderQueued {
+			if err := s.repository.SaveWorkRequirements(ctx, workRequirements(*order)); err != nil {
+				return err
+			}
+		}
+		if err := s.repository.SaveOrder(ctx, *order); err != nil {
+			return err
+		}
+		result.Refunds = []domain.Refund{}
+		if rest := refund.AmountRp - applied; rest > 0 {
+			next := domain.Refund{
+				ID: command.RestRefundID, OrderID: refund.OrderID, AmountRp: rest, Status: "pending_return",
+				Reason: "sisa pembayaran setelah dialokasikan ke " + order.Code, CreatedBy: command.ActorID, SourcePaymentID: refund.SourcePaymentID,
+			}
+			if err := s.repository.SaveRefund(ctx, next); err != nil {
+				return err
+			}
+			result.Refunds = append(result.Refunds, next)
+		}
+		refund.AmountRp, refund.Status = applied, "allocated"
+		if err := s.repository.UpdateRefund(ctx, *refund); err != nil {
+			return err
+		}
+		result.Refunds = append(result.Refunds, *refund)
+		result.Order = *order
 		return nil
 	})
 	return result, err

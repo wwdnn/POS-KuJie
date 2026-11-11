@@ -15,6 +15,7 @@ func (a *API) mountP4Staff(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/staff/orders/{id}/late-payment", a.latePayment)
 	mux.HandleFunc("POST /api/v1/staff/orders/{id}/link-double-payment", a.linkDoublePayment)
 	mux.HandleFunc("POST /api/v1/staff/refunds/{refund_id}/complete", a.completeRefund)
+	mux.HandleFunc("POST /api/v1/staff/refunds/{refund_id}/allocate", a.allocateRefund)
 	mux.HandleFunc("GET /api/v1/staff/orders/{id}/refunds", a.orderRefunds)
 	mux.HandleFunc("POST /api/v1/staff/orders/{id}/corrections", a.addCorrection)
 	mux.HandleFunc("GET /api/v1/staff/orders/{id}/corrections", a.listCorrections)
@@ -203,9 +204,35 @@ func (a *API) p4Problem(w http.ResponseWriter, err error, title string) {
 		errors.Is(err, application.ErrOrderNotPaid),
 		errors.Is(err, application.ErrNotLatePayment),
 		errors.Is(err, application.ErrPaymentReferenceUsed),
+		errors.Is(err, application.ErrInvalidPayment),
+		errors.Is(err, application.ErrCounterCheckoutExpired),
 		errors.Is(err, application.ErrInvalidRefund):
 		problem(w, 409, "STATE_CONFLICT", title, "Status saat ini tidak mengizinkan tindakan ini.")
 	default:
 		problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Permintaan tidak dapat diproses.")
 	}
+}
+
+// allocateRefund spends a pending late/double-payment refund on a new counter order (FR35, FR68, FR69).
+func (a *API) allocateRefund(w http.ResponseWriter, r *http.Request) {
+	u, _, ok := a.auth(w, r)
+	if !ok {
+		return
+	}
+	var p struct {
+		OrderID string `json:"order_id"`
+	}
+	if decode(r, &p) != nil || p.OrderID == "" {
+		problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Pesanan tujuan wajib diisi.")
+		return
+	}
+	result, err := a.services.Payment.AllocateRefund(r.Context(), application.AllocateRefundCommand{
+		RefundID: r.PathValue("refund_id"), OrderID: p.OrderID, PaymentID: randomToken(), RestRefundID: randomToken(),
+		ActorID: u.ID, At: time.Now().UTC(),
+	})
+	if err != nil {
+		a.p4Problem(w, err, "Pengembalian tidak dapat dialokasikan")
+		return
+	}
+	respond(w, r, 200, result)
 }

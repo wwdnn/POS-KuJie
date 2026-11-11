@@ -252,3 +252,31 @@ func TestCashPaymentRecordsPartialSettlement(t *testing.T) {
 		t.Fatalf("pembayaran sebagian salah: %+v", result.Order)
 	}
 }
+
+// Cicilan tunai kedua yang kecil tidak boleh melunasi: yang dibandingkan adalah uang baru dengan sisa tagihan.
+func TestCashPaymentSecondInstallmentDoesNotSettleEarly(t *testing.T) {
+	service, _, pool := cashSaleFixture(t)
+	if _, err := pool.Exec(context.Background(), `insert into orders(id,code,operational_session_id,service_type,order_status,payment_status,subtotal_rp,total_rp,remaining_due_rp,source,version)
+		values('order-inst','P-90004','session-1','dine_in','awaiting_payment','unpaid',36000,36000,36000,'counter',1)`); err != nil {
+		t.Fatal(err)
+	}
+	pay := func(id string, amount int64) application.CashSaleResult {
+		r, err := service.RecordPayment(context.Background(), application.CashPaymentCommand{
+			OrderID: "order-inst", PaymentID: "payment-" + id, MovementID: "movement-" + id,
+			CashTenderedRp: amount, ActorID: "staff-1", ActorRole: "cashier", At: time.Now(),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	pay("a", 20000)
+	second := pay("b", 5000)
+	if second.Order.Payment != domain.PaymentPartial || second.Order.RemainingDueRp != 11000 || second.Order.QueueNumber != 0 {
+		t.Fatalf("cicilan kecil melunasi: %+v", second.Order)
+	}
+	third := pay("c", 11000)
+	if third.Order.Payment != domain.PaymentVerified || third.Order.Status != domain.OrderQueued {
+		t.Fatalf("pelunasan akhir salah: %+v", third.Order)
+	}
+}

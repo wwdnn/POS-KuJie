@@ -11,7 +11,9 @@ var (
 )
 
 func (o *Order) ApplyVerifiedPayment(amountRp, queueNumber int64, now time.Time) (int64, error) {
-	if o.Status != OrderAwaitingVerification {
+	// A pricier replacement leaves a queued order with a balance (FR52); paying it keeps the queue number.
+	topUp := o.Status == OrderQueued && o.Payment == PaymentPartial
+	if o.Status != OrderAwaitingVerification && !topUp {
 		return 0, ErrOrderNotAwaitingVerification
 	}
 	if amountRp <= 0 {
@@ -26,10 +28,12 @@ func (o *Order) ApplyVerifiedPayment(amountRp, queueNumber int64, now time.Time)
 	}
 	o.Payment = PaymentVerified
 	o.RemainingDueRp = 0
-	o.Status = OrderQueued
-	o.QueueNumber = queueNumber
-	if o.ServiceType == Reserve {
-		o.Status, o.QueueNumber = OrderReservePaid, 0
+	if !topUp {
+		o.Status = OrderQueued
+		o.QueueNumber = queueNumber
+		if o.ServiceType == Reserve {
+			o.Status, o.QueueNumber = OrderReservePaid, 0
+		}
 	}
 	o.AccessUntil = now.Add(5 * time.Hour)
 	return o.PaidRp - o.TotalRp, nil

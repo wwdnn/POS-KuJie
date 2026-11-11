@@ -41,6 +41,13 @@ func (r *CorrectionRepository) CancelOrder(ctx context.Context, orderID, reason 
 		where id=$3 and version=$4 returning version`, reason, accessUntil, orderID, expectedVersion)
 }
 
+// RaiseDue adds the price difference to the bill and reopens it as partial; the
+// original payment stays, so paying the difference reuses the normal top-up path.
+func (r *CorrectionRepository) RaiseDue(ctx context.Context, orderID string, amountRp, expectedVersion int64) (int64, error) {
+	return r.bump(ctx, `update orders set total_rp=total_rp+$1, remaining_due_rp=$1, payment_status='partial', updated_at=now(), version=version+1
+		where id=$2 and version=$3 returning version`, amountRp, orderID, expectedVersion)
+}
+
 func (r *CorrectionRepository) bump(ctx context.Context, sql string, args ...any) (int64, error) {
 	var version int64
 	err := r.transactions.QueryRow(ctx, sql, args...).Scan(&version)

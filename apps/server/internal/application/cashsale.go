@@ -36,6 +36,7 @@ type CashSaleRepository interface {
 	LockAccount(context.Context, string) (*domain.CashAccount, error)
 	SaveMovement(context.Context, domain.CashMovement) error
 	LockOrder(context.Context, string) (*domain.Order, error)
+	CompleteIfDelivered(ctx context.Context, orderID string, at time.Time) (bool, error)
 }
 
 type CashSaleItem struct {
@@ -189,7 +190,8 @@ func (s *CashSaleService) RecordPayment(ctx context.Context, command CashPayment
 		if err != nil {
 			return err
 		}
-		if order.Status != domain.OrderAwaitingPayment && order.Status != domain.OrderAwaitingVerification {
+		topUp := order.Status == domain.OrderQueued && order.Payment == domain.PaymentPartial // selisih koreksi (FR52)
+		if order.Status != domain.OrderAwaitingPayment && order.Status != domain.OrderAwaitingVerification && !topUp {
 			return ErrInvalidOrder
 		}
 		// Cash belongs at the counter; table orders stay QRIS-only so the
@@ -198,6 +200,7 @@ func (s *CashSaleService) RecordPayment(ctx context.Context, command CashPayment
 			return ErrCashOnTableOrder
 		}
 		now := command.At.UTC()
+		// Sisa tagihan sebelum uang ini masuk; tunai yang dibundarkan punya total sendiri.
 		amountDue := order.RemainingDueRp
 		if order.CashRounding != nil {
 			amountDue = order.CashRounding.AfterRp - order.PaidRp
@@ -206,25 +209,28 @@ func (s *CashSaleService) RecordPayment(ctx context.Context, command CashPayment
 			ID: command.PaymentID, OrderID: order.ID, Method: "cash", AmountRp: command.CashTenderedRp,
 			CashTenderedRp: command.CashTenderedRp, ReceivedAt: now, VerifiedByID: command.ActorID, VerifiedAt: now,
 		}
-		order.PaidRp += command.CashTenderedRp
 		settled := int64(0)
 		switch {
-		case amountDue > 0 && order.PaidRp >= amountDue:
+		case amountDue > 0 && command.CashTenderedRp >= amountDue:
+			order.PaidRp += amountDue
 			payment.AmountRp = amountDue
 			payment.CashChangeRp = command.CashTenderedRp - amountDue
 			settled = amountDue
 			order.Payment = domain.PaymentVerified
 			order.RemainingDueRp = 0
-			order.Status = domain.OrderQueued
 			order.AccessUntil = now.Add(AccessDuration)
-			if order.QueueNumber, err = s.repository.NextQueueNumber(ctx, order.OperationalSessionID); err != nil {
-				return err
+			if !topUp {
+				order.Status = domain.OrderQueued
+				if order.QueueNumber, err = s.repository.NextQueueNumber(ctx, order.OperationalSessionID); err != nil {
+					return err
+				}
 			}
 		case amountDue <= 0:
 			return ErrInvalidOrder
 		default:
+			order.PaidRp += command.CashTenderedRp
 			order.Payment = domain.PaymentPartial
-			order.RemainingDueRp = amountDue - order.PaidRp
+			order.RemainingDueRp = amountDue - command.CashTenderedRp
 			settled = command.CashTenderedRp
 		}
 		order.Version++
@@ -234,9 +240,16 @@ func (s *CashSaleService) RecordPayment(ctx context.Context, command CashPayment
 		if err := s.repository.SaveOrder(ctx, *order); err != nil {
 			return err
 		}
-		if order.Status == domain.OrderQueued {
+		if order.Status == domain.OrderQueued && !topUp {
 			if err := s.saveWork(ctx, *order); err != nil {
 				return err
+			}
+		}
+		if topUp && order.Payment == domain.PaymentVerified {
+			if done, err := s.repository.CompleteIfDelivered(ctx, order.ID, now); err != nil {
+				return err
+			} else if done {
+				order.Status = domain.OrderCompleted
 			}
 		}
 		movement, err := s.recordDrawerIn(ctx, command.MovementID, order.OperationalSessionID, payment.ID, settled, command.ActorID, command.ActorRole, now)

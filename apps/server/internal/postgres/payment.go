@@ -114,8 +114,35 @@ func (r *PaymentRepository) SavePayment(ctx context.Context, payment domain.Paym
 }
 
 func (r *PaymentRepository) SaveRefund(ctx context.Context, refund domain.Refund) error {
-	_, err := r.transactions.Exec(ctx, `insert into refunds(id,order_id,status,reason,amount_rp,created_by,created_at,version)
-		values($1,$2,$3,$4,$5,$6,now(),1)`, refund.ID, refund.OrderID, refund.Status, refund.Reason, refund.AmountRp, refund.CreatedBy)
+	_, err := r.transactions.Exec(ctx, `insert into refunds(id,order_id,source_payment_id,status,reason,amount_rp,created_by,created_at,version)
+		values($1,$2,nullif($3,''),$4,$5,$6,$7,now(),1)`, refund.ID, refund.OrderID, refund.SourcePaymentID, refund.Status, refund.Reason, refund.AmountRp, refund.CreatedBy)
+	return err
+}
+
+func (r *PaymentRepository) LockRefund(ctx context.Context, id string) (*domain.Refund, error) {
+	refund := &domain.Refund{}
+	err := r.transactions.QueryRow(ctx, `select id,order_id,coalesce(source_payment_id,''),amount_rp,reason,status,created_by from refunds where id=$1 for update`, id).Scan(
+		&refund.ID, &refund.OrderID, &refund.SourcePaymentID, &refund.AmountRp, &refund.Reason, &refund.Status, &refund.CreatedBy)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, application.ErrInvalidRefund
+	}
+	return refund, err
+}
+
+// CompleteIfDelivered finishes a queued order whose kitchen work was done while a top-up was still owed (FR52).
+func (r *PaymentRepository) CompleteIfDelivered(ctx context.Context, orderID string, at time.Time) (bool, error) {
+	tag, err := r.transactions.Exec(ctx, `update orders set order_status='completed',updated_at=$2,access_until=greatest(coalesce(access_until,$3),$3),version=version+1
+		where id=$1 and order_status='queued' and payment_status='verified'
+		and exists(select 1 from work_requirements where order_id=$1)
+		and not exists(select 1 from work_requirements where order_id=$1 and delivered_quantity<required_quantity)`, orderID, at, at.Add(application.AccessDuration))
+	if err != nil || tag.RowsAffected() == 0 {
+		return false, err
+	}
+	return true, r.transactions.publishOrder(ctx, orderID)
+}
+
+func (r *PaymentRepository) UpdateRefund(ctx context.Context, refund domain.Refund) error {
+	_, err := r.transactions.Exec(ctx, `update refunds set status=$2,amount_rp=$3,version=version+1 where id=$1`, refund.ID, refund.Status, refund.AmountRp)
 	return err
 }
 

@@ -152,6 +152,8 @@ type Refund struct {
 	DoneAt     time.Time `json:"done_at"`
 	DoneMethod string    `json:"done_method"`
 	DoneRef    string    `json:"done_ref"`
+	// SourcePaymentID is the payment this refund hands back; it lets staff re-use that money on a new order.
+	SourcePaymentID string `json:"-"`
 }
 
 type RefundDisbursement struct {

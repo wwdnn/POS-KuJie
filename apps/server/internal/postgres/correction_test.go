@@ -159,3 +159,111 @@ func TestCorrectionRejectsBadShapesAndUnpaidOrders(t *testing.T) {
 		t.Fatalf("koreksi pada pesanan belum dibayar diterima: %v", err)
 	}
 }
+
+// FR52: pengganti lebih mahal. Selisih jadi tagihan di pesanan yang sama,
+// nomor antrean tetap, dan pesanan baru selesai setelah selisih lunas.
+func TestPricierReplacementBillsDifferenceOnSameOrder(t *testing.T) {
+	corrections, sale, pool := correctionFixture(t)
+	ctx := context.Background()
+	first, err := sale.RecordSale(ctx, sampleCashSale("order-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := corrections.Add(ctx, application.CorrectionCommand{
+		CorrectionID: "corr-up", OrderID: "order-1", ActorID: "staff-1",
+		Kind: "item_replacement_pricier", Reason: "tukar ke menu lebih mahal", AmountRp: 4000, At: time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var status, payment string
+	var total, due, queue int64
+	read := func() {
+		if err := pool.QueryRow(ctx, `select order_status,payment_status,total_rp,remaining_due_rp,queue_number from orders where id='order-1'`).Scan(&status, &payment, &total, &due, &queue); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read()
+	if status != "queued" || payment != "partial" || total != 40000 || due != 4000 || queue != first.Order.QueueNumber {
+		t.Fatalf("tagihan selisih salah: %s %s %d %d %d", status, payment, total, due, queue)
+	}
+	// Dapur selesai lebih dulu, tapi pesanan belum boleh selesai selagi selisih belum lunas.
+	if _, err := pool.Exec(ctx, `update work_requirements set completed_quantity=required_quantity, delivered_quantity=required_quantity where order_id='order-1'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sale.RecordPayment(ctx, application.CashPaymentCommand{
+		OrderID: "order-1", PaymentID: "payment-diff", MovementID: "movement-diff",
+		CashTenderedRp: 4000, ActorID: "staff-1", ActorRole: "cashier", At: time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	read()
+	if status != "completed" || payment != "verified" || due != 0 || queue != first.Order.QueueNumber {
+		t.Fatalf("setelah lunas: %s %s %d %d", status, payment, due, queue)
+	}
+}
+
+func TestPricierReplacementRejectsUnpaidOrder(t *testing.T) {
+	corrections, _, pool := correctionFixture(t)
+	seedAwaitingVerification(t, pool, "order-9", "P-30009")
+	_, err := corrections.Add(context.Background(), application.CorrectionCommand{
+		CorrectionID: "corr-x", OrderID: "order-9", ActorID: "staff-1",
+		Kind: "item_replacement_pricier", Reason: "x", AmountRp: 4000, At: time.Now(),
+	})
+	if err == nil {
+		t.Fatal("pesanan belum lunas tidak boleh dikoreksi lebih mahal")
+	}
+}
+
+// FR35/FR69: uang pembayaran terlambat/ganda dipakai membeli pesanan baru.
+// Kurang -> sisa dibayar dulu; lebih -> sisa tetap refund; pesanan lama tidak berubah.
+func TestAllocateRefundSpendsLatePaymentOnNewOrder(t *testing.T) {
+	_, _, pool := correctionFixture(t)
+	ctx := context.Background()
+	runner, _ := openTransactionTest(t)
+	service := application.NewPaymentService(runner, NewPaymentRepository(runner))
+	exec := func(q string) {
+		if _, err := pool.Exec(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`insert into orders(id,code,operational_session_id,service_type,order_status,payment_status,subtotal_rp,total_rp,paid_rp,remaining_due_rp,version)
+		values('old','P-1','session-1','dine_in','expired','verified',18000,18000,18000,0,1);
+	insert into payments(id,order_id,method,status,amount_rp,receiving_account_key,provider_reference,created_at,version)
+		values('pay-old','old','qris','verified',18000,'main','ref-old',now(),1);
+	insert into refunds(id,order_id,source_payment_id,status,reason,amount_rp,created_by,created_at,version)
+		values('ref-1','old','pay-old','pending_return','terlambat',18000,'staff-1',now(),1);
+	insert into orders(id,code,operational_session_id,service_type,order_status,payment_status,subtotal_rp,total_rp,remaining_due_rp,source,version)
+		values('new','P-2','session-1','dine_in','awaiting_payment','unpaid',14000,14000,14000,'counter',1);
+	insert into order_items(id,order_id,menu_id,menu_name_snapshot,quantity,unit_price_rp,total_rp,work_group_id) values('it-new','new','menu-1','Kopi',1,14000,14000,'bar')`)
+	result, err := service.AllocateRefund(ctx, application.AllocateRefundCommand{
+		RefundID: "ref-1", OrderID: "new", PaymentID: "pay-new", RestRefundID: "ref-rest", ActorID: "staff-1", At: time.Now(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Order.Status != domain.OrderQueued || result.Order.QueueNumber == 0 {
+		t.Fatalf("pesanan baru belum masuk antrean: %+v", result.Order)
+	}
+	var allocated, rest int64
+	var st string
+	if err := pool.QueryRow(ctx, `select amount_rp,status from refunds where id='ref-1'`).Scan(&allocated, &st); err != nil || allocated != 14000 || st != "allocated" {
+		t.Fatalf("refund terpakai salah: %d %s %v", allocated, st, err)
+	}
+	if err := pool.QueryRow(ctx, `select amount_rp from refunds where id='ref-rest' and status='pending_return'`).Scan(&rest); err != nil || rest != 4000 {
+		t.Fatalf("sisa refund salah: %d %v", rest, err)
+	}
+	var oldStatus string
+	_ = pool.QueryRow(ctx, `select order_status from orders where id='old'`).Scan(&oldStatus)
+	if oldStatus != "expired" {
+		t.Fatalf("pesanan lama berubah: %s", oldStatus)
+	}
+	var reqs int
+	_ = pool.QueryRow(ctx, `select count(*) from work_requirements where order_id='new'`).Scan(&reqs)
+	if reqs != 1 {
+		t.Fatalf("dapur tidak menerima pesanan baru: %d", reqs)
+	}
+	// Refund yang sudah terpakai tidak bisa dipakai lagi.
+	if _, err := service.AllocateRefund(ctx, application.AllocateRefundCommand{RefundID: "ref-1", OrderID: "new", PaymentID: "p3", RestRefundID: "r3", ActorID: "staff-1", At: time.Now()}); err == nil {
+		t.Fatal("refund terpakai tidak boleh dialokasikan lagi")
+	}
+}

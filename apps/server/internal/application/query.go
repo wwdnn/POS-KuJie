@@ -192,7 +192,7 @@ func (s *QueryService) view(ctx context.Context, order *domain.Order) (CustomerO
 	v.Refund.Status = "none"
 	for _, refund := range refunds {
 		v.Refund.TotalRp += refund.AmountRp
-		if refund.Status == "done" {
+		if refund.Status == "done" || refund.Status == "allocated" {
 			v.Refund.PaidRp += refund.AmountRp
 		}
 	}

@@ -32,6 +32,17 @@ func (f *paymentRepositoryFake) SavePayment(_ context.Context, payment domain.Pa
 	f.payment = payment
 	return nil
 }
+func (f *paymentRepositoryFake) LockRefund(context.Context, string) (*domain.Refund, error) {
+	copy := f.refund
+	return &copy, nil
+}
+func (f *paymentRepositoryFake) CompleteIfDelivered(context.Context, string, time.Time) (bool, error) {
+	return false, nil
+}
+func (f *paymentRepositoryFake) UpdateRefund(_ context.Context, refund domain.Refund) error {
+	f.refund = refund
+	return nil
+}
 func (f *paymentRepositoryFake) SaveRefund(_ context.Context, refund domain.Refund) error {
 	f.refund = refund
 	return nil
