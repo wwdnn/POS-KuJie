@@ -95,8 +95,11 @@ func (r *OrderRepository) ValidateOptionSelection(ctx context.Context, menuID st
 		if err := rows.Scan(&groupID, &minimum, &maximum); err != nil {
 			return err
 		}
-		if selection[groupID] < minimum || selection[groupID] > maximum {
-			return application.ErrInvalidOrder
+		if selection[groupID] < minimum {
+			return application.InvalidOrder("Pilihan opsi wajib belum lengkap.")
+		}
+		if selection[groupID] > maximum {
+			return application.InvalidOrder("Pilihan opsi melebihi batas grup.")
 		}
 		delete(selection, groupID)
 	}

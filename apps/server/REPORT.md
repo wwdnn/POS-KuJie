@@ -688,3 +688,21 @@ Temuan dan perbaikan:
 - Pencarian `position(lower())`: pg_trgm tersedia tapi tidak dipasang (extension tidak diminta). Memindai indeks urut waktu dengan filter berhenti pada 51 cocok. Terburuk (tak ada cocok) ≈ 15 ms pada 50k order, linear: ≈ 150 ms pada ~500k order. Batas atas ini cukup; tambah trigram atau window sesi bila order melewati ratusan ribu.
 - Tidak ditemukan: transaksi panjang (tiap query baca dalam transaksi singkat), over-fetch berarti (kolom sudah dipilih eksplisit). Antrean, pelanggan, order create, sync actions sudah memakai indeks.
 - Tes plan `dataset_qa_test.go` diperluas: riwayat transaksi, kas semua akun, kas per sesi tidak boleh seq scan.
+
+## Audit tes wave parity dan jalur kritis
+
+`internal/httpapi/handlers_wave_stress_test.go` (±8 detik total, titik sinkron lewat gerbang channel `gate`, tanpa sleep):
+- Katalog: validasi `upsert_menu`/`upsert_option_group` (harga negatif, nama kosong/panjang, opsi ganda/>20, min>max), `copy_option_group` (sumber hilang, id sama, target ada), `set_menu_active` balapan 6 admin (tepat satu menang, versi +1).
+- `session.resume_orders` kirim ulang idempoten; `reserve.release` dua rilis bersamaan (keduanya 200, satu nomor antre, satu work requirement), 8 reserve dirilis bersamaan (nomor antre berbeda), non-reserve/tidak ada ditolak.
+- `cash.create_account` validasi dan tanpa baris ledger ganda; `GET cash-recap`: saldo awal di dalam periode vs berjalan sebelum `from`, batas 366/367 hari, kasir hanya sesi sendiri, anonim 401.
+- Stress: 50 verifikasi QRIS bersamaan + baca antrean < 2 detik (nomor antre 1..50); referensi sama pada dua order bersamaan (satu 200, satu 409); 100 aksi sync push (tiap aksi dikirim ganda dalam batch, lalu replay penuh: 100 order, 100 ledger, nol duplikat); dua kasir versi sama (satu menang, tanpa lost update); paging mutasi kas dan transaksi stabil saat baris baru masuk; closing dengan order queued tersisa berhasil, order unpaid kedaluwarsa tidak menghalangi.
+
+Bug: `QueryRepository.UnsettledOrders` (closing-check) menghitung order `awaiting_payment` yang sudah lewat `checkout_deadline_at` sebagai penghalang, padahal `UnsettledCount` (penutupan sesungguhnya) mengabaikannya. Kasir melihat "tidak bisa closing" lalu closing sebenarnya lolos. Kini kriteria sama. Tes regresi ada di file di atas.
+
+Query: tidak ada N+1 baru. Baca admin katalog satu query agregat per tabel, `copy_option_group` jumlah query konstan, rekap kas 4 query terkelompok (tidak bergantung jumlah akun). Tidak ada migrasi baru.
+
+## Kontrak respons POST /customer/orders
+
+- 201, replay 200, dan GET memakai bentuk sama (`customerViewWithPayment`, dibaca ulang dari DB): `table` terisi, `items`, `operational_session_id`, `takeaway_fee_rp`, `checkout.started_at` lengkap, plus `fulfillment/refund/receipt`. Status tetap 201 vs 200; `code` galat tidak berubah.
+- Validasi 400 `INVALID_INPUT` kini dengan `detail` spesifik (`application.InvalidOrderError`, tetap `errors.Is(ErrInvalidOrder)`): items kosong, service_type asing, qty di luar 1..99, catatan >200, opsi dobel, opsi tak dikenal (dulu 404), grup opsi wajib kurang/lebih. 404 `NOT_FOUND` hanya untuk menu habis/tak aktif/tak ada. Web hanya membaca `code`/`status`; `detail` ditampilkan apa adanya.
+- Tes: `httpapi/handlers_customer_contract_test.go`.

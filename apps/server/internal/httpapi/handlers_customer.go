@@ -241,10 +241,18 @@ func (c *customerAPI) createOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	order, err := c.services.Order.Create(r.Context(), command)
 	switch {
-	case err == nil && order.Replayed:
-		respond(w, r, 200, orderWithPayment{&order, c.instructions()})
 	case err == nil:
-		respond(w, r, 201, orderWithPayment{&order, c.instructions()})
+		// Same body as GET so 201, replay and read never disagree.
+		view, verr := c.services.Query.CustomerOrder(r.Context(), order.ID, s.ID, time.Now().UTC())
+		if verr != nil {
+			problem(w, 500, "INTERNAL_ERROR", "Kesalahan server", "Pesanan tersimpan tetapi tidak dapat dibaca.")
+			return
+		}
+		status := 201
+		if order.Replayed {
+			status = 200
+		}
+		respond(w, r, status, customerViewWithPayment{view, c.instructions()})
 	case errors.Is(err, application.ErrIdempotencyConflict):
 		problem(w, 409, "IDEMPOTENCY_CONFLICT", "Kunci sudah dipakai", "Kunci ini sudah dipakai untuk pesanan yang berbeda.")
 	case errors.Is(err, application.ErrOrderingClosed), errors.Is(err, application.ErrNoOpenSession):
@@ -258,7 +266,12 @@ func (c *customerAPI) createOrder(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, application.ErrMenuUnavailable):
 		problem(w, 404, "NOT_FOUND", "Menu tidak tersedia", "Ada menu yang sudah habis atau tidak aktif.")
 	default:
-		problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Pesanan tidak dapat diproses.")
+		detail := "Pesanan tidak dapat diproses."
+		var invalid application.InvalidOrderError
+		if errors.As(err, &invalid) {
+			detail = invalid.Detail
+		}
+		problem(w, 400, "INVALID_INPUT", "Data tidak valid", detail)
 	}
 }
 
