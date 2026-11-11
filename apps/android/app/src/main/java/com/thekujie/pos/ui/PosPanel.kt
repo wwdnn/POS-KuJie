@@ -33,6 +33,9 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
     private val body = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     private var itemDialog: ItemDialog? = null
     private var payDialog: PayDialog? = null
+    /** Set by the host: active QRIS image for the pay dialog's QRIS tab. */
+    var qrisPreview: com.thekujie.pos.application.QrisPreviewController? = null
+        set(value) { field?.onState = {}; field = value; value?.onState = { st -> activity.runOnUiThread { payDialog?.showQris(st) } } }
     private var removeDialog: android.app.Dialog? = null
     private var reviewDialog: android.app.Dialog? = null
     private var resultDialog: android.app.Dialog? = null
@@ -173,7 +176,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         if (!state.review) { reviewDialog?.dismiss(); reviewDialog = null }
         if (state.result != null && resultDialog == null) resultDialog = successDialog(state.result).also { it.show() }
         if (state.result == null) { resultDialog?.dismiss(); resultDialog = null }
-        if (state.paying) { if (payDialog == null) payDialog = PayDialog().also { it.show() }; payDialog?.refresh(state) }
+        if (state.paying) { if (payDialog == null) { payDialog = PayDialog().also { it.show() }; qrisPreview?.load() }; payDialog?.refresh(state) }
         else { payDialog?.dismiss(); payDialog = null }
     }
 
@@ -690,6 +693,28 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         private var presetKey = ""
         private var formatting = false
 
+        private val qrisImage = ImageView(activity).apply { scaleType = ImageView.ScaleType.FIT_CENTER; layoutParams = ui.lp(ui.px(200), ui.px(200)) }
+        private val qrisMerchant = ui.text("", 12, R.color.pos_qty_text, 800)
+        private val qrisHint = ui.text("", 12, R.color.muted)
+        private val qrisImageBox = ui.column(qrisImage, qrisMerchant.also { it.layoutParams = ui.lp(-2, -2, top = 6) }, qrisHint).apply {
+            gravity = Gravity.CENTER_HORIZONTAL; background = ui.shape(R.color.paper, R.color.line, 15); setPadding(ui.px(12), ui.px(10), ui.px(12), ui.px(10))
+        }
+        private var qrisShown = ""
+
+        /** Display only: payment stays possible while the image is missing or offline. */
+        fun showQris(st: com.thekujie.pos.application.QrisPreviewState) {
+            val v = com.thekujie.pos.application.QrisPreviewRules.view(st)
+            val img = v as? com.thekujie.pos.application.QrisView.Image
+            qrisImage.visibility = if (img != null) View.VISIBLE else View.GONE
+            qrisMerchant.visibility = if (img != null) View.VISIBLE else View.GONE
+            qrisHint.visibility = if (img == null) View.VISIBLE else View.GONE
+            qrisHint.text = when (v) { is com.thekujie.pos.application.QrisView.Missing -> v.text; is com.thekujie.pos.application.QrisView.Loading -> "Memuat gambar QRIS…"; else -> "" }
+            if (img != null) {
+                qrisMerchant.text = img.merchant; qrisImage.contentDescription = "Gambar QRIS ${img.merchant}"
+                if (qrisShown != img.path) { qrisShown = img.path; ui.loadImage(img.path, qrisImage) }
+            }
+        }
+
         fun show() = dialog.show()
         fun dismiss() = dialog.dismiss()
 
@@ -773,6 +798,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
                 refBox.also { it.layoutParams = ui.lp(-1, ui.px(52), top = 6) },
             )
             qrisFields = ui.column(
+                qrisImageBox.also { it.layoutParams = ui.lp(-1, -2) },
                 ui.column(
                     ui.row(amountCol.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, refCol.also { it.layoutParams = ui.lp(0, -2, start = 10, weight = 1f) }, gravity = Gravity.TOP),
                     qrisError.also { it.layoutParams = ui.lp(-1, -2, top = 6) },

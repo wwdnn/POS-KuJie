@@ -196,6 +196,7 @@ class MainActivity : Activity() {
             IdGenerator { UUID.randomUUID().toString() }, local.runner())
         val panel = PosPanel(this, posController, findViewById<FrameLayout>(R.id.pos_host))
         this.posController = posController; pos = panel
+        panel.qrisPreview = com.thekujie.pos.application.QrisPreviewController(repositories.branding, executor.runner())
         panel.onGoQueue = { controller.select(Destination.QUEUE) }
         panel.printActions = printActions
         panel.unresolvedTickets = ::unresolvedTickets

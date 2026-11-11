@@ -64,6 +64,11 @@ func truncateAll(t *testing.T, pool *pgxpool.Pool) {
 			restart identity cascade`); err != nil {
 			t.Fatal(err)
 		}
+		// Codes are P-%05d from a sequence that truncate does not reset; without this
+		// the "P-0" search test fails once the shared test DB passes 10000 orders.
+		if _, err := pool.Exec(context.Background(), `alter sequence order_code_sequence restart`); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := pool.Exec(context.Background(), `update publication_state set position=0`); err != nil {
 			t.Fatal(err)
 		}
