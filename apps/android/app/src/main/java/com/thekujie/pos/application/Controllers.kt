@@ -1,6 +1,13 @@
 package com.thekujie.pos.application
 
 import com.thekujie.pos.domain.CashSaleDraft
+import com.thekujie.pos.domain.queueCode
+import com.thekujie.pos.domain.PosRules
+import com.thekujie.pos.domain.QrisItem
+import com.thekujie.pos.domain.QrisOption
+import com.thekujie.pos.domain.QrisOrder
+import com.thekujie.pos.domain.WorkItem
+import com.thekujie.pos.domain.WorkOrder
 import com.thekujie.pos.domain.ClosingBarrier
 import com.thekujie.pos.domain.ClosingDraft
 import com.thekujie.pos.domain.CloseOutcome
@@ -13,9 +20,7 @@ import com.thekujie.pos.domain.LoginValidator
 import com.thekujie.pos.domain.MenuEntry
 import com.thekujie.pos.domain.OpenOutcome
 import com.thekujie.pos.domain.OpeningSummary
-import com.thekujie.pos.domain.PosRules
 import com.thekujie.pos.domain.PosSettings
-import com.thekujie.pos.domain.QrisOrder
 import com.thekujie.pos.domain.QrisRefund
 import com.thekujie.pos.domain.SaleOutcome
 import com.thekujie.pos.domain.SaleRejected
@@ -122,7 +127,12 @@ data class ItemDraft(val entry: MenuEntry, val picked: Set<String> = emptySet(),
 const val MAX_QTY = 999
 
 /** Result screen after a sale: [queue] null when only stored locally. */
-data class SaleResult(val queue: String?, val totalRp: Long, val tenderedRp: Long, val changeRp: Long)
+data class SaleResult(
+    val queue: String?, val totalRp: Long, val tenderedRp: Long, val changeRp: Long,
+    val method: String = "Tunai", val reference: String = "",
+    /** Tickets and receipt are built from the cart, so printing needs no network. */
+    val work: com.thekujie.pos.domain.WorkOrder? = null, val receipt: com.thekujie.pos.domain.QrisOrder? = null,
+)
 
 data class PosState(
     val catalog: Catalog = Catalog(emptyList(), emptyList(), emptyList()),
@@ -146,6 +156,11 @@ data class PosState(
     val openingCashRp: Long = 0,
     val sessionCode: String = "",
     val accepting: Boolean = true,
+    val method: String = "Tunai",
+    val qrisRef: String = "",
+    val qrisAmountText: String = "",
+    val qrisChecked: Boolean = false,
+    val payError: String = "",
 ) {
     private val rounding get() = PosRules.Rounding(settings.roundingMode, settings.roundingMultipleRp)
     val menu get() = catalog.items.filter { (categoryId.isEmpty() || it.categoryId == categoryId) && it.name.contains(query.trim(), ignoreCase = true) }
@@ -153,6 +168,10 @@ data class PosState(
     val beforeRp get() = PosRules.cartTotal(cart, takeaway, settings.takeawayFeeRp)
     val totals get() = PosRules.round(beforeRp, rounding)
     val tenderedRp get() = tenderedText.toLongOrNull()
+    val qrisAmountRp get() = qrisAmountText.toLongOrNull()
+    /** Cash rounding applies to cash only; a QRIS charge is the exact cart total (FR102). */
+    val dueRp get() = if (method == "QRIS") beforeRp else totals.afterRp
+    val qris get() = PosRules.qrisCheck(dueRp, qrisAmountRp, qrisAmountText, qrisRef, qrisChecked)
     val changeRp get() = tenderedRp?.let { PosRules.change(totals.afterRp, it) }
     val roundingLabel get() = rounding
     val itemCount get() = cart.sumOf { it.quantity }
@@ -168,6 +187,7 @@ class PosCashController(
     runner: (() -> Unit) -> Unit = { it() },
 ) : Controller<PosState>(PosState(), runner) {
     private var pending: CashSaleDraft? = null
+    private var pendingQris: CashSaleDraft? = null
     private var sessionId: String? = null
 
     fun load() = background {
@@ -252,21 +272,27 @@ class PosCashController(
     fun setTendered(text: String) = update { it.copy(tenderedText = text) }
     /** Re-reads the catalog first: a sold-out or removed menu in the cart blocks payment until reviewed. */
     fun openPay() {
+        if (!state.accepting) return update { it.copy(message = "Pemesanan sedang ditutup.") }
         if (state.cart.isEmpty()) return update { it.copy(message = "Keranjang masih kosong.") }
         background {
             val fresh = runCatching { catalog.catalog() }.getOrNull()
             update { s ->
                 val live = (fresh ?: s.catalog).items.associateBy { it.id }
                 if (s.cart.any { live[it.menuId]?.available != true }) s.copy(catalog = fresh ?: s.catalog, review = true)
-                else s.copy(catalog = fresh ?: s.catalog, paying = true, message = "")
+                else s.copy(catalog = fresh ?: s.catalog, paying = true, message = "", method = "Tunai", payError = "")
             }
         }
     }
-    fun closePay() = update { it.copy(paying = false, tenderedText = "") }
+    fun closePay() = update { it.copy(paying = false, tenderedText = "", method = "Tunai", qrisRef = "", qrisAmountText = "", qrisChecked = false, payError = "") }
+    fun setMethod(method: String) = update { it.copy(method = method, payError = "") }
+    fun setQrisRef(text: String) = update { it.copy(qrisRef = text, payError = "") }
+    fun setQrisAmount(text: String) = update { it.copy(qrisAmountText = text.filter(Char::isDigit).take(12), payError = "") }
+    fun setQrisChecked(checked: Boolean) = update { it.copy(qrisChecked = checked, payError = "") }
 
     fun submit() {
         val s = state
         if (s.cart.isEmpty()) return update { it.copy(message = "Keranjang masih kosong.") }
+        if (s.method == "QRIS") return submitQris(s)
         val tendered = s.tenderedRp
         if (tendered == null || !PosRules.tenderValid(s.totals.afterRp, tendered)) {
             return update { it.copy(message = "Uang diterima kurang dari total ${rupiah(s.totals.afterRp)}.") }
@@ -281,7 +307,9 @@ class PosCashController(
             runCatching { cash.recordSale(draft) }.fold({ outcome ->
                 pending = null
                 val queue = (outcome as? SaleOutcome.Accepted)?.queueNumber?.let { n -> "A-" + n.toString().padStart(2, '0') }
-                update { it.copy(busy = false, paying = false, cart = emptyList(), tenderedText = "", result = SaleResult(queue, s.totals.afterRp, tendered, tendered - s.totals.afterRp), message = when (outcome) {
+                val number = (outcome as? SaleOutcome.Accepted)?.queueNumber
+                val (work, receipt) = printable(s, draft.orderId, queue.orEmpty().ifEmpty { "Lokal" }, number, s.totals.afterRp)
+                update { it.copy(busy = false, paying = false, cart = emptyList(), tenderedText = "", result = SaleResult(queue, s.totals.afterRp, tendered, tendered - s.totals.afterRp, work = work, receipt = receipt), message = when (outcome) {
                     is SaleOutcome.Accepted -> ""
                     SaleOutcome.Queued -> "Server tidak terjangkau. Penjualan disimpan lokal, akan disinkronkan." }) }
             }, { e ->
@@ -289,6 +317,46 @@ class PosCashController(
                 update { it.copy(busy = false, message = message(e, "Penjualan gagal.")) }
             })
         }
+    }
+
+    /** Counter QRIS (FR66-67): create the awaiting-payment order, then verify it. Same ids on retry, so no second order. */
+    private fun submitQris(s: PosState) {
+        val check = s.qris
+        if (!check.ok) return update { it.copy(payError = check.error.ifEmpty { "Lengkapi pemeriksaan QRIS dulu." }) }
+        val amount = s.qrisAmountRp ?: return
+        if (!claim({ it.busy }, { it.copy(busy = true, payError = "") })) return
+        val fresh = CashSaleDraft("", "", if (s.takeaway) "takeaway" else "dine_in",
+            s.cart.map { SaleLine(it.menuId, it.quantity, it.optionIds, it.notes) }, s.beforeRp, amount)
+        val draft = pendingQris?.takeIf { it.sameContent(fresh.copy(actionId = it.actionId, orderId = it.orderId)) }
+            ?: fresh.copy(actionId = ids.next(), orderId = "qris-" + ids.next()).also { pendingQris = it }
+        val reference = s.qrisRef.trim()
+        background {
+            runCatching { cash.recordQris(draft, reference, amount) }.fold({ order ->
+                pendingQris = null
+                val queue = order.queueNumber?.let(::queueCode)
+                val (work, receipt) = printable(s, order.id, order.code.ifEmpty { queue.orEmpty() }, order.queueNumber, s.beforeRp)
+                update { it.copy(busy = false, paying = false, cart = emptyList(), method = "Tunai", qrisRef = "", qrisAmountText = "", qrisChecked = false, payError = "",
+                    result = SaleResult(queue, s.beforeRp, amount, 0, "QRIS", reference, work, receipt)) }
+            }, { e ->
+                if (e is SaleRejected) pendingQris = null
+                update { it.copy(busy = false, payError = message(e, "Pembayaran QRIS gagal.")) }
+            })
+        }
+    }
+
+    /** Kitchen order (one ticket per work group) and customer receipt for the sale just made. */
+    private fun printable(s: PosState, orderId: String, code: String, queueNumber: Int?, paidRp: Long): Pair<WorkOrder, QrisOrder> {
+        val menu = s.catalog.items.associateBy { it.id }
+        val choices = s.catalog.groups.flatMap { it.choices }.associateBy { it.id }
+        val picked = { l: PosRules.CartLine -> l.optionIds.mapNotNull { choices[it] } }
+        val work = WorkOrder(orderId, code, queueNumber, null,
+            s.cart.map { l -> WorkItem(l.name, l.quantity, l.notes, picked(l).map { it.name }, menu[l.menuId]?.workGroupId.orEmpty()) },
+            if (s.takeaway) "takeaway" else "dine_in")
+        val fee = if (s.takeaway) s.settings.takeawayFeeRp else 0L
+        val receipt = QrisOrder(orderId, code, null, work.serviceType,
+            s.cart.map { l -> QrisItem(l.name, l.quantity, l.notes, picked(l).map { QrisOption(it.name, it.priceRp) }, l.unitPriceRp, l.lineTotalRp) },
+            fee, paidRp, paidRp, 0, queueNumber, "queued", "paid")
+        return work to receipt
     }
 
     private var closingRequest = 0
@@ -477,8 +545,12 @@ class QrisController(
 data class QueueState(
     val entries: List<QueueEntry> = emptyList(),
     val selected: String? = null,
+    /** Direct / table QRIS orders waiting for the cashier to check the money. */
     val incoming: List<QrisOrder> = emptyList(),
+    /** Reserve column: paid reserve waiting for release first, then reserve waiting for the kitchen. */
+    val reserves: List<QrisOrder> = emptyList(),
     val dockPage: Int = 0,
+    val reservePage: Int = 0,
     val updatedAt: String = "",
     val loaded: Boolean = false,
     val busy: Boolean = false,
@@ -489,6 +561,11 @@ data class QueueState(
     val finishGroup: String? = null,
     val problem: Boolean = false,
     val problemError: String = "",
+    /** Popups: QRIS check, "Pembayaran belum ditemukan", reserve detail (FR24, FR66-FR70). */
+    val verify: QrisOrder? = null,
+    val missing: QrisOrder? = null,
+    val reserve: QrisOrder? = null,
+    val formError: String = "",
 ) {
     val current: QueueEntry? get() = entries.firstOrNull { it.order.id == selected } ?: entries.firstOrNull()
 }
@@ -496,28 +573,110 @@ data class QueueState(
 class WorkQueueController(
     private val fulfillment: FulfillmentRepository,
     private val orders: OrderRepository,
+    private val payments: PaymentRepository,
     private val clock: () -> String = { "" },
     runner: (() -> Unit) -> Unit = { it() },
 ) : Controller<QueueState>(QueueState(), runner) {
 
-    /** Pull, then read server progress per order. Offline keeps the last known queue and says so. */
+    private class Snapshot(val entries: List<QueueEntry>, val incoming: List<QrisOrder>, val reserves: List<QrisOrder>)
+
+    /**
+     * Pull, then read server progress per order. Offline keeps the last known queue and says so.
+     * A poll that finds the same data changes nothing, so the screen is not redrawn for it.
+     */
     fun refresh(manual: Boolean = false) {
         background {
             runCatching {
                 val queued = fulfillment.queuedOrders().sortedBy { it.queueNumber ?: Int.MAX_VALUE }
                 val entries = queued.map { QueueRules.entry(it, fulfillment.progress(it.id)) }.filter { !it.complete }
-                val incoming = runCatching { orders.list("awaiting_verification") }.getOrDefault(state.incoming)
-                entries to incoming
-            }.fold({ (entries, incoming) ->
-                update { it.copy(entries = entries, incoming = incoming, loaded = true, updatedAt = clock(), selected = it.selected.takeIf { id -> entries.any { e -> e.order.id == id } } ?: entries.firstOrNull()?.order?.id,
-                    dockPage = it.dockPage.coerceAtMost(maxOf(0, (incoming.size - 1) / DOCK_PAGE)), message = if (manual) "Tampilan diperbarui." else it.message) }
-            }, { e -> update { it.copy(loaded = true, message = message(e, "Gagal memuat antrean.")) } })
+                val old = state
+                val waiting = runCatching { orders.list("awaiting_verification") }.getOrDefault(old.incoming + old.reserves.filter { it.orderStatus != "reserve_paid" })
+                val paid = runCatching { orders.list("reserve_paid") }.getOrDefault(old.reserves.filter { it.orderStatus == "reserve_paid" })
+                Snapshot(entries, waiting.filter { it.serviceType != "reserve" }, paid + waiting.filter { it.serviceType == "reserve" })
+            }.fold({ next ->
+                val old = state
+                if (old.loaded && !manual && old.entries == next.entries && old.incoming == next.incoming && old.reserves == next.reserves) return@fold
+                update { it.copy(entries = next.entries, incoming = next.incoming, reserves = next.reserves, loaded = true, updatedAt = clock(),
+                    selected = it.selected.takeIf { id -> next.entries.any { e -> e.order.id == id } } ?: next.entries.firstOrNull()?.order?.id,
+                    dockPage = it.dockPage.coerceAtMost(lastPage(next.incoming.size)), reservePage = it.reservePage.coerceAtMost(lastPage(next.reserves.size)),
+                    message = if (manual) "Tampilan diperbarui." else it.message) }
+            }, { e -> if (!state.loaded || state.message.isEmpty()) update { it.copy(loaded = true, message = message(e, "Gagal memuat antrean.")) } })
         }
     }
 
     fun select(id: String) = update { it.copy(selected = id) }
-    fun page(delta: Int) = update { it.copy(dockPage = (it.dockPage + delta).coerceIn(0, maxOf(0, (it.incoming.size - 1) / DOCK_PAGE))) }
+    fun page(delta: Int, reserve: Boolean = false) = update {
+        if (reserve) it.copy(reservePage = (it.reservePage + delta).coerceIn(0, lastPage(it.reserves.size)))
+        else it.copy(dockPage = (it.dockPage + delta).coerceIn(0, lastPage(it.incoming.size)))
+    }
     fun clearMessage() = update { it.copy(message = "") }
+
+    // ---------- incoming payment popups (mockup verifyOrder / claimmissing / reserve)
+
+    fun openVerify(order: QrisOrder) = update { it.copy(verify = order, missing = null, reserve = null, formError = "") }
+    fun openReserve(order: QrisOrder) = update { it.copy(reserve = order, verify = null, missing = null, formError = "") }
+    fun closePopups() = update { it.copy(verify = null, missing = null, reserve = null, formError = "") }
+    /** "Tidak ditemukan" in the QRIS popup opens the note popup for the same order. */
+    fun claimMissing() { val order = state.verify ?: return; update { it.copy(missing = order, verify = null, formError = "") } }
+
+    fun verify(reference: String, amountRp: Long, matched: Boolean) {
+        val order = state.verify ?: return
+        if (reference.isBlank() || amountRp <= 0 || !matched) return update { it.copy(formError = "Isi referensi, nominal, dan hasil pemeriksaan.") }
+        pay { payments.verifyQris(order.id, reference.trim(), amountRp) }
+    }
+
+    /** "Simpan untuk diperiksa lagi": order stays, payment is marked not found (FR70). The note is checked here; the server keeps only the mark. */
+    fun saveMissing(note: String) {
+        val order = state.missing ?: return
+        if (note.isBlank()) return update { it.copy(formError = "Isi alasan / catatan pemeriksaan.") }
+        settle("Pembayaran ditandai belum ditemukan.") { if (order.paymentStatus == "not_found") order else payments.markNotFound(order.id) }
+    }
+
+    /** "Batal pesanan": reason required; money already received blocks it (FR70). Server needs the not-found mark first. */
+    fun cancelMissing(note: String) {
+        val order = state.missing ?: return
+        if (note.isBlank()) return update { it.copy(formError = "Isi alasan / catatan pemeriksaan.") }
+        if (order.paidRp > 0) return update { it.copy(formError = "Sudah ada uang diterima. Hubungi admin sebelum membatalkan.") }
+        settle("Pesanan dibatalkan dengan alasan.") {
+            val marked = if (order.paymentStatus == "not_found") order else payments.markNotFound(order.id)
+            payments.cancelNotFound(marked.id, note.trim())
+        }
+    }
+
+    /** "Lepas ke antrean": paid reserve gets its queue number now (FR24, FR37). Stale version is rejected by the server. */
+    fun releaseReserve() {
+        val order = state.reserve ?: return
+        if (order.orderStatus != "reserve_paid") return
+        if (!claim({ it.busy }, { it.copy(busy = true, formError = "") })) return
+        background {
+            runCatching { payments.releaseReserve(order.id, order.version) }.fold({
+                update { it.copy(busy = false, reserve = null, message = "Reserve dilepas dan nomor antrean diberikan.") }; refresh(true)
+            }, { e -> update { it.copy(busy = false, formError = message(e, "Gagal melepas reserve.")) } })
+        }
+    }
+
+    private fun pay(call: () -> QrisOrder) {
+        if (!claim({ it.busy }, { it.copy(busy = true, formError = "") })) return
+        background {
+            runCatching(call).fold({ done ->
+                if (done.remainingDueRp > 0) update { it.copy(busy = false, verify = done, message = "Pembayaran sebagian dicatat · belum masuk antrean.") }
+                else update { it.copy(busy = false, verify = null, message = "Pembayaran lunas · antrean ${done.queueNumber?.let(::queueCode).orEmpty()}" +
+                    (if (done.paidRp > done.totalDueRp) " · refund selisih menunggu." else ".")) }
+                refresh(true)
+            }, { e -> update { it.copy(busy = false, formError = referenceMessage(e)) } })
+        }
+    }
+
+    private fun settle(done: String, call: () -> QrisOrder) {
+        if (!claim({ it.busy }, { it.copy(busy = true, formError = "") })) return
+        background {
+            runCatching(call).fold({ update { it.copy(busy = false, missing = null, message = done) }; refresh(true) },
+                { e -> update { it.copy(busy = false, formError = message(e, "Aksi gagal.")) } })
+        }
+    }
+
+    /** Server rejects a reused reference with its own text; keep it, but fall back to the mockup wording. */
+    private fun referenceMessage(e: Throwable) = message(e, "Aksi gagal.")
 
     /** One more portion made in [groupId]; the group total is what the server records. */
     fun make(order: String, groupId: String) = produce(order, groupId, 1)
@@ -579,7 +738,10 @@ class WorkQueueController(
         }
     }
 
-    companion object { const val DOCK_PAGE = 2 }
+    companion object {
+        const val DOCK_PAGE = 2
+        fun lastPage(size: Int) = maxOf(0, (size - 1) / DOCK_PAGE)
+    }
 }
 
 // ---------- Emergency note

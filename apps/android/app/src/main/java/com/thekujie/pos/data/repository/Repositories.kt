@@ -132,6 +132,7 @@ class OrderRepositoryImpl(private val remote: StaffRemoteDataSource) : OrderRepo
 class PaymentRepositoryImpl(private val remote: StaffRemoteDataSource) : PaymentRepository {
     override fun verifyQris(orderId: String, reference: String, amountRp: Long) = remote.verifyQris(orderId, reference, amountRp)
     override fun markNotFound(orderId: String) = remote.markNotFound(orderId)
+    override fun releaseReserve(orderId: String, expectedVersion: Long) = remote.releaseReserve(orderId, expectedVersion)
     override fun cancelNotFound(orderId: String, reason: String) = remote.cancelNotFound(orderId, reason)
     override fun latePayment(orderId: String, reference: String, amountRp: Long) = remote.latePayment(orderId, reference, amountRp)
     override fun linkDoublePayment(orderId: String, reference: String) = remote.linkDoublePayment(orderId, reference)
@@ -197,6 +198,20 @@ class CashRepositoryImpl(private val remote: StaffRemoteDataSource, private val 
         }
     }
 
+    override fun recordQris(draft: CashSaleDraft, reference: String, amountRp: Long): QrisOrder {
+        val payload = JSONObject().put("order_id", draft.orderId).put("service_type", draft.serviceType)
+            .put("items", JSONArray(draft.items.map {
+                JSONObject().put("menu_id", it.menuId).put("quantity", it.quantity).put("option_ids", JSONArray(it.optionIds)).put("notes", it.notes)
+            })).put("accepted_total_rp", draft.acceptedTotalRp)
+        try {
+            remote.staffAction(draft.actionId, "order.create_qris_sale", payload)
+        } catch (e: ApiFailure) {
+            if (e.result is ApiResult.NetworkError) throw SaleRejected("QRIS menunggu koneksi. Gunakan tunai bila uang diterima.")
+            throw e
+        }
+        return remote.verifyQris(draft.orderId, reference, amountRp)
+    }
+
     override fun closingCheck(sessionId: String) = ClosingStatus(remote.closingCheck(sessionId).barriers, remote.drawerBalance())
     override fun recordCount(countId: String, physicalRp: Long, reason: String) { remote.recordCashCount("drawer", physicalRp, reason, countId = countId) }
 
@@ -246,6 +261,19 @@ class SyncRepositoryImpl(private val engine: SyncEngine) : SyncRepository {
     override fun pull(): Int = engine.pull()
     override fun push() { engine.push() }
     override fun pendingCount(): Int = engine.pendingCount()
+    override fun jobs() = engine.jobs()
+    override fun conflictCount(): Int = engine.conflictCount()
+
+    override fun recordPaper(noteId: String, code: String, amountRp: Long, method: String, time: String, note: String) {
+        val number = code.trim()
+        // A retry of the same note id is the same row; only a different note reusing the number is a duplicate.
+        if (engine.jobs(500).any { it.reason.startsWith("Perlu pencocokan") && it.ref.equals(number, ignoreCase = true) } && !engine.has(noteId)) error("Nomor kertas sudah dicatat.")
+        engine.enqueue("emergency.match_note", JSONObject()
+            .put("note_id", noteId).put("original_order_code", number).put("paper_code", number)
+            .put("items", "$note · $method · Rp$amountRp · $time")
+            .put("amount_rp", amountRp).put("method", method).put("occurred_time", time), actionId = noteId)
+        runCatching { engine.push() }
+    }
 }
 
 class SettingsAdminRepositoryImpl(private val remote: StaffRemoteDataSource) : SettingsAdminRepository {

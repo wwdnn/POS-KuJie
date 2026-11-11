@@ -40,7 +40,7 @@ object QrisOrderParser {
             }, json.optLong("takeaway_fee_rp"), json.getLong("total_due_rp"),
             json.getLong("paid_rp"), json.getLong("remaining_due_rp"),
             if (json.isNull("queue_number")) null else json.optInt("queue_number").takeIf { it > 0 },
-            json.optString("order_status"), json.optString("payment_status"), json.optString("cancel_reason")
+            json.optString("order_status"), json.optString("payment_status"), json.optString("cancel_reason"), json.optLong("version")
         )
     }
 

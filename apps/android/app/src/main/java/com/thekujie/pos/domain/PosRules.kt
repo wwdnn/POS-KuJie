@@ -21,6 +21,22 @@ object PosRules {
     fun change(afterRp: Long, tenderedRp: Long): Long? =
         if (tenderedRp < afterRp) null else tenderedRp - afterRp
 
+    data class QrisCheck(val error: String, val ok: Boolean)
+
+    private fun rp(value: Long) = "Rp" + "%,d".format(value).replace(',', '.')
+
+    /** Counter QRIS (FR66-67): the received amount must equal the total exactly; short or over is shown, never sent. */
+    fun qrisCheck(dueRp: Long, amountRp: Long?, raw: String, reference: String, checked: Boolean): QrisCheck {
+        val valid = amountRp != null && amountRp > 0
+        val error = when {
+            raw.isNotEmpty() && !valid -> "Nominal harus lebih dari Rp0."
+            valid && amountRp!! < dueRp -> "Kurang ${rp(dueRp - amountRp)}."
+            valid && amountRp!! > dueRp -> "Lebih ${rp(amountRp - dueRp)}. Perlu penanganan refund selisih."
+            else -> ""
+        }
+        return QrisCheck(error, valid && amountRp == dueRp && reference.isNotBlank() && checked)
+    }
+
     fun tenderValid(afterRp: Long, tenderedRp: Long): Boolean = tenderedRp >= afterRp
 
     /** [unitPriceRp] already includes the picked options; [optionLabel] is the cashier-facing summary. */

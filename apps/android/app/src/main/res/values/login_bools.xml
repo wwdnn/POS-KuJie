@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Welcome panel only when width allows two columns (mockup is 2-column from 700dp). -->
+    <bool name="kl_show_welcome">false</bool>
+</resources>

@@ -286,4 +286,28 @@
     <color name="ks_value_bg">#F6F8F1</color>
     <color name="ks_online_bg">#E6F2DA</color>
     <color name="ks_warn_bg">#FFF1C8</color>
+    <!-- Login (mockup .kl-*) -->
+    <color name="kl_welcome_bg">#E4F2D2</color>
+    <color name="kl_title">#24452C</color>
+    <color name="kl_brand_dot">#6B9E3F</color>
+    <color name="kl_eyebrow">#51723B</color>
+    <color name="kl_desc">#4F6C3D</color>
+    <color name="kl_leaf_bg">#D6EABF</color>
+    <color name="kl_leaf_icon">#A6C97F</color>
+    <color name="kl_form_icon_bg">#E3F0FF</color>
+    <color name="kl_form_icon">#2B68A9</color>
+    <color name="kl_sub">#607650</color>
+    <color name="kl_label">#334F2F</color>
+    <color name="kl_input_line">#CBDCC1</color>
+    <color name="kl_input_icon">#70895C</color>
+    <color name="kl_focus_line">#8BBCEE</color>
+    <color name="kl_focus_bg">#F6FAFF</color>
+    <color name="kl_error">#A43825</color>
+    <color name="kl_hint">#757575</color>
+    <color name="toast_bg">#294B2A</color>
+    <color name="kq_hero_line">#CFDFED</color>
+    <color name="kq_hero_small">#527899</color>
+    <color name="kq_confirm_bg">#FFEDB0</color>
+    <color name="kq_confirm_text">#865816</color>
+    <color name="pos_toast_bg">#294B2A</color>
 </resources>

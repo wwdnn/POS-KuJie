@@ -79,11 +79,14 @@ interface CounterDao {
 interface OutboxDao {
     @Query("SELECT * FROM sync_outbox WHERE state = 'pending' ORDER BY sequence LIMIT :limit") fun pending(limit: Int): List<SyncOutbox>
     @Query("SELECT COUNT(*) FROM sync_outbox WHERE state = 'pending'") fun pendingCount(): Int
-    @Query("DELETE FROM sync_outbox WHERE state = 'archived' AND createdAt < :before") fun purgeArchived(before: Long)
+    @Query("DELETE FROM sync_outbox WHERE state = 'archived' AND type != 'emergency.match_note' AND createdAt < :before") fun purgeArchived(before: Long)
     @Insert(onConflict = OnConflictStrategy.IGNORE) fun insert(action: SyncOutbox): Long
     @Query("SELECT * FROM sync_outbox WHERE actionId = :id") fun find(id: String): SyncOutbox?
     @Query("UPDATE sync_outbox SET state = 'archived' WHERE actionId IN (:ids)") fun archive(ids: List<String>)
     @Query("UPDATE sync_outbox SET state = :state WHERE actionId = :id") fun mark(id: String, state: String)
+    @Query("SELECT * FROM sync_outbox ORDER BY sequence DESC LIMIT :limit") fun recent(limit: Int): List<SyncOutbox>
+    /** FR96: conflicts and rejects stay until an admin handles them; a paper note stays until matched. */
+    @Query("SELECT COUNT(*) FROM sync_outbox WHERE state IN ('conflict','rejected') OR (type = 'emergency.match_note' AND state = 'archived')") fun conflictCount(): Int
 }
 
 @Dao

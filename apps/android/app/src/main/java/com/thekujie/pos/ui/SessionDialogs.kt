@@ -64,7 +64,7 @@ class SessionDialogs(private val activity: Activity, private val onClosing: () -
         buttons.forEachIndexed { i, b -> b.layoutParams = ui.lp(-2, ui.px(48), start = if (i == 0) 0 else 9) }
     }
 
-    fun popover(anchor: View, state: PosState?) {
+    fun popover(anchor: View, state: PosState?, status: com.thekujie.pos.domain.SessionStatus? = null, canOpen: Boolean = false, onOpen: () -> Unit = {}) {
         val pop = PopupWindow(activity).apply { isOutsideTouchable = true; isFocusable = true; setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT)); elevation = ui.px(10).toFloat() }
         fun item(label: String, color: Int = R.color.pos_outline_text, run: () -> Unit) =
             outline(label, 12, color, 700) { pop.dismiss(); run() }.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 4) }
@@ -79,6 +79,13 @@ class SessionDialogs(private val activity: Activity, private val onClosing: () -
             box.addView(item("Detail sesi") { info(state) })
             box.addView(item(if (state.accepting) "Hentikan pesanan" else "Lanjutkan pesanan") { switchOrders(state.accepting) })
             box.addView(item("Tutup sesi") { onClosing() })
+        }
+        else if (status != null) {
+            box.addView(ui.row(
+                View(activity).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(ui.color(R.color.pos_method_line)) }; layoutParams = ui.lp(ui.px(6), ui.px(6)) },
+                ui.text(com.thekujie.pos.domain.SessionRules.label(status), 11, R.color.pos_session_sub, 400).also { it.layoutParams = ui.lp(-2, -2, start = 10) },
+            ).apply { setPadding(ui.px(11), ui.px(10), ui.px(11), ui.px(12)) })
+            if (canOpen) box.addView(item("Buka sesi") { onOpen() })
         }
         box.addView(item("Logout", R.color.pos_red_text) { onLogout() })
         pop.contentView = box

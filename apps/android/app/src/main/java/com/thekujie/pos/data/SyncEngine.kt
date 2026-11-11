@@ -2,6 +2,8 @@ package com.thekujie.pos.data
 
 import com.thekujie.pos.domain.PendingAction
 import com.thekujie.pos.domain.PushOutcome
+import com.thekujie.pos.domain.SyncJob
+import com.thekujie.pos.domain.SyncJobStatus
 import com.thekujie.pos.domain.SyncRules
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -63,11 +65,13 @@ class SyncEngine(
         val outcomes = mutableMapOf<String, PushOutcome>()
         val archive = mutableListOf<String>()
         val rejected = mutableListOf<String>()
+        val conflicts = mutableListOf<String>()
         val now = System.currentTimeMillis()
         for (outcome in results) {
             outcomes[outcome.actionId] = outcome
             when {
-                outcome.applied || outcome.needsReview -> archive.add(outcome.actionId)
+                outcome.applied -> archive.add(outcome.actionId)
+                outcome.needsReview -> conflicts.add(outcome.actionId)
                 outcome.needsRetry -> Unit
                 else -> rejected.add(outcome.actionId)
             }
@@ -76,6 +80,8 @@ class SyncEngine(
         database.runInTransaction {
             if (archive.isNotEmpty()) database.outboxDao().archive(archive)
             rejected.forEach { database.outboxDao().mark(it, "rejected") }
+            // FR96: a conflict is kept visible for an admin, never archived away.
+            conflicts.forEach { database.outboxDao().mark(it, "conflict") }
         }
         database.outboxDao().purgeArchived(now - SyncRules.ARCHIVE_MS)
         return outcomes
@@ -116,5 +122,36 @@ class SyncEngine(
     /** Current server cursor as seen by this device. */
     fun pendingCount(): Int = database.outboxDao().pendingCount()
 
+    fun has(actionId: String): Boolean = database.outboxDao().find(actionId) != null
+
+    fun conflictCount(): Int = database.outboxDao().conflictCount()
+
+    /** Newest first; ponytail: capped at 100 rows, add paging when a shift queues more than that. */
+    fun jobs(limit: Int = 100): List<SyncJob> = database.outboxDao().recent(limit).map { syncJobOf(it.type, it.payloadJson, it.state) }
+
     fun cursor(): String = database.syncStateDao().get()?.cursor ?: ""
+}
+
+/** Cashier-facing line for an outbox row (mockup `ko-job`). A paper note is never "Berhasil": it only becomes valid once matched. */
+fun syncJobOf(type: String, payloadJson: String, state: String): SyncJob {
+    val p = runCatching { JSONObject(payloadJson) }.getOrDefault(JSONObject("{}"))
+    val paper = type == "emergency.match_note"
+    val ref = when (type) {
+        "emergency.match_note" -> p.optString("paper_code").ifBlank { p.optString("original_order_code") }
+        "order.record_cash_sale" -> p.optString("order_id")
+        else -> p.optString("purpose").ifBlank { p.optString("reason") }.ifBlank { type }
+    }.ifBlank { type }
+    val amount = maxOf(p.optLong("amount_rp"), p.optLong("accepted_total_rp"))
+    val reason = when (type) {
+        "emergency.match_note" -> "Perlu pencocokan catatan kertas"
+        "order.record_cash_sale" -> "Transaksi tunai"
+        "cash.record_movement" -> "Catatan kas"
+        else -> "Perubahan data"
+    }
+    val status = when {
+        state == "pending" -> SyncJobStatus.WAITING
+        state == "conflict" || state == "rejected" || paper -> SyncJobStatus.CONFLICT
+        else -> SyncJobStatus.DONE
+    }
+    return SyncJob(ref, reason, amount, status)
 }

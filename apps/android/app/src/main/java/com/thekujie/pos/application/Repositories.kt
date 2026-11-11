@@ -52,6 +52,8 @@ interface OrderRepository {
 interface PaymentRepository {
     fun verifyQris(orderId: String, reference: String, amountRp: Long): QrisOrder
     fun markNotFound(orderId: String): QrisOrder
+    /** Paid reserve waits for staff; release gives the queue number (FR24, FR37). */
+    fun releaseReserve(orderId: String, expectedVersion: Long)
     fun cancelNotFound(orderId: String, reason: String): QrisOrder
     fun latePayment(orderId: String, reference: String, amountRp: Long): QrisOrder
     fun linkDoublePayment(orderId: String, reference: String): QrisOrder
@@ -74,6 +76,8 @@ interface FulfillmentRepository {
 interface CashRepository {
     /** Online first; network failure or unknown commit falls back to the outbox with the same action ID. */
     fun recordSale(draft: CashSaleDraft): SaleOutcome
+    /** Counter QRIS: create the order, then verify the reference. Online only; throws a cashier-readable message. Same ids on retry. */
+    fun recordQris(draft: CashSaleDraft, reference: String, amountRp: Long): QrisOrder
     fun closingCheck(sessionId: String): ClosingStatus
     /** Throws on failure. A retry of an already-stored [countId] fails on the server; callers go on to [close]. */
     fun recordCount(countId: String, physicalRp: Long, reason: String)
@@ -111,6 +115,11 @@ interface SyncRepository {
     fun pull(): Int
     fun push()
     fun pendingCount(): Int
+    /** Newest first. Default empty so fakes that only count keep compiling. */
+    fun jobs(): List<com.thekujie.pos.domain.SyncJob> = emptyList()
+    fun conflictCount(): Int = 0
+    /** FR97: queue a paper-path note for matching; throws "Nomor kertas sudah dicatat." on a repeated number. */
+    fun recordPaper(noteId: String, code: String, amountRp: Long, method: String, time: String, note: String) { error("Belum tersedia.") }
 }
 
 /** Admin-only Setting writes. Failures throw; a stale version throws [com.thekujie.pos.domain.VersionConflict]. */

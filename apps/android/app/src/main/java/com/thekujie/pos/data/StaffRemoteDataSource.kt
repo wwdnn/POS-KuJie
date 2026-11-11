@@ -97,6 +97,12 @@ class StaffRemoteDataSource(private val client: ApiClient) {
         JSONObject().put("provider_reference", reference).put("amount_rp", amountRp)) { QrisOrderParser.verified(it) }
 
     fun markNotFound(id: String): QrisOrder = call("POST", "/orders/$id/mark-not-found") { QrisOrderParser.updated(it) }
+    /** `reserve.release` staff action; a repeat with the same order answers with the order as it is. */
+    fun releaseReserve(id: String, expectedVersion: Long) {
+        val body = JSONObject().put("action_id", java.util.UUID.randomUUID().toString()).put("type", "reserve.release")
+            .put("payload", JSONObject().put("order_id", id).put("expected_version", expectedVersion)).put("occurred_at", Instant.now().toString())
+        client.call("POST", "/api/v1/staff/actions", body) { }.orThrow()
+    }
     fun cancelNotFound(id: String, reason: String): QrisOrder = call("POST", "/orders/$id/cancel-not-found", JSONObject().put("reason", reason)) { QrisOrderParser.updated(it) }
     fun latePayment(id: String, reference: String, amountRp: Long): QrisOrder = call("POST", "/orders/$id/late-payment", JSONObject().put("provider_reference", reference).put("amount_rp", amountRp)) { QrisOrderParser.verified(it) }
     fun linkDoublePayment(id: String, reference: String): QrisOrder = call("POST", "/orders/$id/link-double-payment", JSONObject().put("provider_reference", reference)) { QrisOrderParser.verified(it) }

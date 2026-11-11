@@ -15,7 +15,8 @@ data class QrisOrder(
     val queueNumber: Int?,
     val orderStatus: String = "awaiting_verification",
     val paymentStatus: String = "unpaid",
-    val cancelReason: String = ""
+    val cancelReason: String = "",
+    val version: Long = 0,
 )
 
 data class QrisRefund(val id: String, val amountRp: Long, val reason: String, val status: String, val doneMethod: String, val doneRef: String)

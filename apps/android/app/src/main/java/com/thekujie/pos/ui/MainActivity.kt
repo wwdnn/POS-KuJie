@@ -14,6 +14,7 @@ import com.thekujie.pos.application.PosCashController
 import com.thekujie.pos.application.CashController
 import com.thekujie.pos.application.HistoryController
 import com.thekujie.pos.application.SettingsController
+import com.thekujie.pos.application.SettingsSection
 import com.thekujie.pos.application.MenuController
 import com.thekujie.pos.application.WorkQueueController
 import com.thekujie.pos.application.PrintActions
@@ -80,7 +81,8 @@ class MainActivity : Activity() {
         controller = ShellController(repositories.auth, repositories.sync, start ?: Destination.POS, executor.runner())
         nav.forEach { (destination, id) -> findViewById<View>(id).setOnClickListener { controller.select(destination) } }
         val dialogs = SessionDialogs(this, { posController?.startClosing() }, { controller.logout() }, { posController?.confirmSwitch() })
-        findViewById<View>(R.id.user_button).setOnClickListener { view -> dialogs.popover(view, posController?.state) }
+        findViewById<View>(R.id.user_button).setOnClickListener { view -> dialogs.popover(view, posController?.state, session.state.status, session.state.canOpen, ::openSession) }
+        findViewById<View>(R.id.sync_chip).setOnClickListener { openSync = true; settingsController?.section(SettingsSection.SYNC); controller.select(Destination.SETTINGS) }
         session = MainController(repositories.auth, repositories.session, IdGenerator { UUID.randomUUID().toString() }, executor.runner())
         bind(controller, ::render)
         session.onState = { state -> runOnUiThread { if (!isFinishing && !isDestroyed) renderSession(state) } }
@@ -92,7 +94,7 @@ class MainActivity : Activity() {
         printState = next
         if (next.outcomeSeq != printSeq) {
             printSeq = next.outcomeSeq
-            if (next.lastOutcome.isNotBlank()) android.widget.Toast.makeText(this, next.lastOutcome, android.widget.Toast.LENGTH_LONG).show()
+            if (next.lastOutcome.isNotBlank()) PosToast.show(this, next.lastOutcome)
         }
         queue?.renderPrint(next)
         settings?.refreshPrinter()
@@ -115,6 +117,7 @@ class MainActivity : Activity() {
 
     private var lastStatus: SessionStatus? = null
     private var lastToast = ""
+    private var openSync = false
 
     private fun renderSession(state: MainState) {
         val onPos = controller.state.destination == Destination.POS && controller.state.hasAccess
@@ -142,7 +145,7 @@ class MainActivity : Activity() {
             if (lastStatus != state.status) { lastStatus = state.status; posController?.load() }
             posController?.state?.let(panel::render)
         }
-        if (onPos && state.message.isNotEmpty() && state.message != lastToast) android.widget.Toast.makeText(this, state.message, android.widget.Toast.LENGTH_SHORT).show()
+        if (onPos && state.message.isNotEmpty() && state.message != lastToast) PosToast.show(this, state.message)
         lastToast = state.message
     }
 
@@ -155,20 +158,27 @@ class MainActivity : Activity() {
         val panel = PosPanel(this, posController, findViewById<FrameLayout>(R.id.pos_host))
         this.posController = posController; pos = panel
         panel.onGoQueue = { controller.select(Destination.QUEUE) }
+        panel.printActions = printActions
         panel.unresolvedTickets = ::unresolvedTickets
         panel.onSessionChanged = { session.refresh() }
         posController.onStopped = { session.refresh() }
-        panel.onOpen = { OpeningDialog(this, controller.state.staff?.name.orEmpty(), session.state.previousClosingCash) { cash, reason -> session.confirmOpening(cash.toString(), reason) }.show() }
+        panel.onOpen = ::openSession
         panel.status = session.state.status; panel.canOpen = session.state.canOpen
         bind(posController, panel::render)
         posController.load()
+    }
+
+    /** Mockup `opening`: a new opening needs the server, so offline only explains why. */
+    private fun openSession() {
+        if (!controller.state.online) return PosToast.show(this, "Opening memerlukan koneksi.")
+        OpeningDialog(this, controller.state.staff?.name.orEmpty(), session.state.previousClosingCash) { cash, reason -> session.confirmOpening(cash.toString(), reason) }.show()
     }
 
     private fun startQueue() {
         if (queue != null) return
         val repositories = PosServices.repositories(this)
         val clock = DateTimeFormatter.ofPattern("HH:mm")
-        val queueController = WorkQueueController(repositories.fulfillment, repositories.orders, { LocalTime.now().format(clock) }, executor.runner())
+        val queueController = WorkQueueController(repositories.fulfillment, repositories.orders, repositories.payments, { LocalTime.now().format(clock) }, executor.runner())
         val services = printing ?: return
         val panel = QueuePanel(this, queueController, findViewById<FrameLayout>(R.id.queue_host), services.controller, printActions ?: return) { controller.state.staff?.name.orEmpty() }
         panel.renderPrint(printState)
@@ -225,6 +235,8 @@ class MainActivity : Activity() {
         )
         val panel = SettingsPanel(this, settingsController, findViewById<FrameLayout>(R.id.settings_host), hooks)
         this.settingsController = settingsController; settings = panel
+        settingsController.online(controller.state.online)
+        if (openSync) { openSync = false; settingsController.section(SettingsSection.SYNC) }
         bind(settingsController, panel::render)
         panel.start()
     }
@@ -274,6 +286,7 @@ class MainActivity : Activity() {
     private fun render(state: ShellState) {
         if (state.signedOut) { startActivity(Intent(this, LoginActivity::class.java)); finish(); return }
         nav.forEach { (destination, id) -> findViewById<View>(id).isSelected = destination == state.destination }
+        renderChip(state)
         findViewById<TextView>(R.id.user_avatar).text = state.staff?.name?.take(1)?.uppercase().orEmpty()
         findViewById<TextView>(R.id.user_name).text = state.staff?.name.orEmpty()
         findViewById<TextView>(R.id.user_role).text = state.staff?.let { getString(roleLabel(it.role)) }.orEmpty()
@@ -291,6 +304,21 @@ class MainActivity : Activity() {
             Destination.QUEUE -> Unit
             else -> body.setText(R.string.soon)
         }
+    }
+
+    /** FR94/FR96: offline or unsent data is always visible in the header; tap opens Setting > Sinkronisasi. */
+    private fun renderChip(state: ShellState) {
+        val chip = findViewById<TextView>(R.id.sync_chip)
+        val text = when {
+            !state.online && state.pendingSync > 0 -> "Sedang offline · ${state.pendingSync} tersimpan"
+            !state.online -> "Sedang offline"
+            state.pendingSync > 0 -> "${state.pendingSync} data siap dikirim"
+            else -> ""
+        }
+        chip.text = text
+        chip.contentDescription = text
+        chip.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
+        settingsController?.online(state.online)
     }
 
     private fun showAction(button: Button, label: Int, target: Class<*>) {

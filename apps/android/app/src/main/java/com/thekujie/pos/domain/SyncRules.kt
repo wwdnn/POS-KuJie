@@ -64,3 +64,21 @@ object WorkRules {
     fun orderComplete(groups: List<WorkGroupProgress>): Boolean =
         groups.isNotEmpty() && groups.all { it.done }
 }
+
+/** One row of Setting > Sinkronisasi (mockup `syncJobs`): a local action and where it stands. */
+enum class SyncJobStatus(val label: String) { WAITING("Menunggu"), DONE("Berhasil"), CONFLICT("Konflik") }
+
+data class SyncJob(val ref: String, val reason: String, val amountRp: Long, val status: SyncJobStatus)
+
+/** FR97 paper note input rules (mockup `savepaper`). */
+object PaperRules {
+    private val time = Regex("^([01]\\d|2[0-3]):[0-5]\\d$")
+
+    /** Null when the note may be saved, else the cashier-facing error. */
+    fun error(code: String, amountText: String, note: String, timeText: String): String? {
+        val amount = ClosingRules.parse(amountText) ?: 0L
+        if (code.isBlank() || amount <= 0 || note.isBlank()) return "Lengkapi nomor, nominal, dan rincian."
+        if (!time.matches(timeText.trim())) return "Isi waktu kejadian dengan format JJ:MM."
+        return null
+    }
+}

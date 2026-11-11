@@ -10,7 +10,6 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import android.widget.Toast
 import com.thekujie.pos.R
 import com.thekujie.pos.application.SettingsController
 import com.thekujie.pos.application.SettingsSection
@@ -19,6 +18,7 @@ import com.thekujie.pos.domain.ManagedUser
 import com.thekujie.pos.domain.MasterRow
 import com.thekujie.pos.domain.PrinterStatus
 import com.thekujie.pos.domain.StaffRole
+import com.thekujie.pos.domain.SyncJobStatus
 
 /** What Setting > Printer needs from the shell: live printer status, a permission prompt, a test print, and the last job. */
 class PrinterHooks(
@@ -52,7 +52,7 @@ class SettingsPanel(
     fun render(state: SettingsState) {
         if (!built) build()
         if (state.message.isNotEmpty() && state.message != lastMessage) {
-            Toast.makeText(activity, state.message, Toast.LENGTH_SHORT).show()
+            PosToast.show(activity, state.message)
             controller.clearMessage()
         }
         lastMessage = state.message
@@ -332,11 +332,58 @@ class SettingsPanel(
         return panel("Printer", col, "Status perangkat cetak")
     }
 
-    private fun sync(state: SettingsState) = panel("Sinkronisasi", ui.column(
-        status(if (state.pendingSync == 0) "Data tersinkron" else "${state.pendingSync} perubahan menunggu", if (state.pendingSync == 0) "Tidak ada perubahan lokal yang perlu dikirim." else "Perubahan disimpan aman di perangkat.", state.pendingSync == 0),
-        ui.button(if (state.syncing) "Menyinkronkan…" else "Sinkronkan sekarang", 12, R.color.paper, R.color.leaf, radius = 11, padH = 18, padV = 10) { if (!state.syncing) controller.syncNow() }
-            .also { it.layoutParams = ui.lp(-2, ui.px(48), top = 17); it.isEnabled = !state.syncing; it.alpha = if (state.syncing) .6f else 1f },
-    ), "Kirim perubahan lokal ke server")
+    private fun sync(state: SettingsState): View {
+        val waiting = state.jobs.count { it.status == SyncJobStatus.WAITING }
+        val done = state.jobs.count { it.status == SyncJobStatus.DONE }
+        val conflict = state.jobs.count { it.status == SyncJobStatus.CONFLICT }
+        val device = ui.row(
+            ui.icon(if (state.online) R.drawable.ic_cloud_check else R.drawable.ic_cloud_off, R.color.leaf, 22).apply { background = ui.shape(R.color.ks_icon_bg, radius = 15); setPadding(ui.px(11), ui.px(11), ui.px(11), ui.px(11)); layoutParams = ui.lp(ui.px(47), ui.px(47)) },
+            ui.column(
+                ui.text(if (state.online) "Terhubung" else "Sedang offline", 13, R.color.ink, 800),
+                ui.text(if (state.online) "Data siap dikirim" else "Transaksi tunai tetap dapat dicatat", 11, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 3) },
+            ).also { it.layoutParams = ui.lp(0, -2, start = 12, weight = 1f) },
+        )
+        fun stat(n: Int, label: String, start: Int) = ui.column(ui.text("$n", 25, R.color.ink, 900), ui.text(label, 11, R.color.muted))
+            .apply { background = ui.shape(R.color.ks_value_bg, radius = 14); setPadding(ui.px(12), ui.px(12), ui.px(12), ui.px(12)); minimumHeight = ui.px(48); contentDescription = "$n $label"; layoutParams = ui.lp(0, -2, start = start, weight = 1f) }
+        val stats = ui.row(stat(waiting, "Menunggu", 0), stat(done, "Berhasil", 12), stat(conflict, "Perlu admin", 12))
+        val actions = ui.row(
+            ui.button(if (state.syncing) "Menyinkronkan…" else "Sinkronkan", 12, R.color.paper, R.color.leaf, radius = 11, padH = 18, padV = 10) { if (!state.syncing) controller.syncNow() }
+                .also { it.layoutParams = ui.lp(-2, ui.px(48)); it.isEnabled = !state.syncing; it.alpha = if (state.syncing) .6f else 1f },
+            outline("Catatan kertas") { paperForm() },
+        )
+        val list = if (state.jobs.isEmpty()) ui.emptyState(R.drawable.ic_cloud_check, "Semua data tersinkron", "Tidak ada transaksi yang menunggu pengiriman.", ui.px(160))
+        else ui.column(*state.jobs.map { j ->
+            ui.row(
+                ui.column(ui.text(j.ref, 12, R.color.ink, 800), ui.text("${j.reason} · ${ui.rupiah(j.amountRp)}", 10, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 3) }).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
+                pill(j.status.label, j.status == SyncJobStatus.DONE),
+            ).apply { setPadding(0, ui.px(13), 0, ui.px(13)); minimumHeight = ui.px(48) }
+        }.toTypedArray())
+        return panel("Sinkronisasi", ui.column(
+            device.also { it.layoutParams = ui.lp(-1, -2) },
+            stats.also { it.layoutParams = ui.lp(-1, -2, top = 12) },
+            actions.also { it.layoutParams = ui.lp(-1, -2, top = 20) },
+            list.also { it.layoutParams = ui.lp(-1, -2, top = 14) },
+        ))
+    }
+
+    /** Mockup `paper`: FR97 note with a unique paper number; kept for matching, never a valid sale by itself. */
+    private fun paperForm() {
+        val code = field("KERTAS-01", "Nomor unik kertas").also { it.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS }
+        val time = field("JJ:MM", "Waktu kejadian", java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))).also { it.inputType = InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_TIME }
+        val amount = field("0", "Nominal", numeric = true)
+        val note = field("Cocokkan agar tidak mengulang pesanan online", "Rincian item dan nomor pesanan asli").also {
+            it.setSingleLine(false); it.minLines = 2; it.gravity = Gravity.TOP; it.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            it.layoutParams = ui.lp(-1, -2, top = 6)
+        }
+        var method = "Tunai"
+        open("Catatan transaksi kertas", "", listOf(
+            caption("Nomor unik kertas"), code,
+            caption("Waktu kejadian"), time,
+            caption("Metode"), choices(listOf("Tunai" to "Tunai", "QRIS belum sah" to "QRIS belum sah"), method) { method = it },
+            caption("Nominal (Rp)"), amount,
+            caption("Rincian item & nomor pesanan asli"), note,
+        ), "Simpan untuk pencocokan") { controller.savePaper(code.text.toString(), amount.text.toString(), method, time.text.toString(), note.text.toString()) }
+    }
 
     private fun rowValue(label: String, value: String): View = ui.row(
         ui.text(label, 11, R.color.ks_label, 600).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },

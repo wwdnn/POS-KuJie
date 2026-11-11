@@ -1,26 +1,117 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/cream"
-    android:fitsSystemWindows="true" android:gravity="center">
-    <ScrollView android:layout_width="match_parent" android:layout_height="wrap_content" android:fillViewport="false">
-        <LinearLayout android:layout_width="360dp" android:layout_height="wrap_content" android:layout_gravity="center"
-            android:background="@drawable/bg_card" android:orientation="vertical" android:padding="@dimen/space_5">
-            <TextView style="@style/TextTitle" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:text="@string/login_title" />
-            <EditText android:id="@+id/username" android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/space_4" android:minHeight="@dimen/touch" android:hint="@string/login_username"
-                android:autofillHints="username" android:inputType="text" android:imeOptions="actionNext" />
-            <EditText android:id="@+id/password" android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:minHeight="@dimen/touch" android:hint="@string/login_password" android:autofillHints="password"
-                android:inputType="textPassword" android:imeOptions="actionDone" />
-            <CheckBox android:id="@+id/show_password" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:minHeight="@dimen/touch" android:text="@string/login_show_password" />
-            <TextView android:id="@+id/login_error" style="@style/TextBody" android:layout_width="wrap_content"
-                android:layout_height="wrap_content" android:textColor="@color/error" />
-            <TextView android:id="@+id/login_progress" style="@style/TextCaption" android:layout_width="wrap_content"
-                android:layout_height="wrap_content" android:text="@string/login_busy" android:visibility="gone" />
-            <Button android:id="@+id/login_button" style="@style/ButtonPrimary" android:layout_width="match_parent"
-                android:layout_height="wrap_content" android:layout_marginTop="@dimen/space_3" android:text="@string/login_submit" />
+    android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/paper"
+    android:fitsSystemWindows="true" android:orientation="horizontal">
+
+    <FrameLayout android:id="@+id/login_welcome" android:layout_width="0dp" android:layout_height="match_parent"
+        android:layout_weight="1" android:background="@color/kl_welcome_bg" android:clipChildren="true"
+        android:importantForAccessibility="no">
+        <FrameLayout android:layout_width="@dimen/kl_leaf" android:layout_height="@dimen/kl_leaf" android:layout_gravity="bottom|end"
+            android:layout_marginEnd="-36dp" android:layout_marginBottom="-65dp" android:background="@drawable/bg_kl_leaf">
+            <ImageView android:layout_width="@dimen/kl_leaf_icon" android:layout_height="@dimen/kl_leaf_icon"
+                android:layout_gravity="center" android:rotation="-14" android:src="@drawable/ic_sprout"
+                android:tint="@color/kl_leaf_icon" android:importantForAccessibility="no" />
+        </FrameLayout>
+        <ScrollView android:layout_width="match_parent" android:layout_height="match_parent" android:fillViewport="true"
+            android:overScrollMode="never" android:scrollbars="none">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="1dp"
+                android:gravity="center_vertical" android:orientation="vertical" android:padding="@dimen/kl_welcome_pad">
+                <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:layout_marginBottom="@dimen/kl_brand_gap" android:gravity="center_vertical" android:orientation="horizontal">
+                    <ImageView android:id="@+id/login_logo" android:layout_width="@dimen/kl_logo" android:layout_height="@dimen/kl_logo"
+                        android:background="@drawable/bg_logo" android:clipToOutline="true" android:scaleType="centerCrop"
+                        android:src="@drawable/kujie_logo" android:importantForAccessibility="no" />
+                    <TextView android:id="@+id/login_brand" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:layout_marginStart="15dp" android:fontFamily="@font/nunito_900" android:includeFontPadding="false"
+                        android:letterSpacing="-0.04" android:textColor="@color/kl_title" android:textSize="@dimen/kl_brand_text" />
+                </LinearLayout>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/login_eyebrow"
+                    android:fontFamily="@font/nunito_800" android:includeFontPadding="false" android:letterSpacing="0.16"
+                    android:textColor="@color/kl_eyebrow" android:textSize="11sp" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="15dp"
+                    android:layout_marginBottom="19dp" android:fontFamily="@font/nunito_900" android:includeFontPadding="false"
+                    android:letterSpacing="-0.04" android:lineSpacingMultiplier="1.1" android:text="@string/login_welcome"
+                    android:textColor="@color/kl_title" android:textSize="@dimen/kl_h1" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxWidth="280dp"
+                    android:fontFamily="@font/nunito_400" android:includeFontPadding="false" android:lineSpacingMultiplier="1.2"
+                    android:text="@string/login_welcome_body" android:textColor="@color/kl_desc" android:textSize="14sp" />
+            </LinearLayout>
+        </ScrollView>
+    </FrameLayout>
+
+    <ScrollView android:id="@+id/login_scroll" android:layout_width="0dp" android:layout_height="match_parent"
+        android:layout_weight="1" android:fillViewport="true" android:overScrollMode="ifContentScrolls">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center"
+            android:orientation="vertical" android:paddingHorizontal="@dimen/kl_form_pad" android:paddingVertical="@dimen/kl_form_pad_v">
+            <LinearLayout android:id="@+id/login_form" android:layout_width="335dp" android:layout_height="wrap_content"
+                android:orientation="vertical">
+                <ImageView android:layout_width="45dp" android:layout_height="45dp" android:background="@drawable/bg_kl_icon"
+                    android:padding="12dp" android:src="@drawable/ic_log_in" android:tint="@color/kl_form_icon"
+                    android:importantForAccessibility="no" />
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/kl_formicon_gap" android:accessibilityHeading="true"
+                    android:fontFamily="@font/nunito_900" android:includeFontPadding="false" android:letterSpacing="-0.025"
+                    android:text="@string/login_title" android:textColor="@color/ink" android:textSize="@dimen/kl_h2" />
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp"
+                    android:fontFamily="@font/nunito_400" android:includeFontPadding="false" android:text="@string/login_subtitle"
+                    android:textColor="@color/kl_sub" android:textSize="13sp" />
+
+                <TextView android:id="@+id/label_username" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/kl_sub_gap" android:layout_marginBottom="8dp"
+                    android:fontFamily="@font/nunito_800" android:includeFontPadding="false" android:labelFor="@+id/username"
+                    android:text="@string/login_username" android:textColor="@color/kl_label" android:textSize="12sp" />
+                <LinearLayout android:id="@+id/box_username" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:background="@drawable/bg_kl_input" android:gravity="center_vertical" android:minHeight="49dp"
+                    android:orientation="horizontal" android:paddingStart="12dp" android:paddingEnd="12dp">
+                    <ImageView android:layout_width="17dp" android:layout_height="17dp" android:src="@drawable/ic_user_round"
+                        android:tint="@color/kl_input_icon" android:importantForAccessibility="no" />
+                    <EditText android:id="@+id/username" android:layout_width="0dp" android:layout_height="48dp"
+                        android:layout_marginStart="9dp" android:layout_weight="1" android:autofillHints="username"
+                        android:background="@null" android:fontFamily="@font/nunito_400" android:hint="@string/login_username_hint"
+                        android:imeOptions="actionNext|flagNoExtractUi" android:importantForAutofill="yes"
+                        android:inputType="text|textNoSuggestions" android:maxLines="1" android:padding="0dp"
+                        android:singleLine="true" android:textColor="@color/ink" android:textColorHint="@color/kl_hint"
+                        android:textSize="14sp" android:nextFocusForward="@+id/password" />
+                </LinearLayout>
+
+                <TextView android:id="@+id/label_password" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/kl_label_gap" android:layout_marginBottom="8dp"
+                    android:fontFamily="@font/nunito_800" android:includeFontPadding="false" android:labelFor="@+id/password"
+                    android:text="@string/login_password" android:textColor="@color/kl_label" android:textSize="12sp" />
+                <LinearLayout android:id="@+id/box_password" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:background="@drawable/bg_kl_input" android:gravity="center_vertical" android:minHeight="49dp"
+                    android:orientation="horizontal" android:paddingStart="12dp" android:paddingEnd="0dp">
+                    <ImageView android:layout_width="17dp" android:layout_height="17dp" android:src="@drawable/ic_lock_keyhole"
+                        android:tint="@color/kl_input_icon" android:importantForAccessibility="no" />
+                    <EditText android:id="@+id/password" android:layout_width="0dp" android:layout_height="48dp"
+                        android:layout_marginStart="9dp" android:layout_weight="1" android:autofillHints="password"
+                        android:background="@null" android:fontFamily="@font/nunito_400" android:hint="@string/login_password_hint"
+                        android:imeOptions="actionDone|flagNoExtractUi" android:importantForAutofill="yes"
+                        android:inputType="textPassword" android:maxLines="1" android:padding="0dp" android:saveEnabled="false"
+                        android:singleLine="true" android:textColor="@color/ink" android:textColorHint="@color/kl_hint"
+                        android:textSize="14sp" />
+                    <ImageButton android:id="@+id/toggle_password" android:layout_width="48dp" android:layout_height="48dp"
+                        android:background="@null" android:contentDescription="@string/login_show_password"
+                        android:padding="15dp" android:scaleType="fitCenter" android:src="@drawable/ic_eye"
+                        android:tint="@color/kl_sub" />
+                </LinearLayout>
+
+                <TextView android:id="@+id/login_error" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp" android:layout_marginBottom="7dp" android:accessibilityLiveRegion="assertive"
+                    android:fontFamily="@font/nunito_400" android:includeFontPadding="false" android:lineSpacingMultiplier="1.2"
+                    android:minHeight="24dp" android:textColor="@color/kl_error" android:textSize="12sp" />
+
+                <LinearLayout android:id="@+id/login_button" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:background="@drawable/bg_kl_submit" android:clickable="true" android:focusable="true"
+                    android:gravity="center" android:minHeight="48dp" android:orientation="horizontal"
+                    android:importantForAccessibility="yes">
+                    <TextView android:id="@+id/login_button_text" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:fontFamily="@font/nunito_800" android:includeFontPadding="false" android:text="@string/login_submit"
+                        android:textColor="@color/paper" android:textSize="14sp" />
+                    <ImageView android:id="@+id/login_button_icon" android:layout_width="17dp" android:layout_height="17dp"
+                        android:layout_marginStart="12dp" android:src="@drawable/ic_arrow_right" android:importantForAccessibility="no" />
+                </LinearLayout>
+            </LinearLayout>
         </LinearLayout>
     </ScrollView>
 </LinearLayout>

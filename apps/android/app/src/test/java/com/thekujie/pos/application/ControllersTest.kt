@@ -15,6 +15,9 @@ private class Ids : IdGenerator { var n = 0; override fun next() = "id${++n}" }
 private class FakeCash(var script: MutableList<() -> SaleOutcome>) : CashRepository {
     val drafts = mutableListOf<CashSaleDraft>()
     override fun recordSale(draft: CashSaleDraft): SaleOutcome { drafts += draft; return script.removeAt(0)() }
+    var qrisScript: () -> QrisOrder = { QrisOrder("o1", "KJ-1", null, "dine_in", emptyList(), 0, 0, 0, 0, 7) }
+    val qrisCalls = mutableListOf<Triple<String, String, Long>>()
+    override fun recordQris(draft: CashSaleDraft, reference: String, amountRp: Long): QrisOrder { qrisCalls += Triple(draft.orderId, reference, amountRp); return qrisScript() }
     override fun closingCheck(sessionId: String) = ClosingStatus(listOf(ClosingBarrier("A-08", "Dine in"), ClosingBarrier("A-09", "Takeaway")), 383000)
     val counts = mutableListOf<String>()
     var countFails = false
@@ -66,11 +69,23 @@ private class NoOrders : OrderRepository {
     override fun get(code: String): QrisOrder = error("unused")
 }
 
+private class NoPayments : PaymentRepository {
+    override fun verifyQris(orderId: String, reference: String, amountRp: Long): QrisOrder = error("unused")
+    override fun markNotFound(orderId: String): QrisOrder = error("unused")
+    override fun releaseReserve(orderId: String, expectedVersion: Long) {}
+    override fun cancelNotFound(orderId: String, reason: String): QrisOrder = error("unused")
+    override fun latePayment(orderId: String, reference: String, amountRp: Long): QrisOrder = error("unused")
+    override fun linkDoublePayment(orderId: String, reference: String): QrisOrder = error("unused")
+    override fun refunds(orderId: String) = emptyList<QrisRefund>()
+    override fun completeRefund(refundId: String, method: String, reference: String): QrisRefund = error("unused")
+    override fun addCorrection(orderId: String, reason: String, kind: String, amountRp: Long, itemLines: String): QrisOrder = error("unused")
+}
+
 class ControllersTest {
     @Test
     fun finishAllNeedsConfirmation() {
         val f = FakeFulfillment()
-        val c = WorkQueueController(f, NoOrders())
+        val c = WorkQueueController(f, NoOrders(), NoPayments())
         c.refresh()
         c.askFinish("o1", "bar")
         assertTrue(f.calls.isEmpty())
@@ -159,6 +174,29 @@ class ControllersTest {
         assertEquals(cash.drafts[0].actionId, cash.drafts[1].actionId)
         assertEquals(cash.drafts[0].orderId, cash.drafts[1].orderId)
         assertTrue(c.state.cart.isEmpty()); assertEquals("A-07", c.state.result?.queue)
+    }
+
+    private fun qrisReady(c: PosCashController, amount: String = "20000") {
+        c.openPay(); c.setMethod("QRIS"); c.setQrisRef("SP-1"); c.setQrisAmount(amount); c.setQrisChecked(true)
+    }
+
+    @Test fun qrisRejectsShortOverAndMissingReference() {
+        val cash = FakeCash(mutableListOf()); val c = pos(cash)
+        qrisReady(c, "19000"); assertEquals("Kurang Rp1.000.", c.state.qris.error)
+        c.setQrisAmount("21000"); assertEquals("Lebih Rp1.000. Perlu penanganan refund selisih.", c.state.qris.error)
+        c.setQrisAmount("20000"); c.setQrisRef(" "); assertFalse(c.state.qris.ok)
+        c.submit(); assertTrue(cash.qrisCalls.isEmpty(), "invalid form never reaches the server")
+    }
+
+    @Test fun qrisSuccessShowsQueueAndKeepsIdsOnRetry() {
+        val cash = FakeCash(mutableListOf()).apply { qrisScript = { throw SaleRejected("Referensi ini sudah dipakai pesanan lain.") } }
+        val c = pos(cash)
+        qrisReady(c); c.submit()
+        assertEquals("Referensi ini sudah dipakai pesanan lain.", c.state.payError); assertTrue(c.state.cart.isNotEmpty())
+        cash.qrisScript = { QrisOrder("o1", "KJ-1", null, "dine_in", emptyList(), 0, 0, 0, 0, 7) }
+        c.setQrisRef("SP-2"); c.submit()
+        assertEquals("A-07", c.state.result?.queue); assertEquals("QRIS", c.state.result?.method); assertEquals("SP-2", c.state.result?.reference)
+        assertTrue(c.state.cart.isEmpty()); assertEquals(2, cash.qrisCalls.size)
     }
 
     @Test fun changedCartGetsNewIdsAndRejectionDropsDraft() {

@@ -43,4 +43,14 @@ class PrintActions(
     }
 
     fun testPrint() = runner { withPrinter { print.testPrint(it) } }
+
+    /** POS success screen: one ticket per work group of the sale just made (a second tap reprints, labeled). */
+    fun tickets(order: WorkOrder) = order.items.map { it.groupId.ifBlank { "umum" } }.distinct().forEach { ticket(order, it) }
+
+    /** Receipt built locally from the sale just made, no fetch. */
+    fun receiptOf(order: QrisOrder, time: String = "") = runner {
+        withPrinter { address ->
+            print.printFor(order.id, null, PrintJobKind.RECEIPT, TicketBuilder.receipt(order, time, false), order.queueNumber, address)
+        }
+    }
 }

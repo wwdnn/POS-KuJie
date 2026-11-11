@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- mockup @media 700-900 -->
+<resources>
+    <dimen name="kl_welcome_pad">33dp</dimen>
+    <dimen name="kl_form_pad">30dp</dimen>
+    <dimen name="kl_logo">70dp</dimen>
+    <dimen name="kl_brand_gap">40dp</dimen>
+    <dimen name="kl_brand_text">30sp</dimen>
+    <dimen name="kl_h1">36sp</dimen>
+    <dimen name="kl_h2">25sp</dimen>
+    <dimen name="kl_leaf">240dp</dimen>
+    <dimen name="kl_leaf_icon">130dp</dimen>
+    <dimen name="kl_formicon_gap">20dp</dimen>
+    <dimen name="kl_sub_gap">28dp</dimen>
+    <dimen name="kl_label_gap">17dp</dimen>
+    <dimen name="kl_form_pad_v">30dp</dimen>
+</resources>

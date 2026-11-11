@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- compact: height < 480dp (phone landscape) -->
+<resources>
+    <dimen name="kl_welcome_pad">28dp</dimen>
+    <dimen name="kl_form_pad">20dp</dimen>
+    <dimen name="kl_logo">64dp</dimen>
+    <dimen name="kl_brand_gap">24dp</dimen>
+    <dimen name="kl_brand_text">28sp</dimen>
+    <dimen name="kl_h1">32sp</dimen>
+    <dimen name="kl_h2">24sp</dimen>
+    <dimen name="kl_leaf">190dp</dimen>
+    <dimen name="kl_leaf_icon">104dp</dimen>
+    <dimen name="kl_formicon_gap">12dp</dimen>
+    <dimen name="kl_sub_gap">14dp</dimen>
+    <dimen name="kl_label_gap">9dp</dimen>
+    <dimen name="kl_form_pad_v">10dp</dimen>
+</resources>

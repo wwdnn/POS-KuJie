@@ -4,7 +4,9 @@ import com.thekujie.pos.domain.ManagedUser
 import com.thekujie.pos.domain.MasterRow
 import com.thekujie.pos.domain.PosSettings
 import com.thekujie.pos.domain.SettingsRules
+import com.thekujie.pos.domain.PaperRules
 import com.thekujie.pos.domain.StaffRole
+import com.thekujie.pos.domain.SyncJob
 import com.thekujie.pos.domain.VersionConflict
 
 enum class SettingsSection(val adminOnly: Boolean) {
@@ -19,6 +21,9 @@ data class SettingsState(
     val workGroups: List<MasterRow> = emptyList(),
     val settings: PosSettings? = null,
     val pendingSync: Int = 0,
+    val online: Boolean = true,
+    val jobs: List<SyncJob> = emptyList(),
+    val conflicts: Int = 0,
     val loaded: Boolean = false,
     val syncing: Boolean = false,
     val saving: Boolean = false,
@@ -47,7 +52,7 @@ class SettingsController(
     /** Same write retried after a failure keeps its action id so a lost reply cannot apply twice. */
     private val actionIds = HashMap<String, String>()
 
-    private class Snapshot(val users: List<ManagedUser>, val categories: List<MasterRow>, val groups: List<MasterRow>, val settings: PosSettings, val pending: Int)
+    private class Snapshot(val users: List<ManagedUser>, val categories: List<MasterRow>, val groups: List<MasterRow>, val settings: PosSettings, val pending: Int, val jobs: List<SyncJob>, val conflicts: Int)
 
     fun load() {
         val seq = synchronized(this) { ++loadSeq }
@@ -57,10 +62,10 @@ class SettingsController(
                     if (canWrite) admin.users() else emptyList(),
                     if (canWrite) admin.categories() else emptyList(),
                     if (canWrite) admin.workGroups() else emptyList(),
-                    catalog.settings(), sync.pendingCount(),
+                    catalog.settings(), sync.pendingCount(), sync.jobs(), sync.conflictCount(),
                 )
             }.fold(
-                { data -> if (!stale(seq)) update { it.copy(users = data.users, categories = data.categories, workGroups = data.groups, settings = data.settings, pendingSync = data.pending, loaded = true, error = "") } },
+                { data -> if (!stale(seq)) update { it.copy(users = data.users, categories = data.categories, workGroups = data.groups, settings = data.settings, pendingSync = data.pending, jobs = data.jobs, conflicts = data.conflicts, loaded = true, error = "") } },
                 { error -> if (!stale(seq)) update { it.copy(loaded = true, error = message(error, "Gagal memuat setting.")) } },
             )
         }
@@ -71,12 +76,35 @@ class SettingsController(
 
     fun section(value: SettingsSection) { if (value in state.sections) update { it.copy(section = value, formError = "") } }
 
+    /** Shell connection chip drives the offline card and blocks a pointless push. */
+    fun online(value: Boolean) { if (state.online != value) update { it.copy(online = value) } }
+
     fun syncNow() {
+        if (!state.online) return update { it.copy(message = "Masih offline. Data dipertahankan.") }
         if (!claim({ it.syncing }, { it.copy(syncing = true, message = "") })) return
         background {
-            runCatching { sync.push(); sync.pendingCount() }.fold(
-                { pending -> update { it.copy(syncing = false, pendingSync = pending, message = "Sinkronisasi selesai.") } },
+            runCatching { sync.push(); Triple(sync.pendingCount(), sync.jobs(), sync.conflictCount()) }.fold(
+                { (pending, jobs, conflicts) -> update { it.copy(syncing = false, pendingSync = pending, jobs = jobs, conflicts = conflicts, message = if (conflicts > 0) "Sinkronisasi selesai; konflik tetap ditangani admin." else "Sinkronisasi selesai.") } },
                 { error -> update { it.copy(syncing = false, message = message(error, "Sinkronisasi gagal.")) } },
+            )
+        }
+    }
+
+    /** FR97: paper note with a unique number, kept for matching; never becomes a valid sale by itself. */
+    fun savePaper(code: String, amountText: String, method: String, time: String, note: String) {
+        PaperRules.error(code, amountText, note, time)?.let { return reject(it) }
+        if (!claim({ it.saving }, { it.copy(saving = true, formError = "", message = "") })) return
+        val amount = com.thekujie.pos.domain.ClosingRules.parse(amountText) ?: 0L
+        val key = "paper:${code.trim().lowercase()}:$amount:$method:$time:${note.trim()}"
+        val noteId = synchronized(actionIds) { actionIds.getOrPut(key) { ids.next() } }
+        background {
+            runCatching { sync.recordPaper(noteId, code, amount, method, time.trim(), note.trim()) }.fold(
+                {
+                    synchronized(actionIds) { actionIds.remove(key) }
+                    update { it.copy(saving = false, done = it.done + 1, message = "Catatan disimpan untuk pencocokan; belum menjadi transaksi sah.") }
+                    load()
+                },
+                { e -> update { it.copy(saving = false, formError = message(e, "Gagal menyimpan catatan.")) } },
             )
         }
     }
