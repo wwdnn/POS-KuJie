@@ -23,6 +23,11 @@ func (a *API) mountUsers(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /api/v1/admin/users/{user_id}", a.updateUser)
 	mux.HandleFunc("POST /api/v1/admin/users/{user_id}/reset-password", a.resetPassword)
 	mux.HandleFunc("GET /api/v1/staff/operational-sessions", a.sessionHistory)
+	// Masters feed the admin editors. Mutations stay on POST /staff/actions
+	// (catalog.upsert_category / catalog.upsert_work_group), which is already
+	// admin-gated and idempotent; a second write path is not wanted.
+	mux.HandleFunc("GET /api/v1/admin/catalog/categories", a.adminCategories)
+	mux.HandleFunc("GET /api/v1/admin/catalog/work-groups", a.adminWorkGroups)
 }
 
 // admin runs the shared gate for every user-management route.
@@ -66,6 +71,32 @@ func (a *API) listUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respond(w, r, 200, map[string]any{"users": users})
+}
+
+func (a *API) adminCategories(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.admin(w, r); !ok {
+		return
+	}
+	categories, _, err := a.services.Catalog.AdminMasters(r.Context())
+	if err != nil {
+		a.logger.Error("admin categories failed", "error", err)
+		problem(w, 500, "INTERNAL_ERROR", "Terjadi kesalahan", "Coba lagi.")
+		return
+	}
+	respond(w, r, 200, map[string]any{"categories": categories})
+}
+
+func (a *API) adminWorkGroups(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.admin(w, r); !ok {
+		return
+	}
+	_, groups, err := a.services.Catalog.AdminMasters(r.Context())
+	if err != nil {
+		a.logger.Error("admin work groups failed", "error", err)
+		problem(w, 500, "INTERNAL_ERROR", "Terjadi kesalahan", "Coba lagi.")
+		return
+	}
+	respond(w, r, 200, map[string]any{"work_groups": groups})
 }
 
 func (a *API) createUser(w http.ResponseWriter, r *http.Request) {

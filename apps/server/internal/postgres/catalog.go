@@ -47,6 +47,43 @@ func (r *CatalogRepository) TableByToken(ctx context.Context, token string) (*do
 	return &table, nil
 }
 
+// AllCategories and AllWorkGroups serve the admin master list. Both tables are
+// tiny (tens of rows), so an ordered seq scan of the primary key is the right
+// plan; display_order has no index and does not need one at this size.
+func (r *CatalogRepository) AllCategories(ctx context.Context) ([]domain.MenuCategory, error) {
+	rows, err := r.pool.Query(ctx, `select id,name,display_order,active,version from menu_categories order by display_order,id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := []domain.MenuCategory{}
+	for rows.Next() {
+		var item domain.MenuCategory
+		if err := rows.Scan(&item.ID, &item.Name, &item.DisplayOrder, &item.Active, &item.Version); err != nil {
+			return nil, err
+		}
+		result = append(result, item)
+	}
+	return result, rows.Err()
+}
+
+func (r *CatalogRepository) AllWorkGroups(ctx context.Context) ([]domain.WorkGroup, error) {
+	rows, err := r.pool.Query(ctx, `select id,name,active,version from work_groups order by name,id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := []domain.WorkGroup{}
+	for rows.Next() {
+		var group domain.WorkGroup
+		if err := rows.Scan(&group.ID, &group.Name, &group.Active, &group.Version); err != nil {
+			return nil, err
+		}
+		result = append(result, group)
+	}
+	return result, rows.Err()
+}
+
 func (r *CatalogRepository) categories(ctx context.Context) ([]domain.MenuCategory, error) {
 	rows, err := r.pool.Query(ctx, `select id,name,display_order,active,version from menu_categories where active order by display_order,id`)
 	if err != nil {

@@ -8,6 +8,11 @@ import (
 
 type CatalogRepository interface {
 	Catalog(context.Context) ([]domain.MenuCategory, []domain.MenuItem, []domain.OptionGroup, error)
+	// AllCategories and AllWorkGroups are the admin master reads: unlike
+	// Catalog they include inactive rows and versions, which an editor needs
+	// to quote for optimistic concurrency.
+	AllCategories(ctx context.Context) ([]domain.MenuCategory, error)
+	AllWorkGroups(ctx context.Context) ([]domain.WorkGroup, error)
 	TableByToken(ctx context.Context, token string) (*domain.Table, error)
 }
 
@@ -46,6 +51,18 @@ func (q *CatalogQuery) List(ctx context.Context) (CatalogResult, error) {
 		groups = []domain.OptionGroup{}
 	}
 	return CatalogResult{Categories: categories, Items: items, OptionGroups: groups}, nil
+}
+
+// AdminMasters lists every category and work group, active or not, with the
+// version an edit must quote. Single read, no per-row queries.
+func (q *CatalogQuery) AdminMasters(ctx context.Context) (categories []domain.MenuCategory, groups []domain.WorkGroup, err error) {
+	if categories, err = q.repository.AllCategories(ctx); err != nil {
+		return nil, nil, err
+	}
+	if groups, err = q.repository.AllWorkGroups(ctx); err != nil {
+		return nil, nil, err
+	}
+	return categories, groups, nil
 }
 
 // TableByToken resolves the QR a guest scanned. The token is matched by

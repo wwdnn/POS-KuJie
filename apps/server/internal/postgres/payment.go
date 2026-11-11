@@ -74,7 +74,7 @@ func (r *PaymentRepository) LockOrder(ctx context.Context, orderID string) (*dom
 		return nil, err
 	}
 	rows.Close()
-	if err := loadItemOptions(ctx, r.transactions, &order); err != nil {
+	if err := loadItemOptions(ctx, r.transactions, []*domain.Order{&order}); err != nil {
 		return nil, err
 	}
 	return &order, nil

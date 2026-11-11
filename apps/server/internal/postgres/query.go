@@ -24,10 +24,9 @@ const orderColumns = `id,code,coalesce(operational_session_id,''),coalesce(custo
 	source,rounding_mode,rounding_multiple_rp,rounding_before_rp,rounding_delta_rp,rounding_revision,created_at,
 	checkout_started_at,checkout_deadline_at`
 
-// scanOrders reads a whole result set of orders and then fills their items in
-// one extra query per order. Orders are listed per screen (one kitchen group,
-// one session), so the row counts stay small and a join would duplicate the
-// order row once per item for no gain.
+// scanOrders reads a whole result set of orders, then fills all their items
+// and options in two more queries (not two per order): the queue and the
+// closing check list hundreds of orders at once.
 func (r *QueryRepository) scanOrders(ctx context.Context, sql string, args ...any) ([]*domain.Order, error) {
 	rows, err := r.transactions.Query(ctx, sql, args...)
 	if err != nil {
@@ -46,10 +45,8 @@ func (r *QueryRepository) scanOrders(ctx context.Context, sql string, args ...an
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	for _, order := range orders {
-		if err := r.loadItems(ctx, order); err != nil {
-			return nil, err
-		}
+	if err := r.loadItems(ctx, orders); err != nil {
+		return nil, err
 	}
 	return orders, nil
 }
@@ -91,42 +88,62 @@ func scanOrderRow(row rowScanner) (*domain.Order, error) {
 	return &order, nil
 }
 
-func (r *QueryRepository) loadItems(ctx context.Context, order *domain.Order) error {
-	rows, err := r.transactions.Query(ctx, `select id,coalesce(menu_id,''),work_group_id,menu_name_snapshot,quantity,unit_price_rp,total_rp,notes
-		from order_items where order_id=$1 order by id`, order.ID)
+func (r *QueryRepository) loadItems(ctx context.Context, orders []*domain.Order) error {
+	if len(orders) == 0 {
+		return nil
+	}
+	ids := make([]string, len(orders))
+	byOrder := make(map[string]*domain.Order, len(orders))
+	for i, order := range orders {
+		ids[i] = order.ID
+		byOrder[order.ID] = order
+	}
+	rows, err := r.transactions.Query(ctx, `select order_id,id,coalesce(menu_id,''),work_group_id,menu_name_snapshot,quantity,unit_price_rp,total_rp,notes
+		from order_items where order_id=any($1) order by order_id,id`, ids)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
+		var orderID string
 		var item domain.OrderItem
-		if err := rows.Scan(&item.ItemID, &item.MenuID, &item.WorkGroupID, &item.Name, &item.Quantity, &item.UnitPriceRp, &item.LineTotalRp, &item.Notes); err != nil {
+		if err := rows.Scan(&orderID, &item.ItemID, &item.MenuID, &item.WorkGroupID, &item.Name, &item.Quantity, &item.UnitPriceRp, &item.LineTotalRp, &item.Notes); err != nil {
 			return err
 		}
 		item.Options = []domain.OrderOption{}
-		order.Items = append(order.Items, item)
+		if order := byOrder[orderID]; order != nil {
+			order.Items = append(order.Items, item)
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	return loadItemOptions(ctx, r.transactions, order)
+	rows.Close()
+	return loadItemOptions(ctx, r.transactions, orders)
 }
 
-// loadItemOptions mengisi opsi tiap baris dengan satu query per order (bukan per baris).
+// loadItemOptions mengisi opsi tiap baris dengan satu query untuk semua order (bukan per order atau per baris).
 // Tanpa ini baca order mengembalikan options:null, rincian kehilangan opsi dan pesan ulang gagal.
 func loadItemOptions(ctx context.Context, q interface {
 	Query(context.Context, string, ...any) (pgx.Rows, error)
-}, order *domain.Order) error {
+}, orders []*domain.Order) error {
+	ids := make([]string, len(orders))
+	for i, order := range orders {
+		ids[i] = order.ID
+	}
 	rows, err := q.Query(ctx, `select x.order_item_id,coalesce(o.group_id,''),x.group_name_snapshot,coalesce(x.option_id,''),x.option_name_snapshot,x.price_delta_rp
 		from order_item_options x join order_items i on i.id=x.order_item_id left join menu_options o on o.id=x.option_id
-		where i.order_id=$1 order by x.order_item_id,x.option_name_snapshot`, order.ID)
+		where i.order_id=any($1) order by x.order_item_id,x.option_name_snapshot`, ids)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
-	byItem := map[string]int{}
-	for index, item := range order.Items {
-		byItem[item.ItemID] = index
+	type slot struct{ order, item int }
+	byItem := map[string]slot{}
+	for oi, order := range orders {
+		for index, item := range order.Items {
+			byItem[item.ItemID] = slot{oi, index}
+		}
 	}
 	for rows.Next() {
 		var itemID string
@@ -134,8 +151,9 @@ func loadItemOptions(ctx context.Context, q interface {
 		if err := rows.Scan(&itemID, &option.GroupID, &option.GroupName, &option.OptionID, &option.Name, &option.PriceRp); err != nil {
 			return err
 		}
-		if index, ok := byItem[itemID]; ok {
-			order.Items[index].Options = append(order.Items[index].Options, option)
+		if at, ok := byItem[itemID]; ok {
+			item := &orders[at.order].Items[at.item]
+			item.Options = append(item.Options, option)
 		}
 	}
 	return rows.Err()
@@ -149,7 +167,7 @@ func (r *QueryRepository) oneOrder(ctx context.Context, where string, arg any) (
 	if err != nil {
 		return nil, err
 	}
-	if err := r.loadItems(ctx, order); err != nil {
+	if err := r.loadItems(ctx, []*domain.Order{order}); err != nil {
 		return nil, err
 	}
 	return order, nil

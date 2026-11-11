@@ -23,6 +23,14 @@ func (f catalogFake) Catalog(context.Context) ([]domain.MenuCategory, []domain.M
 	return f.categories, f.items, f.groups, f.err
 }
 
+func (f catalogFake) AllCategories(context.Context) ([]domain.MenuCategory, error) {
+	return f.categories, f.err
+}
+
+func (f catalogFake) AllWorkGroups(context.Context) ([]domain.WorkGroup, error) {
+	return nil, f.err
+}
+
 func TestCatalogQueryReturnsRepositorySnapshot(t *testing.T) {
 	want := domain.MenuItem{ID: "menu-1", Name: "Kopi", Active: true, Available: true}
 	query := NewCatalogQuery(catalogFake{items: []domain.MenuItem{want}})

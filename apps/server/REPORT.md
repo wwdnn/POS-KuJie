@@ -658,3 +658,33 @@ Gangguan Sheets atau Telegram tidak lagi menggagalkan request atau closing. Eksp
 - `soak_qa_test.go`: `SOAK_DURATION=8h go test -race -timeout 9h -run Soak ./internal/httpapi`. 8 worker menjalankan siklus pesan, klaim, verifikasi, lalu cek antrean = siklus selesai, `paid_rp` = total pembayaran, tanpa nomor antrean ganda, heap tidak tumbuh liar, tanpa koneksi bocor. Dilewati tanpa `SOAK_DURATION`.
 - Bukti: soak 10 menit dengan `-race`, 224.167 siklus, 0 gagal, semua invarian lulus.
 - Belum: soak 8 jam di staging Ubuntu (2 vCPU / 2 GB), dijalankan Wildan. Rilis diblokir bila gagal.
+
+## Audit query
+
+Seed di DB `thekujie_test` (schema sementara `perf`, sudah dihapus): 50.000 order, 150.000 order_items, 50.000 opsi, 49.500 pembayaran, 20.000 mutasi kas, 1.200 refund (48 pending), 100 sesi. Ukur lewat repository Go (30 panggilan, dalam transaksi) dan `EXPLAIN (ANALYZE, BUFFERS)`. Target: baca p95 ≤ 150 ms.
+
+| Query | Sebelum p95 (ms) | Sesudah p95 (ms) | Perubahan |
+|---|---|---|---|
+| antrean `queued` (300 order) | 27,14 | 10,26 | batch item dan opsi (N+1 jadi 3 query) |
+| closing-check (200 order) | 17,85 | 2,50 | batch item dan opsi |
+| `/staff/transactions` halaman 1 | 10,71 | 0,86 | indeks parsial `orders_paid_history_idx` |
+| `/staff/transactions` halaman dalam | 7,30 | 0,38 | idem |
+| transaksi cari "meja 5" (banyak cocok) | 13,55 | 1,21 | idem (berhenti setelah 51 cocok) |
+| transaksi cari kode (tak ada/jarang cocok) | 12,74 | 17,80 | tetap memindai indeks, lihat catatan |
+| transaksi filter refund pending | 22,35 | 8,28 | `refunds_pending_idx` |
+| kas semua akun | 7,21 | 0,54 | `cash_ledger_occurred_idx` |
+| kas per akun | 0,50 | 0,61 | tak berubah (sudah indeks) |
+| kas per sesi | 3,74 | 0,46 | `cash_ledger_session_idx` |
+| pembayaran per sesi | 6,59 | 6,22 | tak berubah (indeks `payments` per order sudah cukup) |
+| pesanan pelanggan hal. 1 | 4,18 | 0,81 | batch item |
+| pesanan per kode | 0,19 | 0,43 | selisih derau |
+| katalog | 0,45 | 0,54 | tak berubah (80 menu) |
+
+Catatan: angka sebelum dan sesudah diukur pada run berbeda; derau ±5 ms (antrean 2,6 ms p50 turun dari ~24 ms p50 sebelumnya).
+
+Temuan dan perbaikan:
+- N+1: `scanOrders` menjalankan 2 query tambahan per order. Kini `loadItems` dan `loadItemOptions` memakai `order_id = any($1)` (3 query total berapa pun jumlah order). `Order`, `OrderByCode`, `PaymentRepository` ikut memakai fungsi yang sama.
+- Seq scan + sort: riwayat transaksi memindai dan mengurutkan 50k order, riwayat kas semua akun dan mutasi per sesi memindai seluruh ledger, filter refund pending memindai `refunds`. Migrasi `0006_audit_query_idx.sql` (hanya `create index if not exists`): `orders_paid_history_idx (created_at desc, id) where paid_rp>0`, `cash_ledger_occurred_idx`, `cash_ledger_session_idx`, `refunds_pending_idx`.
+- Pencarian `position(lower())`: pg_trgm tersedia tapi tidak dipasang (extension tidak diminta). Memindai indeks urut waktu dengan filter berhenti pada 51 cocok. Terburuk (tak ada cocok) ≈ 15 ms pada 50k order, linear: ≈ 150 ms pada ~500k order. Batas atas ini cukup; tambah trigram atau window sesi bila order melewati ratusan ribu.
+- Tidak ditemukan: transaksi panjang (tiap query baca dalam transaksi singkat), over-fetch berarti (kolom sudah dipilih eksplisit). Antrean, pelanggan, order create, sync actions sudah memakai indeks.
+- Tes plan `dataset_qa_test.go` diperluas: riwayat transaksi, kas semua akun, kas per sesi tidak boleh seq scan.

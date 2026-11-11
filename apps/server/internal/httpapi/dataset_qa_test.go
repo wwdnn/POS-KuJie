@@ -108,6 +108,9 @@ func TestDataset10000OrdersReadsAndClosingWithinBudget(t *testing.T) {
 		"antrean":           `select * from orders where order_status='queued' order by queue_number nulls last, code`,
 		"pesanan per kode":  `select * from orders where code='DS005000'`,
 		"riwayat pelanggan": `select * from orders where customer_session_id='` + datasetCustomer + `' order by created_at desc, id limit 50`,
+		"riwayat transaksi": `select * from orders where paid_rp>0 order by created_at desc, id limit 51`,
+		"kas semua akun":    `select * from cash_ledger_entries order by occurred_at desc, id desc limit 51`,
+		"kas per sesi":      `select * from cash_ledger_entries where operational_session_id='` + datasetSession + `' order by occurred_at, id`,
 		"kas halaman":       `select * from cash_ledger_entries where cash_account_id='drawer' order by occurred_at, id limit 50`,
 	} {
 		rows, err := pool.Query(context.Background(), "explain "+q)
