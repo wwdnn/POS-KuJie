@@ -148,3 +148,16 @@ func TestCustomerReadDoesNotRequireCSRFToken(t *testing.T) {
 		t.Fatalf("read must stay available: %d %s", w.Code, w.Body.String())
 	}
 }
+
+// Web memakai ulang sesi yang masih hidup bila meja sama (FR38), jadi csrf-token melaporkan meja sesi.
+func TestCSRFTokenReportsSessionTable(t *testing.T) {
+	h := customerFixture(t)
+	s := openCustomerSession(t, h, "T1")
+	r := httptest.NewRequest(http.MethodGet, "/api/v1/customer/csrf-token", nil)
+	r.Header.Set("Cookie", s.setBy.String())
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if !strings.Contains(w.Body.String(), `"table_id":"T1"`) {
+		t.Fatalf("table_id tidak dilaporkan: %s", w.Body.String())
+	}
+}

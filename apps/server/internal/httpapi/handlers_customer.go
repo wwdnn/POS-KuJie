@@ -88,7 +88,7 @@ func (c *customerAPI) csrfToken(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	respond(w, r, 200, map[string]any{"csrf_token": s.CSRFToken})
+	respond(w, r, 200, map[string]any{"csrf_token": s.CSRFToken, "session_id": s.ID, "table_id": s.TableID})
 }
 
 // guard keeps a cookie-authenticated mutation from being driven by another

@@ -195,3 +195,18 @@ func TestQueryLoadsItemOptions(t *testing.T) {
 		t.Fatalf("opsi tidak terbaca: %+v", order.Items[0].Options)
 	}
 }
+
+func TestQueryLoadsCancelReason(t *testing.T) {
+	queries, sale, pool := queryFixtureWithPool(t)
+	ctx := context.Background()
+	if _, err := sale.RecordSale(ctx, sampleCashSale("order-cancel")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `update orders set order_status='cancelled', cancel_reason='Menu habis' where id='order-cancel'`); err != nil {
+		t.Fatal(err)
+	}
+	order, err := queries.Order(ctx, "order-cancel", time.Now())
+	if err != nil || order.CancelReason != "Menu habis" {
+		t.Fatalf("cancel_reason=%q err=%v", order.CancelReason, err)
+	}
+}

@@ -22,7 +22,7 @@ const orderColumns = `id,code,coalesce(operational_session_id,''),coalesce(custo
 	coalesce(table_id,''),coalesce(table_name_snapshot,''),service_type,order_status,payment_status,
 	takeaway_fee_rp,total_rp,paid_rp,remaining_due_rp,queue_number,access_until,version,
 	source,rounding_mode,rounding_multiple_rp,rounding_before_rp,rounding_delta_rp,rounding_revision,created_at,
-	checkout_started_at,checkout_deadline_at`
+	checkout_started_at,checkout_deadline_at,coalesce(cancel_reason,'')`
 
 // scanOrders reads a whole result set of orders, then fills all their items
 // and options in two more queries (not two per order): the queue and the
@@ -66,7 +66,7 @@ func scanOrderRow(row rowScanner) (*domain.Order, error) {
 		&order.TakeawayFeeRp, &order.TotalRp, &order.PaidRp, &order.RemainingDueRp,
 		&queueNumber, &accessUntil, &order.Version,
 		&order.Source, &rounding.Mode, &rounding.MultipleRp, &rounding.BeforeRp, &rounding.DeltaRp, &rounding.Revision, &order.CreatedAt,
-		&checkoutStart, &checkoutDeadline); err != nil {
+		&checkoutStart, &checkoutDeadline, &order.CancelReason); err != nil {
 		return nil, err
 	}
 	if tableID != "" {
