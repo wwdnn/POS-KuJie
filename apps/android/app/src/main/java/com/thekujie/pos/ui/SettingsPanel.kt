@@ -7,6 +7,7 @@ import android.widget.EditText
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -58,16 +59,17 @@ class SettingsPanel(
         }
         lastMessage = state.message
         if (dialog != null && state.done != doneAtOpen) dismiss()
-        formError?.text = state.formError
+        formError?.apply { text = state.formError; visibility = if (state.formError.isEmpty()) View.GONE else View.VISIBLE }
         primary?.apply { isEnabled = !state.saving; alpha = if (state.saving) .6f else 1f }
         if (shownSection != state.section) { shownSection = state.section; contentScroll.scrollTo(0, 0) }
-        railScroll.removeAllViews(); railScroll.addView(sectionRail(state))
+        (if (short) railH else railScroll).let { it.removeAllViews(); it.addView(sectionRail(state)) }
         contentScroll.removeAllViews(); contentScroll.addView(content(state), FrameLayout.LayoutParams(-1, -2))
     }
 
     private var shownSection: SettingsSection? = null
     private val short get() = activity.resources.displayMetrics.let { it.heightPixels / it.density < 480f }
     private val railScroll = ScrollView(activity).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER }
+    private val railH = HorizontalScrollView(activity).apply { isHorizontalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER }
     private val contentScroll = ScrollView(activity).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER }
 
     /** Mockup `.ks-page`: header fixed, rail and panel each scroll on their own, so every submenu is one tap away. */
@@ -75,9 +77,15 @@ class SettingsPanel(
         built = true; host.removeAllViews()
         val pad = if (short) 12 else 18
         dynamic.setPadding(ui.px(pad), ui.px(pad), ui.px(pad), ui.px(pad))
-        dynamic.addView(header(), ui.lp(-1, -2))
-        dynamic.addView(ui.row(railScroll.also { it.layoutParams = ui.lp(ui.px(if (short) 168 else 188), -1) }, contentScroll.also { it.layoutParams = ui.lp(0, -1, start = 14, weight = 1f) }, gravity = Gravity.TOP),
-            ui.lp(-1, 0, top = if (short) 10 else 15, weight = 1f))
+        if (short) {
+            // Short landscape: submenu becomes one 48dp tab row beside the title, so the panel gets the full width and height.
+            dynamic.addView(ui.row(header().also { it.layoutParams = ui.lp(-2, -2) }, railH.also { it.layoutParams = ui.lp(0, -2, start = 14, weight = 1f) }, gravity = Gravity.CENTER_VERTICAL), ui.lp(-1, -2))
+            dynamic.addView(contentScroll.also { it.layoutParams = ui.lp(-1, 0, top = 10, weight = 1f) })
+        } else {
+            dynamic.addView(header(), ui.lp(-1, -2))
+            dynamic.addView(ui.row(railScroll.also { it.layoutParams = ui.lp(ui.px(188), -1) }, contentScroll.also { it.layoutParams = ui.lp(0, -1, start = 14, weight = 1f) }, gravity = Gravity.TOP),
+                ui.lp(-1, 0, top = 15, weight = 1f))
+        }
         host.addView(dynamic, FrameLayout.LayoutParams(-1, -1))
     }
 
@@ -97,21 +105,22 @@ class SettingsPanel(
     )
 
     private fun sectionRail(state: SettingsState): View {
-        val column = ui.column()
+        val column = if (short) ui.row() else ui.column()
         sections.filter { it.value in state.sections }.forEachIndexed { index, section ->
             val on = state.section == section.value
             val item = ui.row(
                 ui.icon(section.icon, if (on) R.color.leaf else R.color.ks_nav_text, 18),
-                ui.text(section.label, 12, if (on) R.color.ink else R.color.ks_nav_text, if (on) 800 else 600).also { it.layoutParams = ui.lp(0, -2, start = 10, weight = 1f) },
+                ui.text(section.label, 12, if (on) R.color.ink else R.color.ks_nav_text, if (on) 800 else 600).also { it.layoutParams = if (short) ui.lp(-2, -2, start = 8) else ui.lp(0, -2, start = 10, weight = 1f) },
             ).apply {
-                minimumHeight = ui.px(48); setPadding(ui.px(13), 0, ui.px(13), 0)
+                minimumHeight = ui.px(48); setPadding(ui.px(if (short) 12 else 13), 0, ui.px(if (short) 14 else 13), 0)
                 background = ui.shape(if (on) R.color.ks_nav_on else R.color.ks_nav_bg, radius = 11)
                 isClickable = true; isFocusable = true; contentDescription = "Buka ${section.label}"
                 setOnClickListener { controller.section(section.value) }
             }
-            column.addView(item, ui.lp(-1, ui.px(if (short) 48 else 52), top = if (index == 0) 0 else if (short) 2 else 5))
+            if (short) column.addView(item, ui.lp(-2, ui.px(48), start = if (index == 0) 0 else 4))
+            else column.addView(item, ui.lp(-1, ui.px(52), top = if (index == 0) 0 else 5))
         }
-        return column.apply { background = ui.shape(R.color.ks_nav_bg, R.color.ks_panel_line, 15); setPadding(ui.px(8), ui.px(8), ui.px(8), ui.px(8)); layoutParams = FrameLayout.LayoutParams(-1, -2) }
+        return column.apply { background = ui.shape(R.color.ks_nav_bg, R.color.ks_panel_line, 15); setPadding(ui.px(if (short) 4 else 8), ui.px(if (short) 4 else 8), ui.px(if (short) 4 else 8), ui.px(if (short) 4 else 8)); layoutParams = FrameLayout.LayoutParams(if (short) -2 else -1, -2) }
     }
 
     private fun content(state: SettingsState): View {
@@ -241,22 +250,22 @@ class SettingsPanel(
     }
 
     /** Popup with pinned footer: secondary left, main action right, error line above it. */
-    private fun open(title: String, subtitle: String, body: List<View>, action: String, onSave: () -> Unit) {
+    private fun open(title: String, subtitle: String, body: List<View>, action: String, widthDp: Int = 520, onSave: () -> Unit) {
         dismiss()
         val state = controller.state
         doneAtOpen = state.done; controller.clearFormError()
-        val error = ui.text("", 11, R.color.pos_red_text, 700).also { formError = it; it.layoutParams = ui.lp(-1, -2) }
+        val error = ui.text("", 11, R.color.pos_red_text, 700).also { formError = it; it.visibility = View.GONE; it.layoutParams = ui.lp(-1, -2) }
         val save = solid(action) { onSave() }.also { primary = it }
         val footer = ui.column(
             error,
-            ui.row(ui.spacer(), outline("Batal") { dismiss() }, save).also { it.layoutParams = ui.lp(-1, -2, top = 8) },
-        ).apply { setPadding(ui.px(22), ui.px(12), ui.px(22), ui.px(14)) }
+            ui.row(ui.spacer(), outline("Batal") { dismiss() }, save).also { it.layoutParams = ui.lp(-1, -2, top = 4) },
+        ).apply { setPadding(ui.px(22), ui.px(8), ui.px(22), ui.px(10)) }
         val content = ui.column(
             ui.modalHeader(ui.text(title, 22, R.color.ink, 900, lh = 1.2f)) { dismiss() },
             *listOfNotNull(subtitle.takeIf(String::isNotEmpty)?.let { ui.text(it, 12, R.color.muted).also { v -> v.layoutParams = ui.lp(-2, -2, top = 2) } }).toTypedArray(),
             *body.toTypedArray(),
         ).apply { setPadding(ui.px(22), ui.px(18), ui.px(22), ui.px(8)) }
-        dialog = ui.dialog(content, 520, pinned = footer).also {
+        dialog = ui.dialog(content, widthDp, pinned = footer).also {
             it.setOnDismissListener { d -> if (d === dialog) { dialog = null; formError = null; primary = null } }
             it.show()
         }
@@ -359,15 +368,14 @@ class SettingsPanel(
                 ui.text(if (state.online) "Data siap dikirim" else "Transaksi tunai tetap dapat dicatat", 11, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 3) },
             ).also { it.layoutParams = ui.lp(0, -2, start = 12, weight = 1f) },
         )
-        fun stat(n: Int, label: String, start: Int) = ui.column(ui.text("$n", 25, R.color.ink, 900), ui.text(label, 11, R.color.muted))
-            .apply { background = ui.shape(R.color.ks_value_bg, radius = 14); setPadding(ui.px(12), ui.px(12), ui.px(12), ui.px(12)); minimumHeight = ui.px(48); contentDescription = "$n $label"; layoutParams = ui.lp(0, -2, start = start, weight = 1f) }
-        val stats = ui.row(stat(waiting, "Menunggu", 0), stat(done, "Berhasil", 12), stat(conflict, "Perlu admin", 12))
-        val actions = ui.row(
-            ui.button(if (state.syncing) "Menyinkronkan…" else "Sinkronkan", 12, R.color.paper, R.color.leaf, radius = 11, padH = 18, padV = 10) { if (!state.syncing) controller.syncNow() }
-                .also { it.layoutParams = ui.lp(-2, ui.px(48)); it.isEnabled = !state.syncing; it.alpha = if (state.syncing) .6f else 1f },
-            outline("Catatan kertas") { paperForm() },
-        )
-        val list = if (state.jobs.isEmpty()) ui.emptyState(R.drawable.ic_cloud_check, "Semua data tersinkron", "Tidak ada transaksi yang menunggu pengiriman.", ui.px(160))
+        fun stat(n: Int, label: String, start: Int) = ui.row(ui.text("$n", 22, R.color.ink, 900), ui.text(label, 11, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, start = 8) }, gravity = Gravity.CENTER_VERTICAL)
+            .apply { background = ui.shape(R.color.ks_value_bg, radius = 14); setPadding(ui.px(12), ui.px(6), ui.px(12), ui.px(6)); minimumHeight = ui.px(48); contentDescription = "$n $label"; layoutParams = ui.lp(0, -2, start = start, weight = 1f) }
+        val stats = ui.row(stat(waiting, "Menunggu", 0), stat(done, "Berhasil", 8), stat(conflict, "Perlu admin", 8))
+        val sendBtn = ui.button(if (state.syncing) "Menyinkronkan…" else "Sinkronkan", 12, R.color.paper, R.color.leaf, radius = 11, padH = 18, padV = 10) { if (!state.syncing) controller.syncNow() }
+            .also { it.layoutParams = ui.lp(-2, ui.px(48), start = 8); it.isEnabled = !state.syncing; it.alpha = if (state.syncing) .6f else 1f }
+        // Status and both actions share one row: the job list below gets the height.
+        val head = ui.row(device.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, outline("Catatan kertas") { paperForm() }, sendBtn, gravity = Gravity.CENTER_VERTICAL)
+        val list = if (state.jobs.isEmpty()) ui.emptyState(R.drawable.ic_cloud_check, "Semua data tersinkron", "Tidak ada transaksi yang menunggu pengiriman.", ui.px(120))
         else ui.column(*state.jobs.map { j ->
             ui.row(
                 ui.column(ui.text(friendlyRef(j.ref), 12, R.color.ink, 800), ui.text("${j.reason} · ${ui.rupiah(j.amountRp)}", 10, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 3) }).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
@@ -375,10 +383,9 @@ class SettingsPanel(
             ).apply { setPadding(0, ui.px(13), 0, ui.px(13)); minimumHeight = ui.px(48) }
         }.toTypedArray())
         return panel("Sinkronisasi", ui.column(
-            device.also { it.layoutParams = ui.lp(-1, -2) },
-            stats.also { it.layoutParams = ui.lp(-1, -2, top = 12) },
-            actions.also { it.layoutParams = ui.lp(-1, -2, top = 20) },
-            list.also { it.layoutParams = ui.lp(-1, -2, top = 14) },
+            head.also { it.layoutParams = ui.lp(-1, -2) },
+            stats.also { it.layoutParams = ui.lp(-1, -2, top = 10) },
+            list.also { it.layoutParams = ui.lp(-1, -2, top = 8) },
         ))
     }
 
@@ -388,17 +395,25 @@ class SettingsPanel(
         val time = field("JJ:MM", "Waktu kejadian", java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))).also { it.inputType = InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_TIME }
         val amount = field("0", "Nominal", numeric = true)
         val note = field("Cocokkan agar tidak mengulang pesanan online", "Rincian item dan nomor pesanan asli").also {
-            it.setSingleLine(false); it.minLines = 2; it.gravity = Gravity.TOP; it.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            it.setSingleLine(false); it.minLines = 1; it.minimumHeight = ui.px(48); it.gravity = Gravity.TOP; it.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             it.layoutParams = ui.lp(-1, -2, top = 6)
         }
         var method = "Tunai"
-        fun half(label: String, view: View, start: Int) = ui.column(caption(label), view).also { it.layoutParams = ui.lp(0, -2, start = start, weight = 1f) }
-        open("Catatan transaksi kertas", "", listOf(
-            caption("Nomor unik kertas"), code,
-            ui.row(half("Waktu kejadian", time, 0), half("Metode", choices(listOf("Tunai" to "Tunai", "QRIS belum sah" to "QRIS belum sah"), method) { method = it }, 12), gravity = Gravity.TOP).also { it.layoutParams = ui.lp(-1, -2) },
-            caption("Nominal (Rp)"), amount,
-            caption("Rincian item & nomor pesanan asli"), note,
-        ), "Simpan untuk pencocokan") { controller.savePaper(code.text.toString(), amount.text.toString(), method, time.text.toString(), note.text.toString()) }
+        fun cell(label: String, view: View, start: Int) = ui.column(caption(label).also { it.layoutParams = ui.lp(-1, -2, top = 8) }, view).also { it.layoutParams = ui.lp(0, -2, start = start, weight = 1f) }
+        val methods = choices(listOf("Tunai" to "Tunai", "QRIS belum sah" to "QRIS belum sah"), method) { method = it }.also { it.layoutParams = ui.lp(-1, -2, top = 6) }
+        // Two columns keep every field on screen at once; short phones use three plus a note beside the method, so nothing needs a scroll.
+        val rows = if (short) {
+            note.layoutParams = ui.lp(-1, ui.px(48), top = 6)
+            listOf(
+                ui.row(cell("Nomor unik kertas", code, 0), cell("Waktu kejadian", time, 8), cell("Nominal (Rp)", amount, 8), gravity = Gravity.TOP).also { it.layoutParams = ui.lp(-1, -2) },
+                ui.row(cell("Metode", methods, 0), cell("Rincian item & nomor pesanan asli", note, 8), gravity = Gravity.TOP).also { it.layoutParams = ui.lp(-1, -2) },
+            )
+        } else listOf(
+            ui.row(cell("Nomor unik kertas", code, 0), cell("Waktu kejadian", time, 12), gravity = Gravity.TOP).also { it.layoutParams = ui.lp(-1, -2) },
+            ui.row(cell("Nominal (Rp)", amount, 0), cell("Metode", methods, 12), gravity = Gravity.TOP).also { it.layoutParams = ui.lp(-1, -2) },
+            caption("Rincian item & nomor pesanan asli").also { it.layoutParams = ui.lp(-1, -2, top = 8) }, note,
+        )
+        open("Catatan transaksi kertas", "", rows, "Simpan untuk pencocokan", 620) { controller.savePaper(code.text.toString(), amount.text.toString(), method, time.text.toString(), note.text.toString()) }
     }
 
     private fun rowValue(label: String, value: String): View = ui.row(

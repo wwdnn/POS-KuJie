@@ -137,11 +137,11 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
             val cats = state.catalog.categories.map { it.id to it.name }
             val works = state.workChoices.map { it.id to it.name }
             fun stack(vararg v: View) = ui.column(*v.onEachIndexed { i, view -> (view.layoutParams as? LinearLayout.LayoutParams ?: ui.lp(-1, -2)).also { lp -> lp.topMargin = ui.px(if (i % 2 == 0 && i > 0) 10 else if (i > 0) 6 else 0); view.layoutParams = lp } })
-            val left = stack(label("Nama menu", "Wajib"), name, label("Harga dasar"), priceBox)
-            val right = stack(label("Deskripsi"), desc, label("Urutan tampil"), order)
+            // One row of four columns when wide: with the keyboard up the dialog body is ~84dp tall, so one row is the only way to show 3+ fields.
+            val columns = listOf(stack(label("Nama menu", "Wajib"), name) to 1.5f, stack(label("Harga dasar"), priceBox) to 1.2f, stack(label("Urutan tampil"), order) to 0.8f, stack(label("Deskripsi"), desc) to 1.5f)
             price.minHeight = ui.px(44)
-            val fields = if (wide()) ui.row(left.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, right.also { it.layoutParams = ui.lp(0, -2, start = 12, weight = 1f) }, gravity = Gravity.TOP)
-                else ui.column(left, right.also { it.layoutParams = ui.lp(-1, -2, top = 10) })
+            val fields = if (wide()) ui.row(*columns.mapIndexed { i, (v, w) -> v.also { it.layoutParams = ui.lp(0, -2, start = if (i == 0) 0 else 8, weight = w) } }.toTypedArray(), gravity = Gravity.TOP)
+                else ui.column(*columns.mapIndexed { i, (v, _) -> v.also { it.layoutParams = ui.lp(-1, -2, top = if (i == 0) 0 else 10) } }.toTypedArray())
             content.addView(plain(fields))
             content.addView(section("Pengelompokan", label("Kategori", "Pilih 1"), chipRow(cats, { setOf(d.categoryId) }, true) { d = d.copy(categoryId = it.first()) },
                 label("Dikerjakan oleh", "Pilih 1"), chipRow(works, { setOf(d.workGroupId) }, true) { d = d.copy(workGroupId = it.first()) }), ui.lp(-1, -2, top = 10))

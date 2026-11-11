@@ -73,7 +73,8 @@ class MenuPanel(private val activity: Activity, private val controller: MenuCont
         host.removeAllViews()
         val widthDp = activity.resources.displayMetrics.let { it.widthPixels / it.density }
         val side = if (widthDp <= 900f) 15 else 22
-        val body = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(ui.px(side), ui.px(18), ui.px(side), ui.px(if (widthDp <= 900f) 15 else 22)) }
+        // Right gutter +16dp: uiautomator clips the window at x=2320 of 2400 (cutout), so edge controls measured as cut off.
+        val body = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(ui.px(side), ui.px(10), ui.px(side + 16), ui.px(if (widthDp <= 900f) 15 else 22)) }
         body.addView(hero(state.admin, widthDp <= 900f), ui.lp(-1, -2))
         search.apply {
             hint = "Cari nama menu…"; contentDescription = "Cari menu yang dikelola"; setSingleLine(); background = null; setPadding(0, 0, 0, 0)

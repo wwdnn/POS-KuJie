@@ -203,10 +203,12 @@ class QueuePanel(
         }
         val receiptAction = PrintJobRules.ticketAction(printState.jobs, entry.order.id, null)
         val receiptBtn = PrintStatus.button(if (receiptAction == TicketAction.REPRINT) "CETAK ULANG struk" else "Cetak struk", PrintStatus.blocked(actions.printer()), receiptAction == TicketAction.BUSY)
-        val receipt = ui.button(receiptBtn.label, 12, R.color.leaf, R.color.paper, R.color.kq_icon_btn_line, radius = 12, padH = 14, padV = 10) {
+        val receipt = ui.button(receiptBtn.label, 12, R.color.paper, R.color.leaf, radius = 12, padH = 14, padV = 10) {
             if (receiptBtn.pair) actions.openBluetoothSettings() else actions.receipt(entry.order.id, entry.order.code, "")
         }.apply { minimumHeight = ui.px(48); contentDescription = if (receiptBtn.pair) "Pasangkan printer di pengaturan Bluetooth" else "Cetak struk pelanggan ${entry.code}"; isEnabled = receiptBtn.enabled; alpha = if (isEnabled) 1f else .6f }
-        val foot = ui.row(problem, ui.spacer(), receipt.also { it.layoutParams = ui.lp(-2, ui.px(48)) }).apply {
+        val blockedText = PrintStatus.blocked(actions.printer())?.text
+        val mid: View = if (blockedText == null) ui.spacer() else ui.text(blockedText, 10, R.color.pos_red_text, 700, Gravity.END or Gravity.CENTER_VERTICAL).apply { maxLines = 3; layoutParams = ui.lp(0, -2, start = 8, weight = 1f) }
+        val foot = ui.row(problem, mid, receipt.also { it.layoutParams = ui.lp(-2, ui.px(48), start = 8) }).apply {
             background = ui.shape(R.color.paper); setPadding(ui.px(13), ui.px(7), ui.px(13), ui.px(7))
         }
         frame.addView(head, ui.lp(-1, -2))
@@ -232,7 +234,7 @@ class QueuePanel(
             layoutParams = ui.lp(ui.px(48), ui.px(48), start = 8)
         })
         val col = ui.column(head.also { it.layoutParams = ui.lp(-1, -2) })
-        col.addView(ticketControls(entry, g), ui.lp(-1, -2, top = 8))
+        ticketControls(entry, g)?.let { col.addView(it, ui.lp(-1, -2, top = 8)) }
         g.items.forEachIndexed { idx, item ->
             if (idx > 0 || !g.delivered && !g.done) col.addView(View(activity).apply { setBackgroundColor(ui.color(R.color.kq_group_line)) }, ui.lp(-1, 1, top = if (idx == 0) 8 else 0))
             val text = ui.column(ui.text("${item.quantity}× ${item.name}", 12, R.color.ink, 700, lh = 1.4f), ui.text(item.note, 10, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 3) })
@@ -263,7 +265,7 @@ class QueuePanel(
     // ---------- tiket kerja (FR46-FR49, FR74)
 
     /** Handover status comes ONLY from the stored job: printed, manual, check-paper or failed. Never auto-reprints. */
-    private fun ticketControls(entry: QueueEntry, g: QueueGroup): View {
+    private fun ticketControls(entry: QueueEntry, g: QueueGroup): View? {
         val jobs = printState.jobs
         val id = g.progress.groupId
         val handover = PrintJobRules.handover(jobs, entry.order.id, id)
@@ -290,6 +292,8 @@ class QueuePanel(
                 .apply { minimumHeight = ui.px(48) }.also { it.layoutParams = ui.lp(0, ui.px(48), start = 8, weight = 1f) })
             return ui.column(note.also { it.layoutParams = ui.lp(-1, -2) }, buttons.also { it.layoutParams = ui.lp(-1, -2, top = 6) })
         }
+        // Printer not paired: the footer carries the one message and the one "Pasangkan printer" button, so the group stays short.
+        if (btn.pair && handover == Handover.NONE) return null
         // One row: status text left, print button right; saves a line of height in the short detail panel.
         return ui.row(note.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, printButton.also { it.layoutParams = ui.lp(-2, ui.px(48), start = 8) })
     }

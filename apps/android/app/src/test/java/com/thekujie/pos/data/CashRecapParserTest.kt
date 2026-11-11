@@ -21,4 +21,11 @@ class CashRecapParserTest {
     @Test fun emptyAccountsIsNotAnError() {
         assertEquals(0, ApiParsers.cashRecap(JSONObject("""{"data":{"from":"a","to":"b","accounts":null}}""")).accounts.size)
     }
+
+    @Test fun differenceComparesCountWithExpected() {
+        // Counted 1.000 when stored difference was 0; 1.000 moved in later, so expected is 2.000.
+        val a = com.thekujie.pos.domain.CashRecapAccount("cafe", "Kas kafe", "cafe", 0, 2000, 0, 2000, 1000, 0)
+        assertEquals(-1000L, com.thekujie.pos.domain.CashRules.recapDifference(a))
+        assertEquals(5L, com.thekujie.pos.domain.CashRules.recapDifference(a.copy(countedRp = null, differenceRp = 5)))
+    }
 }

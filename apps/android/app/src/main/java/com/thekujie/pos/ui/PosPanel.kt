@@ -99,12 +99,12 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         cardArtDp = (((gridDp - 11 * (columns - 1)) / columns - 20) * 0.75f).coerceIn(100f, 168f).toInt().let { if (dm.heightPixels / dm.density < 480f) minOf(it, 72) else it }
         // Short phones: tighter chrome. The menu column scrolls on its own; the cart fills the viewport so total and pay stay pinned.
         short = dm.heightPixels / dm.density < 480f
-        val top = if (short) 8 else 18
-        body.setPadding(ui.px(side), ui.px(top), ui.px(side), ui.px(if (short) 8 else if (compact) 15 else 22))
+        val top = if (short) 4 else 12
+        body.setPadding(ui.px(side), ui.px(top), ui.px(side), ui.px(if (short) 4 else if (compact) 15 else 22))
         body.orientation = LinearLayout.VERTICAL
-        val menuScroll = ScrollView(activity).apply { isVerticalScrollBarEnabled = false; addView(left(state)) }
+        val menuScroll = left(state)
         // Short phones: the session banner sits above the menu only, so the cart gets the full height.
-        val leftPane = ui.column().apply { if (!short) addView(sessionBar(state), ui.lp(-1, -2)); addView(menuScroll, ui.lp(-1, 0, top = if (short) 0 else 12, weight = 1f)) }
+        val leftPane = ui.column().apply { addView(menuScroll, ui.lp(-1, 0, weight = 1f)) }
         val panes = ui.row(leftPane.also { it.layoutParams = ui.lp(0, -1, weight = 1f) }, cart(state).also { it.layoutParams = ui.lp(ui.px(cartDp), -1, start = 18) }, gravity = Gravity.TOP)
         body.addView(panes, ui.lp(-1, 0, weight = 1f))
         syncDialogs(state)
@@ -159,13 +159,20 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         val box = ui.row(icon(R.drawable.ic_search, R.color.ink, 19), search.also { }, gravity = Gravity.CENTER_VERTICAL).apply {
             background = ui.shape(R.color.paper, R.color.line, 14); setPadding(ui.px(12), 0, ui.px(12), 0); ui.focusOnTap(this, search)
         }
-        (box.getChildAt(1)).layoutParams = ui.lp(0, -2, start = 8, weight = 1f)
-        // Short phones: session banner shares one 48dp row with the search box; menu cards are low so two+ rows show with prices.
-        if (short) column.addView(ui.row(box.also { it.layoutParams = ui.lp(0, ui.px(48), weight = 1f) }, sessionBar(state).also { it.layoutParams = ui.lp(-2, ui.px(48), start = 8) }), ui.lp(-1, -2))
-        else column.addView(box, ui.lp(-1, ui.px(48)))
-        column.addView(ui.chips(listOf("" to "Semua") + state.catalog.categories.map { it.id to it.name }, state.categoryId) { controller.selectCategory(it) }, ui.lp(-1, -2, top = if (short) 0 else 14))
-        column.addView(grid(state).also { if (!short) it.minimumHeight = ui.px(442) }, ui.lp(-1, -2, top = if (short) 4 else 14))
-        column.addView(ui.pager(state.menu.size, state.page, pageSize, 16) { controller.selectPage(it) })
+        (box.getChildAt(1)).layoutParams = ui.lp(0, -1, start = 8, weight = 1f)
+        search.gravity = Gravity.CENTER_VERTICAL
+        // Short phones: banner shares the 48dp search row; chips (+ pager when wide enough) share one row; only the grid scrolls.
+        val pageChips = ui.chips(listOf("" to "Semua") + state.catalog.categories.map { it.id to it.name }, state.categoryId) { controller.selectCategory(it) }
+        val pager = ui.pager(state.menu.size, state.page, pageSize, if (short) 0 else 16, compact = short) { controller.selectPage(it) }
+        val top = ui.row(box.also { it.layoutParams = ui.lp(0, ui.px(48), weight = 1f) }, sessionBar(state).also { it.layoutParams = ui.lp(-2, ui.px(48), start = 8) })
+        column.addView(top, ui.lp(-1, -2))
+        if (short) column.addView(ui.row(pageChips.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, pager.also { it.layoutParams = ui.lp(-2, -2, start = 8) }), ui.lp(-1, -2))
+        else column.addView(pageChips, ui.lp(-1, -2, top = if (short) 0 else 6))
+        // Header (search/chips) stays fixed; only the grid scrolls, so the last row can always be reached.
+        val gridColumn = ui.column(grid(state).also { if (!short) it.minimumHeight = ui.px(442) })
+        if (!short) gridColumn.addView(pager)
+        gridColumn.setPadding(0, 0, 0, ui.px(4))
+        column.addView(ScrollView(activity).apply { isVerticalScrollBarEnabled = false; addView(gridColumn) }, ui.lp(-1, 0, top = if (short) 4 else 6, weight = 1f))
         return column
     }
 
@@ -174,17 +181,12 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
             icon(R.drawable.ic_check_circle, R.color.pos_session_text, 15),
             ui.text(if (state.accepting) "Menerima pesanan" else "Pemesanan dihentikan", 11, R.color.pos_session_text, 800).also { it.layoutParams = ui.lp(-2, -2, start = 6) },
         )
-        val sub = ui.text("Kas awal " + ui.rupiah(state.openingCashRp), 11, R.color.pos_session_sub)
-        if (short) return label.apply {
-            background = ui.shape(R.color.pos_session_bg, R.color.pos_session_line, 11); setPadding(ui.px(10), 0, ui.px(10), 0); minimumHeight = ui.px(48)
+        // Narrow screens: icon-only banner (48dp square) so the search box keeps its width.
+        if (activity.resources.displayMetrics.let { it.widthPixels / it.density < 700f }) (label.getChildAt(1) as TextView).visibility = View.GONE
+        return label.apply {
+            background = ui.shape(R.color.pos_session_bg, R.color.pos_session_line, 11); setPadding(ui.px(10), 0, ui.px(10), 0); minimumHeight = ui.px(48); minimumWidth = ui.px(48)
             isClickable = true; setOnClickListener { SessionDialogs(activity, { controller.startClosing() }, {}, { controller.confirmSwitch() }).info(controller.state) }
             contentDescription = "Detail sesi dan closing. Kas awal " + ui.rupiah(state.openingCashRp)
-        }
-        return ui.row(label, ui.spacer(), sub.also { it.layoutParams = ui.lp(-2, -2, start = 12) }, icon(R.drawable.ic_chevron_right, R.color.pos_session_text, 15).also { it.layoutParams = ui.lp(ui.px(15), ui.px(15), start = 12) }).apply {
-            background = ui.shape(R.color.pos_session_bg, R.color.pos_session_line, 11)
-            setPadding(ui.px(12), ui.px(if (short) 4 else 9), ui.px(12), ui.px(if (short) 4 else 9)); minimumHeight = ui.px(48)
-            isClickable = true; setOnClickListener { SessionDialogs(activity, { controller.startClosing() }, {}, { controller.confirmSwitch() }).info(controller.state) }
-            contentDescription = "Detail sesi dan closing"
         }
     }
 
@@ -223,13 +225,13 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
             val showArt = thumbs
             (badge.parent as? ViewGroup)?.removeView(badge)
             val info = ui.column(
-                ui.text(entry.name, 12, R.color.ink, 900, lh = 1.2f).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END; minLines = 2; layoutParams = ui.lp(-1, -2) },
-                ui.row(ui.text(ui.rupiah(entry.priceRp), 13, R.color.pos_price, 900).also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, if (entry.available) plus.also { it.layoutParams = ui.lp(ui.px(27), ui.px(27)) } else badge).also { it.layoutParams = ui.lp(-1, -2, top = 2) },
+                ui.text(entry.name, 12, R.color.ink, 900, lh = 1.2f).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; layoutParams = ui.lp(-1, -2) },
+                ui.row(ui.text(ui.rupiah(entry.priceRp), 13, R.color.pos_price, 900).also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, if (entry.available) plus.also { it.layoutParams = ui.lp(ui.px(22), ui.px(22)) } else badge).also { it.layoutParams = ui.lp(-1, -2, top = 0) },
             )
-            val line = ui.row(*(if (showArt) arrayOf(art.also { it.layoutParams = ui.lp(ui.px(56), ui.px(56)) }) else emptyArray()), info.also { it.layoutParams = ui.lp(0, -2, start = if (showArt) 8 else 0, weight = 1f) })
+            val line = ui.row(*(if (showArt) arrayOf(art.also { it.layoutParams = ui.lp(ui.px(36), ui.px(36)) }) else emptyArray()), info.also { it.layoutParams = ui.lp(0, -2, start = if (showArt) 8 else 0, weight = 1f) })
             return line.apply {
-                background = ui.shape(R.color.paper, R.color.pos_card_line, 14); setPadding(ui.px(8), ui.px(8), ui.px(8), ui.px(8))
-                alpha = if (entry.available) 1f else 0.55f; minimumHeight = ui.px(72)
+                background = ui.shape(R.color.paper, R.color.pos_card_line, 14); setPadding(ui.px(8), ui.px(5), ui.px(8), ui.px(5))
+                alpha = if (entry.available) 1f else 0.55f; minimumHeight = ui.px(48)
                 isClickable = entry.available; contentDescription = "${entry.name}, ${ui.rupiah(entry.priceRp)}"
                 setOnClickListener { controller.openItem(entry) }
             }
@@ -257,7 +259,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
             ui.text("${state.itemCount} item", 10, R.color.pos_session_text, 800).apply {
                 background = ui.shape(R.color.pos_pill_bg, radius = 8); setPadding(ui.px(8), ui.px(5), ui.px(8), ui.px(5)); layoutParams = ui.lp(-2, -2, start = 8)
             },
-        ).apply { setBackgroundColor(ui.color(R.color.pos_cart_head)); setPadding(ui.px(16), ui.px(if (short) 8 else 14), ui.px(16), ui.px(if (short) 8 else 14)) }
+        ).apply { setBackgroundColor(ui.color(R.color.pos_cart_head)); setPadding(ui.px(16), ui.px(if (short) 4 else 14), ui.px(16), ui.px(if (short) 4 else 14)) }
 
         val segment = ui.row(
             segmentButton("Dine in", R.drawable.ic_utensils, !state.takeaway) { controller.toggleTakeaway(false) },
@@ -272,14 +274,14 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
             addView(segment, ui.lp(-1, -2, top = if (short) 0 else 7))
         }
         val lines = ui.column()
-        if (state.cart.isEmpty()) lines.addView(ui.emptyState(R.drawable.ic_bag, "Belum ada pesanan", "Pilih menu di sebelah kiri untuk mulai.", if (short) 100 else 220).also { if (short) it.setPadding(0, ui.px(6), 0, ui.px(6)) }, ui.lp(-1, -2, top = 10))
+        if (state.cart.isEmpty()) lines.addView(ui.emptyState(R.drawable.ic_bag, "Belum ada pesanan", "Pilih menu di sebelah kiri untuk mulai.", if (short) 0 else 220, small = short).also { if (short) it.setPadding(ui.px(4), ui.px(6), ui.px(4), ui.px(6)) }, ui.lp(-1, -2, top = if (short) 0 else 10))
         state.cart.forEachIndexed { i, line -> lines.addView(lineView(i, line), ui.lp(-1, -2, top = 0)) }
         if (state.cart.isNotEmpty() && !short) lines.addView(ui.text("Jumlah bisa diketik langsung pada kotak biru.", 11, R.color.muted), ui.lp(-1, -2, top = 6))
-        val scroll = ScrollView(activity).apply { isVerticalScrollBarEnabled = false; setPadding(0, ui.px(10), 0, 0); clipToPadding = false; addView(lines) }
+        val scroll = ScrollView(activity).apply { isVerticalScrollBarEnabled = false; setPadding(0, ui.px(if (short) 6 else 10), 0, 0); clipToPadding = false; addView(lines) }
 
         val totals = state.totals
-        val total = ui.column(
-            ui.row(ui.text("Total tagihan", 15, R.color.ink, 900), ui.spacer(), ui.text(ui.rupiah(totals.afterRp), if (short) 19 else 23, R.color.ink, 900)),
+        val total = if (short) ui.column(ui.text("Total tagihan", 11, R.color.muted, 800, lh = 1.2f), ui.text(ui.rupiah(totals.afterRp), 20, R.color.ink, 900, lh = 1.2f)) else ui.column(
+            ui.row(ui.text("Total tagihan", 15, R.color.ink, 900), ui.spacer(), ui.text(ui.rupiah(totals.afterRp), 23, R.color.ink, 900)),
         )
         if (state.takeaway && state.settings.takeawayFeeRp > 0) total.addView(extra("Biaya takeaway · 1× per pesanan", ui.rupiah(state.settings.takeawayFeeRp)), ui.lp(-1, -2, top = 4))
         if (totals.deltaRp != 0L) total.addView(extra("Pembulatan", (if (totals.deltaRp > 0) "+" else "−") + ui.rupiah(kotlin.math.abs(totals.deltaRp))), ui.lp(-1, -2, top = 4))
@@ -288,12 +290,18 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
             alpha = if (isEnabled) 1f else 0.45f
         }
 
+        val bottom: View = if (short) ui.row(
+            total.apply { setPadding(0, 0, 0, 0) }.also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
+            pay.also { it.layoutParams = ui.lp(ui.px(124), ui.px(48), start = 8) },
+        ).apply { setPadding(0, ui.px(4), 0, 0) } else ui.column(
+            total.apply { setPadding(0, ui.px(14), 0, ui.px(9)) }.also { it.layoutParams = ui.lp(-1, -2) },
+            pay.also { it.layoutParams = ui.lp(-1, ui.px(48)) },
+        )
         val bodyColumn = ui.column(
             service.also { it.layoutParams = ui.lp(-1, -2) },
             scroll.also { it.layoutParams = ui.lp(-1, 0, weight = 1f) },
-            total.apply { setPadding(0, ui.px(if (short) 8 else 14), 0, ui.px(if (short) 6 else 9)); layoutParams = ui.lp(-1, -2) },
-            pay.also { it.layoutParams = ui.lp(-1, ui.px(48)) },
-        ).apply { setPadding(ui.px(16), ui.px(if (short) 8 else 14), ui.px(16), ui.px(if (short) 8 else 14)) }
+            bottom.also { it.layoutParams = ui.lp(-1, -2) },
+        ).apply { setPadding(ui.px(16), ui.px(if (short) 6 else 14), ui.px(16), ui.px(if (short) 6 else 14)) }
         // Divider above the total row (1px line, like the mockup border-top).
         return ui.column(head, bodyColumn.also { it.layoutParams = ui.lp(-1, 0, weight = 1f) }).apply {
             background = ui.shape(R.color.paper, R.color.pos_cart_line, 22); clipToOutline = true; outlineProvider = ui.roundOutline(22)
@@ -614,8 +622,12 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         private val error = ui.text("", 12, R.color.error)
         private val qrisError = ui.text("", 12, R.color.error)
         private val summary = ui.text("", 11, R.color.muted)
+        private val footerTotal = ui.text("", 12, R.color.muted, 800, lh = 1.2f)
+        private val footerTitle = ui.text("Pembayaran", 14, R.color.ink, 900, lh = 1.2f)
+        private var shortScreen = false
         private val total = ui.text("", 32, R.color.ink, 900)
         private lateinit var changeBox: View
+        private lateinit var sidePane: View
         private lateinit var cashFields: View
         private lateinit var qrisFields: View
         private lateinit var qrisOutcome: View
@@ -657,7 +669,17 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
             val methods = ui.row(cashTab.also { it.layoutParams = ui.lp(0, ui.px(49), weight = 1f) }, qrisTab.also { it.layoutParams = ui.lp(0, ui.px(49), start = 9, weight = 1f) })
 
             val field = moneyBox(money, 22) { controller.setTendered(it) }
-            cashFields = ui.column(
+            shortScreen = activity.resources.displayMetrics.let { it.heightPixels / it.density < 480f }
+            // Short screens: no label, field and quick amounts share one row so both stay above the keyboard.
+            money.contentDescription = "Uang tunai diterima"
+            cashFields = if (shortScreen) ui.column(
+                ui.row(
+                    field.also { it.layoutParams = ui.lp(0, ui.px(48), weight = 1f) },
+                    presets.also { it.layoutParams = ui.lp(-2, -2, start = 8) },
+                ),
+                error.also { it.layoutParams = ui.lp(-1, -2, top = 4); it.textSize = 11f },
+            ).apply { background = ui.shape(R.color.pos_input_bg, R.color.pos_blue_line, 15); setPadding(ui.px(10), ui.px(8), ui.px(10), ui.px(8)) }
+            else ui.column(
                 ui.text("Uang tunai diterima", 13, R.color.pos_qty_text, 800),
                 field.also { it.layoutParams = ui.lp(-1, ui.px(60), top = 8) },
                 presets.also { it.layoutParams = ui.lp(-1, -2, top = 10) },
@@ -714,10 +736,15 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
                 changeBox, qrisOutcome,
             ).apply { background = ui.shape(R.color.pos_pay_side_bg, R.color.pos_pay_side_line, 18); setPadding(ui.px(16), ui.px(16), ui.px(16), ui.px(16)) }
 
+            sidePane = side
             val grid = ui.row(leftSide.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, side.also { it.layoutParams = ui.lp(ui.px(240), -2, start = 20) }, gravity = Gravity.TOP)
             val content = ui.column(modalHeader(ui.text("Pembayaran", 23, R.color.ink, 900)) { controller.closePay() }, grid).apply { setPadding(ui.px(22), ui.px(22), ui.px(22), ui.px(8)) }
             // Primary action pinned right under the scrolling body: always visible, right-aligned.
-            val footer = ui.row(confirm.also { it.layoutParams = ui.lp(-2, ui.px(48)) }, gravity = Gravity.END or Gravity.CENTER_VERTICAL).apply { setPadding(ui.px(22), ui.px(6), ui.px(22), ui.px(12)) }
+            // Title + total live in the footer line too: the header collapses under the keyboard, this one never does.
+            val footer = ui.row(
+                ui.column(footerTitle.also { it.layoutParams = ui.lp(-2, -2) }, footerTotal.also { it.layoutParams = ui.lp(-2, -2) }).apply { visibility = if (shortScreen) View.VISIBLE else View.GONE }.also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
+                confirm.also { it.layoutParams = ui.lp(-2, ui.px(48)) }, gravity = Gravity.END or Gravity.CENTER_VERTICAL,
+            ).apply { setPadding(ui.px(22), ui.px(4), ui.px(22), ui.px(8)) }
             dialog = ui.dialog(content, 710, pinned = footer).apply { setOnCancelListener { controller.closePay() } }
         }
 
@@ -726,11 +753,13 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
             styleTab(cashTab, !qris); styleTab(qrisTab, qris)
             cashFields.visibility = if (qris) View.GONE else View.VISIBLE
             qrisFields.visibility = if (qris) View.VISIBLE else View.GONE
-            changeBox.visibility = if (qris) View.GONE else View.VISIBLE
+            changeBox.visibility = if (qris || shortScreen) View.GONE else View.VISIBLE
+            sidePane.visibility = if (shortScreen && !qris) View.GONE else View.VISIBLE
             qrisOutcome.visibility = if (qris) View.VISIBLE else View.GONE
             val due = state.dueRp
             summary.text = "${if (state.takeaway) "Takeaway" else "Dine in"} · ${state.itemCount} item"
-            total.text = ui.rupiah(due)
+            total.text = ui.rupiah(due); footerTitle.text = "Pembayaran · Total " + ui.rupiah(due)
+            footerTotal.text = summary.text
             if (qris) {
                 val check = state.qris
                 val shown = if (state.payError.isNotEmpty()) state.payError else check.error
@@ -753,6 +782,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
                 changeBox.background = ui.shape(if (short) R.color.pos_attention_bg else R.color.pos_change_bg, if (short) R.color.pos_amber_line else R.color.pos_change_line, 14)
                 val tone = ui.color(if (short) R.color.pos_attention_text else R.color.pos_change_text)
                 changeLabel.setTextColor(tone); change.setTextColor(tone)
+                footerTotal.text = summary.text.toString() + " · " + (if (short) "Kurang " else "Kembalian ") + (if (tendered == null || tendered <= 0) "—" else ui.rupiah(kotlin.math.abs(tendered - due)))
                 change.text = when { tendered == null || tendered <= 0 -> "—"; short -> ui.rupiah(due - tendered); else -> ui.rupiah(tendered - due) }
                 error.text = if (state.tenderedText.isNotEmpty() && tendered == 0L) "Nominal harus lebih dari Rp0." else if (short) "Kurang ${ui.rupiah(due - tendered!!)}." else if (state.busy) state.message else if (state.message.startsWith("Penjualan") || state.message.contains("gagal")) state.message else ""
                 confirm.text = "Konfirmasi pembayaran"

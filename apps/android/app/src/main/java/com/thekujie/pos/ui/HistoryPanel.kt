@@ -72,7 +72,7 @@ class HistoryPanel(
         host.removeAllViews()
         host.addView(ScrollView(activity).apply {
             isFillViewport = true; isVerticalScrollBarEnabled = false
-            addView(dynamic.apply { setPadding(ui.px(side), ui.px(18), ui.px(side), ui.px(side)) })
+            addView(dynamic.apply { setPadding(ui.px(side), ui.px(18), ui.px(side + 16), ui.px(side)) })
         }, FrameLayout.LayoutParams(-1, -1))
     }
 

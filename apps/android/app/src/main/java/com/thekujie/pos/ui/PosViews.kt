@@ -254,10 +254,10 @@ class PosUi(val context: Context) {
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
     }
 
-    fun emptyState(iconRes: Int, heading: String, message: String, minHeight: Int): View = column(
-        icon(iconRes, R.color.pos_session_text, 30).apply { background = shape(R.color.pos_chip_bg, radius = 32); setPadding(px(17), px(17), px(17), px(17)); layoutParams = lp(px(64), px(64)) },
-        text(heading, 16, R.color.ink, 900, Gravity.CENTER).also { it.layoutParams = lp(-2, -2, top = 12) },
-        text(message, 12, R.color.muted, 400, Gravity.CENTER).also { it.layoutParams = lp(-2, -2, top = 4) },
+    fun emptyState(iconRes: Int, heading: String, message: String, minHeight: Int, small: Boolean = false): View = column(
+        icon(iconRes, R.color.pos_session_text, if (small) 18 else 30).apply { val p = if (small) 8 else 17; background = shape(R.color.pos_chip_bg, radius = 32); setPadding(px(p), px(p), px(p), px(p)); layoutParams = lp(px(if (small) 36 else 64), px(if (small) 36 else 64)) },
+        text(heading, if (small) 14 else 16, R.color.ink, 900, Gravity.CENTER).also { it.layoutParams = lp(-2, -2, top = if (small) 4 else 12) },
+        text(message, 12, R.color.muted, 400, Gravity.CENTER).also { it.layoutParams = lp(-2, -2, top = if (small) 0 else 4) },
     ).apply { gravity = Gravity.CENTER; minimumHeight = px(minHeight); background = shape(R.color.paper, R.color.line, 17) }
 
     /** Category/filter pills: [items] are id to label pairs. */
@@ -270,7 +270,7 @@ class PosUi(val context: Context) {
         return HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; addView(row) }
     }
 
-    fun pager(count: Int, page: Int, size: Int, topDp: Int, unit: String = "menu", onPage: (Int) -> Unit): View {
+    fun pager(count: Int, page: Int, size: Int, topDp: Int, unit: String = "menu", compact: Boolean = false, onPage: (Int) -> Unit): View {
         val pages = maxOf(1, (count + size - 1) / size)
         val from = if (count == 0) 0 else page * size + 1
         val numbers = row()
@@ -282,6 +282,12 @@ class PosUi(val context: Context) {
         numbers.addView(tall(square("‹", false, page > 0, page - 1).also { it.layoutParams = lp(px(35), px(35)) }), lp(-2, -2))
         for (i in 0 until pages) numbers.addView(tall(square("${i + 1}", i == page, true, i).also { it.layoutParams = lp(px(35), px(35)) }), lp(-2, -2))
         numbers.addView(tall(square("›", false, page < pages - 1, page + 1).also { it.layoutParams = lp(px(35), px(35)) }), lp(-2, -2))
+        if (compact && pages <= 1) return View(context).apply { visibility = View.GONE }
+        if (compact) return row(
+            tall(square("‹", false, page > 0, page - 1).also { it.layoutParams = lp(px(35), px(35)) }),
+            text("${page + 1}/$pages", 12, R.color.muted, 800, Gravity.CENTER).also { it.layoutParams = lp(px(36), -2) },
+            tall(square("›", false, page < pages - 1, page + 1).also { it.layoutParams = lp(px(35), px(35)) }),
+        )
         return row(text("$from–${minOf(count, (page + 1) * size)} dari $count $unit", 11, R.color.muted), spacer(), numbers).apply { setPadding(0, px(topDp), 0, 0) }
     }
 

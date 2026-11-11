@@ -62,6 +62,12 @@ object CashRules {
         )
     }
 
+    /**
+     * Selisih of one recap row. The server stores a count's difference at count time, so money moved afterwards left
+     * Seharusnya and Dihitung apart while Selisih stayed Rp0. Compare the latest count with the expected balance instead.
+     */
+    fun recapDifference(a: CashRecapAccount): Long = a.countedRp?.let { it - a.expectedRp } ?: a.differenceRp
+
     /** Recap totals for one place, or the whole recap when [placeId] is "all". Returns in, out. */
     fun recapTotals(recap: CashRecap, placeId: String): Pair<Long, Long> =
         if (placeId == "all") recap.inRp to recap.outRp else recap.accounts.filter { it.id == placeId }.let { a -> a.sumOf { it.inRp } to a.sumOf { it.outRp } }
