@@ -108,9 +108,13 @@ class CashController(
         background {
             runCatching { book.recap(from.takeIf { admin }, to.takeIf { admin }) }
                 .onSuccess { r -> update { it.copy(recap = r, recapBusy = false) } }
-                .onFailure { e -> update { it.copy(recapBusy = false, recapError = message(e, "Rekap memerlukan koneksi.")) } }
+                .onFailure { e -> update { it.copy(recapBusy = false, recapError = recapMessage(e)) } }
         }
     }
+    /** A route-less 404 (plain "404 page not found", no problem code) means the server build predates cash-recap. */
+    private fun recapMessage(e: Throwable): String =
+        if ((e as? com.thekujie.pos.data.ApiFailure)?.result.let { it is com.thekujie.pos.data.ApiResult.HttpError && it.status == 404 && it.code.isEmpty() }) "Server belum mendukung rekap. Perbarui server lalu coba lagi."
+        else message(e, "Rekap memerlukan koneksi.")
     fun clearRecap() = update { it.copy(recap = null, recapError = "", recapBusy = false) }
 
     /** Admin adds a place: [kind] bank, wallet or cafe; the opening balance (Rp0 allowed) is not income. */

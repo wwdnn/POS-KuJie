@@ -63,6 +63,8 @@ class MenuAdminRemote(private val remote: StaffRemoteDataSource) {
         return AdminCatalog(Catalog(categories, menus, groups.filter { it.active }), remote.adminWorkGroups().filter { it.active })
     }
 
+    fun workGroups() = remote.adminWorkGroups().filter { it.active }
+
     fun upload(photo: PickedPhoto): UploadedPhoto {
         val boundary = "kujie" + java.util.UUID.randomUUID().toString().replace("-", "")
         return client.call("POST", "/api/v1/admin/media", raw = MenuAdminJson.multipart(boundary, photo), contentType = "multipart/form-data; boundary=$boundary", parse = MenuAdminJson::upload).orThrow()

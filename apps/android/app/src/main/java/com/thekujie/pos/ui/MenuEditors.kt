@@ -85,10 +85,10 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
 
     private fun errorLine(text: String) = ui.text(text, 11, R.color.pos_red_text, 700).also { errorView = it; it.layoutParams = ui.lp(-1, -2) }
 
-    private fun btn(label: String, primary: Boolean, icon: Int? = null, onClick: () -> Unit): View {
-        val fg = if (primary) R.color.paper else R.color.pos_outline_text
+    private fun btn(label: String, primary: Boolean, icon: Int? = null, danger: Boolean = false, onClick: () -> Unit): View {
+        val fg = if (primary || danger) R.color.paper else R.color.pos_outline_text
         val row = ui.row(gravity = Gravity.CENTER).apply {
-            background = if (primary) ui.shape(R.color.leaf, radius = 13) else ui.shape(R.color.paper, R.color.pos_outline_line, 13)
+            background = if (danger) ui.shape(R.color.pos_red_text, radius = 13) else if (primary) ui.shape(R.color.leaf, radius = 13) else ui.shape(R.color.paper, R.color.pos_outline_line, 13)
             setPadding(ui.px(14), ui.px(10), ui.px(14), ui.px(10)); minimumHeight = ui.px(48); isClickable = true; contentDescription = label; setOnClickListener { onClick() }
         }
         if (icon != null) row.addView(ui.icon(icon, fg, 17), ui.lp(ui.px(17), ui.px(17)))
@@ -98,8 +98,8 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
     }
 
     /** Footer: error on top, secondary left, primary right. */
-    private fun footer(secondary: View?, primary: View, error: String, state: MenuState): View {
-        val actions = ui.row(*listOfNotNull(secondary, ui.spacer(), primary).toTypedArray())
+    private fun footer(secondary: View?, primary: View, error: String, state: MenuState, end: Boolean = false): View {
+        val actions = ui.row(*listOfNotNull(secondary.takeIf { !end }, ui.spacer(), secondary.takeIf { end }, primary.also { if (end) it.layoutParams = ui.lp(-2, -2, start = 8) }).toTypedArray())
         return ui.column(errorLine(error), actions.also { it.layoutParams = ui.lp(-1, -2, top = 8) })
             .apply { setPadding(ui.px(20), ui.px(10), ui.px(20), ui.px(14)); background = ui.shape(R.color.paper, radius = 0) }.also { if (state.busy) primary.alpha = 0.5f }
     }
@@ -128,7 +128,7 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
             val photoRow = ui.row(ui.column(ui.text("Foto menu", 13, R.color.ink, 900), ui.text(if (d.mediaId.isEmpty()) "Gambar utama pada daftar menu" else "Foto terpilih · tersimpan saat Simpan menu", 11, R.color.muted)).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
                 btn(if (d.mediaId.isEmpty() && d.imageUrl.isEmpty()) "Pilih foto" else "Ganti foto", false) { capture(); controller.gallery() })
             val cats = state.catalog.categories.map { it.id to it.name }
-            val works = state.workGroups.map { it.id to it.name }
+            val works = state.workChoices.map { it.id to it.name }
             content.addView(section("Foto", photoRow))
             content.addView(section("Nama & harga", label("Nama menu", "Wajib"), name, label("Harga dasar"), priceBox, label("Deskripsi"), desc, label("Urutan tampil"), order), ui.lp(-1, -2, top = 10))
             content.addView(section("Pengelompokan", label("Kategori", "Pilih 1"), chipRow(cats, { setOf(d.categoryId) }, true) { d = d.copy(categoryId = it.first()) },
@@ -147,7 +147,7 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
             ui.text(ui.rupiah(d.priceRp), 14, R.color.menu_price, 700)).also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, ui.text(status, 10, R.color.menu_pill_text, 800).apply { background = ui.shape(R.color.menu_pill_bg, radius = 8); setPadding(ui.px(8), ui.px(5), ui.px(8), ui.px(5)) })
             .apply { background = ui.shape(R.color.paper, R.color.line, 14); setPadding(ui.px(12), ui.px(10), ui.px(12), ui.px(10)) }
         val col = body(title(if (d.isNew) "Buat menu baru" else d.name.ifBlank { "Ubah menu" }) { controller.closeEditor() }, segment.also { it.layoutParams = ui.lp(-1, -2, top = 4) }, content.also { it.layoutParams = ui.lp(-1, -2, top = 12) }, preview.also { it.layoutParams = ui.lp(-1, -2, top = 12) })
-        val toggle = if (d.isNew) null else btn(if (d.active) "Nonaktifkan menu" else "Aktifkan menu", false) { capture(); state.catalog.items.find { it.id == d.id }?.let(controller::askActive) }
+        val toggle = if (d.isNew) null else btn(if (d.active) "Nonaktifkan menu" else "Aktifkan menu", false, danger = d.active) { capture(); state.catalog.items.find { it.id == d.id }?.let(controller::askActive) }
         val save = btn("Simpan menu", true, R.drawable.ic_check) { capture(); controller.saveMenu(controller.menuDraft ?: d) }
         return ui.dialog(col, 640, pinned = footer(toggle, save, state.formError, state))
     }
@@ -241,7 +241,7 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
         val col = body(title(if (off) "Nonaktifkan menu?" else "Aktifkan menu?") { controller.closeEditor() },
             ui.text(e?.name.orEmpty(), 14, R.color.ink, 900).also { it.layoutParams = ui.lp(-1, -2, top = 4) },
             ui.text(if (off) "Menu tidak muncul pada pesanan baru. Transaksi lama tetap tersimpan." else "Menu ditawarkan lagi. Status tersedia/habis tetap mengikuti pengaturan sebelumnya.", 12, R.color.muted).also { it.layoutParams = ui.lp(-1, -2, top = 8) })
-        return ui.dialog(col, 420, pinned = footer(btn("Batal", false) { controller.closeEditor() }, btn(if (off) "Nonaktifkan" else "Aktifkan", true) { controller.confirmActive() }, state.formError, state))
+        return ui.dialog(col, 420, pinned = footer(btn("Batal", false) { controller.closeEditor() }, btn(if (off) "Nonaktifkan" else "Aktifkan", !off, danger = off) { controller.confirmActive() }, state.formError, state, end = true))
     }
 
     companion object { const val PICK_PHOTO = 4711 }

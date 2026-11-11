@@ -15,4 +15,6 @@ interface MenuAdminRepository {
     fun saveGroup(actionId: String, draft: GroupDraft)
     fun copyGroup(actionId: String, sourceId: String, newId: String, name: String)
     fun upload(photo: PickedPhoto): UploadedPhoto
+    /** Active work groups alone, so the editor still has its pick list when the full [load] fails. */
+    fun workGroups(): List<com.thekujie.pos.domain.MasterRow> = emptyList()
 }

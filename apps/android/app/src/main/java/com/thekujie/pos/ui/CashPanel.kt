@@ -238,7 +238,14 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
 
     // ---------- dialogs
 
-    private fun show(content: View, widthDp: Int) { dialog?.dismiss(); dialog = ui.dialog(content, widthDp).also { it.show() } }
+    private fun show(content: View, widthDp: Int, pinned: View? = null) { dialog?.dismiss(); dialog = ui.dialog(content, widthDp, pinned = pinned).also { it.show() } }
+
+    /** Sticky dialog footer: error line over right-aligned actions, so the buttons stay on screen while the body scrolls. */
+    private fun pinned(vararg actions: View): View = ui.column(err().also { (it.layoutParams as LinearLayout.LayoutParams).apply { topMargin = ui.px(8); marginStart = ui.px(22); marginEnd = ui.px(22) } },
+        ui.footer(*actions))
+
+    private fun primary(label: String, onClick: () -> Unit) = ui.button(label, 12, R.color.paper, R.color.leaf, radius = 13, padH = 14, padV = 10) { onClick() }
+    private fun secondary(label: String, onClick: () -> Unit) = ui.button(label, 12, R.color.pos_outline_text, R.color.paper, R.color.pos_outline_line, radius = 13, padH = 14, padV = 10) { onClick() }
 
     private fun titleOf(text: String) = ui.text(text, 22, R.color.ink, 900, lh = 1.2f)
 
@@ -292,7 +299,6 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
         form.addView(label(if (type == "transfer") "Keperluan pemindahan" else "Keperluan")); form.addView(purposeField, ui.lp(-1, ui.px(48), top = 6))
         form.addView(ui.row(ui.text("Referensi", 11, R.color.ink, 800), ui.text("Opsional", 10, R.color.cash_blue, 800).apply { background = ui.shape(R.color.cash_opt_bg, radius = 6); setPadding(ui.px(6), ui.px(2), ui.px(6), ui.px(2)) }.also { it.layoutParams = ui.lp(-2, -2, start = 7) }), ui.lp(-1, -2, top = 14))
         form.addView(referenceField, ui.lp(-1, ui.px(48), top = 6))
-        form.addView(err())
         val (name, role) = who()
         val guide = when (type) { "transfer" -> "Pindah tempat uang" to "Dua sisi dicatat bersama. Total uang tidak bertambah."; "in" -> "Uang benar-benar masuk" to "Penjualan dan refund dicatat dari transaksi asalnya."; else -> "Uang benar-benar keluar" to "Penjualan dan refund dicatat dari transaksi asalnya." }
         val aside = ui.column(
@@ -301,15 +307,12 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
             ui.text(name, 24, R.color.ink, 900, lh = 1.2f).also { it.layoutParams = ui.lp(-2, -2, top = 2) },
             ui.text(role, 10, R.color.cash_pill_text, 800).apply { background = ui.shape(R.color.cash_pill_bg, radius = 8); setPadding(ui.px(8), ui.px(5), ui.px(8), ui.px(5)) }.also { it.layoutParams = ui.lp(-2, -2, top = 8) },
             ui.column(ui.text(guide.first, 12, R.color.cash_guide_title, 700), ui.text(guide.second, 11, R.color.cash_guide_text).also { it.layoutParams = ui.lp(-1, -2, top = 5) }).also { it.layoutParams = ui.lp(-1, -2, top = 16) },
-            ui.row(ui.text("Periksa catatan", 11, R.color.paper, 800), ui.icon(R.drawable.ic_arrow_right, R.color.paper, 14).also { it.layoutParams = ui.lp(ui.px(14), ui.px(14), start = 6) }, gravity = Gravity.CENTER).apply {
-                background = ui.shape(R.color.leaf, radius = 13); setPadding(ui.px(14), ui.px(10), ui.px(14), ui.px(10)); minimumHeight = ui.px(48); isClickable = true
-                setOnClickListener { keep(); review() }
-            }.also { it.layoutParams = ui.lp(-1, -2, top = 16) },
         ).apply { background = ui.shape(R.color.cash_aside_bg, R.color.cash_aside_line, 17); setPadding(ui.px(17), ui.px(17), ui.px(17), ui.px(17)) }
         val wide = activity.resources.displayMetrics.let { minOf(760f, it.widthPixels / it.density * 0.94f) } >= 640f
         val body: View = if (wide) ui.row(form.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, aside.also { it.layoutParams = ui.lp(ui.px(210), -2, start = 19) }, gravity = Gravity.TOP)
         else ui.column(form, aside.also { it.layoutParams = ui.lp(-1, -2, top = 16) })
-        show(ui.card(ui.modalHeader(titleOf("Catat pergerakan uang")) { dismiss() }, tabs.also { it.layoutParams = ui.lp(-1, -2, top = 0) }, body.also { it.layoutParams = ui.lp(-1, -2, top = 15) }), 760)
+        show(ui.card(ui.modalHeader(titleOf("Catat pergerakan uang")) { dismiss() }, tabs.also { it.layoutParams = ui.lp(-1, -2, top = 0) }, body.also { it.layoutParams = ui.lp(-1, -2, top = 15) }), 760,
+            pinned(primary("Periksa catatan  →") { keep(); review() }))
     }
 
     private fun review() {
@@ -324,13 +327,8 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
             hero(kindLabel, value?.let { ui.rupiah(it) } ?: "Rp0", CashRules.placeName(source, names()) + destination),
             reviewRow("Keperluan", purpose.trim()), reviewRow("Petugas", "$name · $role"), reviewRow("Waktu", java.time.LocalTime.now(java.time.ZoneId.of("Asia/Jakarta")).format(java.time.format.DateTimeFormatter.ofPattern("HH.mm")) + " WIB"),
             *(if (reference.isBlank()) emptyArray() else arrayOf(reviewRow("Referensi", reference.trim()))),
-            err(),
-            ui.row(ui.spacer(),
-                ui.button("Ubah", 12, R.color.pos_outline_text, R.color.paper, R.color.pos_outline_line, radius = 13, padH = 14, padV = 10) { openEntry() }.also { it.layoutParams = ui.lp(-2, ui.px(48)) },
-                ui.button("Uang sudah berpindah · simpan", 12, R.color.paper, R.color.leaf, radius = 13, padH = 14, padV = 10) { controller.submit(type, source, target, value, reason) }.also { it.layoutParams = ui.lp(-2, ui.px(48), start = 8) },
-            ).also { it.layoutParams = ui.lp(-1, -2, top = 20) },
         )
-        show(content, 760)
+        show(content, 760, pinned(secondary("Ubah") { openEntry() }, primary("Uang sudah berpindah · simpan") { controller.submit(type, source, target, value, reason) }))
     }
 
     private fun hero(label: String, value: String, sub: String) = ui.column(
@@ -349,9 +347,8 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
             hero(CashRules.heading(m), ui.rupiah(m.amountRp), CashRules.placeName(m.accountId, names())),
             reviewRow("Keperluan", CashRules.title(m)), reviewRow("Petugas", "${m.actor} · ${CashRules.role(m.role)}"),
             reviewRow("Waktu", "${CashRules.date(m)} · ${CashRules.time(m)} WIB"),
-            ui.row(ui.spacer(), ui.button("Tutup", 12, R.color.paper, R.color.leaf, radius = 13, padH = 14, padV = 10) { dismiss() }.also { it.layoutParams = ui.lp(-2, ui.px(48)) }).also { it.layoutParams = ui.lp(-1, -2, top = 20) },
         )
-        show(content, 760)
+        show(content, 760, ui.footer(primary("Tutup") { dismiss() }))
     }
 
     private fun openMore() {
@@ -382,10 +379,8 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
             ui.row(ui.icon(R.drawable.ic_info, R.color.cash_blue, 16), ui.text("Catatan pemeriksaan bukan uang masuk atau keluar.", 12, R.color.cash_blue).also { it.layoutParams = ui.lp(0, -2, start = 8, weight = 1f) }).apply {
                 background = ui.shape(R.color.cash_blue_bg, R.color.cash_sem_line, 13); setPadding(ui.px(13), ui.px(11), ui.px(13), ui.px(11))
             }.also { it.layoutParams = ui.lp(-1, -2, top = 12) },
-            err(),
-            ui.row(ui.spacer(), ui.button("Simpan pemeriksaan", 12, R.color.paper, R.color.leaf, radius = 13, padH = 14, padV = 10) { controller.count(accountId, CashRules.amount(money.text.toString()) ?: money.text.toString().filter(Char::isDigit).toLongOrNull(), note.text.toString()) }.also { it.layoutParams = ui.lp(-2, ui.px(48)) }).also { it.layoutParams = ui.lp(-1, -2, top = 12) },
         )
-        show(content, 760)
+        show(content, 760, pinned(primary("Simpan pemeriksaan") { controller.count(accountId, CashRules.amount(money.text.toString()) ?: money.text.toString().filter(Char::isDigit).toLongOrNull(), note.text.toString()) }))
     }
 
     private fun noWallet() = soon("Belum ada dompet digital. Admin dapat menambahkannya lewat Tambah tempat uang.")
@@ -393,7 +388,13 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
     // ---------- rekap periode (server `GET cash-recap`)
 
     private val dayLabel = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.forLanguageTag("id-ID"))
-    private fun dayText(iso: String) = runCatching { LocalDate.parse(iso.take(10)).format(dayLabel) }.getOrDefault(iso)
+    /** Plain `yyyy-MM-dd` (picker) or the server's RFC3339 instant, shown as its WIB day like the ledger dates. */
+    private fun dayText(iso: String) = runCatching {
+        (if (iso.length > 10) java.time.OffsetDateTime.parse(iso).atZoneSameInstant(ZoneId.of("Asia/Jakarta")).toLocalDate() else LocalDate.parse(iso)).format(dayLabel)
+    }.getOrDefault(iso)
+
+    /** Server `to` is exclusive (next WIB midnight); the label shows the last day inside the range. */
+    private fun recapEndDay(iso: String) = runCatching { java.time.OffsetDateTime.parse(iso).minusNanos(1).toString() }.getOrDefault(iso)
 
     private fun openRecap() {
         controller.clearRecap()
@@ -441,7 +442,7 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
         val (incoming, outgoing) = CashRules.recapTotals(r, recapPlace)
         val scope = if (recapPlace == "all") "Semua tempat uang" else CashRules.placeName(recapPlace, state.places)
         body.addView(ui.row(
-            ui.column(ui.text("HASIL REKAP", 10, R.color.cash_blue, 800), ui.text("${dayText(r.from)} — ${dayText(r.to)}", 17, R.color.ink, 900, lh = 1.3f).also { it.layoutParams = ui.lp(-2, -2, top = 3) }).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
+            ui.column(ui.text("HASIL REKAP", 10, R.color.cash_blue, 800), ui.text(if (r.from.startsWith("0001")) "Sesi ini" else "${dayText(r.from)} — ${dayText(recapEndDay(r.to))}", 17, R.color.ink, 900, lh = 1.3f).also { it.layoutParams = ui.lp(-2, -2, top = 3) }).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
             ui.text(scope, 10, R.color.leaf, 800).apply { background = ui.shape(R.color.soft, radius = 20); setPadding(ui.px(10), ui.px(5), ui.px(10), ui.px(5)) }))
         fun total(label: String, icon: Int, value: Long, w: Int) = ui.column(
             ui.row(ui.icon(icon, R.color.cash_blue, 14), ui.text(label, 11, R.color.cash_blue).also { it.layoutParams = ui.lp(-2, -2, start = 5) }),
@@ -483,8 +484,7 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
             ui.row(stat("Uang masuk", s.incomingRp, 0), stat("Uang keluar", s.outgoingRp, 8), stat("Dipindahkan", s.transferRp, 8), gravity = Gravity.TOP).also { it.layoutParams = ui.lp(-1, -2, top = 12) },
             ui.text("Arus uang per jam", 12, R.color.ink, 800).also { it.layoutParams = ui.lp(-1, -2, top = 16) },
             chart.also { chart.contentDescription = "Arus uang per jam"; it.layoutParams = ui.lp(-1, ui.px(125), top = 8) },
-            ui.row(ui.spacer(), ui.button("Tutup", 12, R.color.paper, R.color.leaf, radius = 13, padH = 14, padV = 10) { dismiss() }.also { it.layoutParams = ui.lp(-2, ui.px(48)) }).also { it.layoutParams = ui.lp(-1, -2, top = 14) },
-        ), 760)
+        ), 760, ui.footer(primary("Tutup") { dismiss() }))
     }
 
     /** Two bars per hour (in, out); drawn once, no child views, so a busy day costs one view. */
@@ -529,8 +529,6 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
             label("Jenis tempat uang"), kinds.also { it.layoutParams = ui.lp(-1, -2, top = 6) },
             label("Saldo awal tercatat"), moneyBox.also { it.layoutParams = ui.lp(-1, ui.px(60), top = 7) },
             ui.row(ui.icon(R.drawable.ic_user_round, R.color.cash_person_icon, 16), ui.text("${who.first} · ${who.second}", 12, R.color.ink, 700).also { it.layoutParams = ui.lp(-2, -2, start = 8) }).also { it.layoutParams = ui.lp(-1, -2, top = 14) },
-            err(),
-            ui.row(ui.spacer(), ui.button("Tambahkan", 12, R.color.paper, R.color.leaf, radius = 13, padH = 14, padV = 10) { controller.createPlace(name.text.toString(), placeKind, money.text.toString()) }.also { it.layoutParams = ui.lp(-2, ui.px(48)) }).also { it.layoutParams = ui.lp(-1, -2, top = 14) },
-        ), 560)
+        ), 560, pinned(primary("Tambahkan") { controller.createPlace(name.text.toString(), placeKind, money.text.toString()) }))
     }
 }

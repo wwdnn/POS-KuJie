@@ -125,20 +125,67 @@ class PosUi(val context: Context) {
             layoutParams = lp(px(34), px(34))
         }, gravity = Gravity.END or Gravity.CENTER_VERTICAL).also { it.layoutParams = LinearLayout.LayoutParams(px(48), px(48))},
         gravity = Gravity.CENTER_VERTICAL,
-    ).apply { setPadding(0, 0, 0, px(3)) }
+    ).apply { setPadding(0, 0, 0, px(3)); tag = HEADER_TAG }
 
-    /** Custom-view dialog: scrolls as one card and keeps typed text visible above the keyboard. */
+    /**
+     * Dialog frame: fixed header (a leading [modalHeader] is lifted out of [content]), scrolling body, sticky [pinned] footer.
+     * Total height is clamped to the window frame (screen minus keyboard under adjustResize) so the footer never leaves the screen.
+     */
     fun dialog(content: View, widthDp: Int, scroll: Boolean = true, pinned: View? = null): Dialog = Dialog(context).apply {
         requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
-        val body = if (scroll) ScrollView(context).apply { addView(content) } else content
-        // `pinned` (e.g. footer) stays visible below the scrolling body, so the main action is never off screen.
-        setContentView(if (pinned == null) body else column(body.also { it.layoutParams = lp(-1, 0, weight = 1f) }, pinned).apply { background = shape(R.color.paper, radius = 25); clipChildren = true; outlineProvider = roundOutline(25); clipToOutline = true })
+        var header: View? = null
+        (content as? ViewGroup)?.let { g ->
+            val first = g.getChildAt(0)
+            if (first?.tag == HEADER_TAG) {
+                g.removeView(first)
+                header = FrameLayout(context).apply { setPadding(g.paddingLeft, g.paddingTop, g.paddingRight, 0); addView(first) }
+                g.setPadding(g.paddingLeft, 0, g.paddingRight, g.paddingBottom)
+            }
+        }
+        val body = if (scroll) ScrollView(context).apply { isVerticalScrollBarEnabled = true; scrollBarStyle = View.SCROLLBARS_OUTSIDE_OVERLAY; isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(px(28)); addView(content) } else content
+        val footer = pinned?.let { column(View(context).apply { setBackgroundColor(color(R.color.pos_cart_line)) }.also { v -> v.layoutParams = lp(-1, 1) }, it) }
+        setContentView(DialogFrame(context, header, body, footer, px(12), px(84)).apply {
+            background = shape(R.color.paper, radius = 25); outlineProvider = roundOutline(25); clipToOutline = true
+        })
         window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         window?.setLayout(minOf(px(widthDp), (context.resources.displayMetrics.widthPixels * 0.94f).toInt()), -2)
         setCanceledOnTouchOutside(false)
         noExtractUi(content)
         pinned?.let(::noExtractUi)
+    }
+
+    /** Right-aligned action row for a dialog footer: secondary first (left), primary last (right), 8dp apart. */
+    fun footer(vararg actions: View): View = row(*actions.mapIndexed { i, v -> v.also { it.layoutParams = lp(-2, px(48), start = if (i == 0) 0 else 8) } }.toTypedArray(), gravity = Gravity.END or Gravity.CENTER_VERTICAL)
+        .apply { setPadding(px(22), px(8), px(22), px(14)) }
+
+    private class DialogFrame(context: Context, val header: View?, val body: View, val footer: View?, val margin: Int, val minBody: Int) : ViewGroup(context) {
+        init { header?.let(::addView); addView(body); footer?.let(::addView) }
+
+        override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+            val w = MeasureSpec.getSize(widthSpec)
+            val screen = resources.displayMetrics.heightPixels
+            val size = MeasureSpec.getSize(heightSpec).takeIf { MeasureSpec.getMode(heightSpec) != MeasureSpec.UNSPECIFIED } ?: screen
+            val max = minOf(size, screen) - margin
+            val cw = MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY)
+            var used = 0
+            footer?.let { it.measure(cw, MeasureSpec.makeMeasureSpec(maxOf(0, max), MeasureSpec.AT_MOST)); used += it.measuredHeight }
+            header?.let {
+                it.measure(cw, MeasureSpec.makeMeasureSpec(maxOf(0, max - used), MeasureSpec.AT_MOST))
+                // Keyboard up on a short phone: drop the header (0 height) so the body keeps at least [minBody].
+                if (max - used - it.measuredHeight < minBody) it.measure(cw, MeasureSpec.makeMeasureSpec(0, MeasureSpec.EXACTLY))
+                used += it.measuredHeight
+            }
+            body.measure(cw, MeasureSpec.makeMeasureSpec(maxOf(0, max - used), MeasureSpec.AT_MOST))
+            setMeasuredDimension(w, used + body.measuredHeight)
+        }
+
+        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+            var y = 0
+            header?.let { it.layout(0, y, r - l, y + it.measuredHeight); y += it.measuredHeight }
+            body.layout(0, y, r - l, y + body.measuredHeight); y += body.measuredHeight
+            footer?.layout(0, y, r - l, y + footer.measuredHeight)
+        }
     }
 
     /** Landscape keyboards go fullscreen and hide the dialog; keep typed text visible in place. */
@@ -239,6 +286,7 @@ class PosUi(val context: Context) {
     }
 
     private companion object {
+        const val HEADER_TAG = "modal-header"
         val cache = object : android.util.LruCache<String, android.graphics.Bitmap>(ImageSizing.cacheBytes(Runtime.getRuntime().maxMemory())) {
             override fun sizeOf(key: String, value: android.graphics.Bitmap) = value.byteCount
         }

@@ -152,7 +152,7 @@ class HistoryPanel(
         fun small(text: String) = ui.text(text, 11, R.color.kh_small).also { it.layoutParams = ui.lp(-2, -2, top = 6) }
         val open = ui.icon(R.drawable.ic_chevron_right, R.color.kh_open_icon, 16).apply { background = ui.shape(R.color.kh_open_bg, radius = 9); setPadding(ui.px(8), ui.px(13), ui.px(8), ui.px(13)); layoutParams = ui.lp(ui.px(32), ui.px(42)) }
         val line = ui.row(
-            cell(td(ui.text(t.code, if (compact) 12 else 14, R.color.kh_recordid, 800), small("${HistoryRules.time(t)} WIB")), 22f),
+            cell(td(ui.text(t.code, if (compact) 12 else 14, R.color.kh_recordid, 800), small("${HistoryRules.date(t)} · ${HistoryRules.time(t)} WIB")), 22f),
             cell(td(ui.text(HistoryRules.place(t), 13, R.color.ink, 600), small(HistoryRules.queue(t))), 17f),
             cell(td(methodView(t)), 16f),
             cell(td(*listOfNotNull(statusChip(t).also { it.layoutParams = ui.lp(-2, -2) }, if (HistoryRules.refundWaiting(t)) ui.text(ui.rupiah(t.refundPendingRp), 11, R.color.kh_att_text, 600).also { it.layoutParams = ui.lp(-2, -2, top = 5) } else null).toTypedArray()), 23f),
@@ -244,19 +244,19 @@ class HistoryPanel(
         else ui.column(orderCard, side.also { it.layoutParams = ui.lp(-1, -2, top = 14) })
         pad(grid, 22, 18, 22, 0)
 
-        // Footer: secondary on the left, main action rightmost, like every other popup.
+        // Footer: every action right-aligned, main action rightmost, like every other popup.
         fun foot(label: String, filled: Boolean, onClick: () -> Unit) = ui.button(label, 12, if (filled) R.color.paper else R.color.pos_outline_text, if (filled) R.color.leaf else R.color.paper,
             if (filled) null else R.color.pos_outline_line, radius = 13, padH = 14, padV = 10) { onClick() }.also { it.layoutParams = ui.lp(-2, ui.px(48), start = 8) }
         val problem = ui.tall(ui.row(ui.icon(R.drawable.ic_flag, R.color.kh_problem, 14), ui.text("Catat masalah", 11, R.color.kh_problem).also { it.layoutParams = ui.lp(-2, -2, start = 6) }, gravity = Gravity.CENTER).apply {
             setPadding(ui.px(6), ui.px(6), ui.px(6), ui.px(6)); setOnClickListener { openIssue() }; contentDescription = "Catat masalah"
         }, min = 48, minWidth = 48)
         val actions = ui.row(
-            foot(if (order == null) "Memuat pesanan…" else "CETAK ULANG struk", !waiting) {
+            foot(if (order == null) "Memuat pesanan…" else "Cetak ulang struk", !waiting) {
                 if (order == null) soon("Pesanan masih dimuat.") else actions.reprintReceipt(t.orderId, order, "${HistoryRules.date(t)} ${HistoryRules.time(t)} WIB")
             },
             *(if (waiting) arrayOf(foot("Catat pengembalian", true) { openRefund(d) }) else emptyArray()),
         )
-        val footer = pad(ui.row(problem, ui.spacer(), actions), 22, 15, 22, 15)
+        val footer = pad(ui.row(ui.spacer(), problem, actions), 22, 15, 22, 15)
         show(ui.column(header, divider(R.color.kh_head_div), identity, divider(R.color.kh_td_line), grid, ui.column().apply { layoutParams = ui.lp(-1, ui.px(15)) }), 780,
             pinned = ui.column(divider(R.color.kh_foot_div), footer))
     }

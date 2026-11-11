@@ -17,6 +17,7 @@ import android.widget.Toast
 import com.thekujie.pos.R
 import com.thekujie.pos.application.PrintActions
 import com.thekujie.pos.application.PrintController
+import com.thekujie.pos.application.PrintStatus
 import com.thekujie.pos.application.QueueState
 import com.thekujie.pos.domain.Handover
 import com.thekujie.pos.domain.PrintJobRules
@@ -186,7 +187,7 @@ class QueuePanel(
         val title = ui.row(ui.text(entry.code, if (compact) 28 else 32, R.color.pos_blue, 900, lh = 1.12f).apply { letterSpacing = -0.022f }, place.also { it.layoutParams = ui.lp(-2, -2, start = if (compact) 4 else 8) })
         val left = ui.column(ui.text(if (isFirst) "Urutan pertama" else "Pesanan dipilih", 10, R.color.kq_detail_small), title.also { it.layoutParams = ui.lp(-2, -2, top = 4) })
         val right: View = if (isFirst) pill("Lunas", R.color.kq_pill_bg, R.color.leaf, null, radius = 8, padH = 8)
-        else ui.button("Ke urutan 1", 10, R.color.leaf, R.color.paper, radius = 10, padH = 8, padV = 10) { controller.select(first.order.id) }.apply { minimumHeight = ui.px(40) }
+        else ui.button("Ke urutan 1", 10, R.color.leaf, R.color.paper, radius = 10, padH = 12, padV = 10) { controller.select(first.order.id) }.apply { minimumHeight = ui.px(48); minimumWidth = ui.px(48) }
         val head = ui.row(left.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, right).apply {
             background = LayerDrawable(arrayOf(ui.shape(R.color.kq_detailhead_bg), ui.shape(R.color.kq_detailhead_line))).apply { setLayerInset(1, 0, ui.px(1000), 0, 0); setLayerHeight(1, 1); setLayerGravity(1, Gravity.BOTTOM); setLayerInset(1, 0, 0, 0, 0) }
             setPadding(ui.px(if (compact) 12 else 15), ui.px(11), ui.px(if (compact) 12 else 15), ui.px(11)); minimumHeight = ui.px(78)
@@ -194,7 +195,7 @@ class QueuePanel(
         val groups = ui.column().apply { setPadding(ui.px(if (compact) 11 else 15), 0, ui.px(if (compact) 11 else 15), 0) }
         entry.groups.forEach { groups.addView(group(entry, it), ui.lp(-1, -2, top = 12).apply { bottomMargin = ui.px(2) }) }
         val problem = ui.text("Catat masalah", 11, R.color.pos_blue, 400).apply {
-            setPadding(0, ui.px(8), 0, ui.px(8)); minimumHeight = ui.px(33); gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, ui.px(8), ui.px(12), ui.px(8)); minimumHeight = ui.px(48); gravity = Gravity.CENTER_VERTICAL
             isClickable = true; isFocusable = true; setOnClickListener { controller.openProblem() }
         }
         val receiptAction = PrintJobRules.ticketAction(printState.jobs, entry.order.id, null)
@@ -260,6 +261,7 @@ class QueuePanel(
         val jobs = printState.jobs
         val id = g.progress.groupId
         val handover = PrintJobRules.handover(jobs, entry.order.id, id)
+        val blocked = PrintStatus.blocked(actions.printer()).takeIf { handover == Handover.NONE || handover == Handover.FAILED }
         val manual = PrintJobRules.manualJob(jobs, entry.order.id, id)
         val (text, color) = when (handover) {
             Handover.SENT -> "Sudah diserahkan ke ${g.name}" to R.color.leaf
@@ -267,7 +269,7 @@ class QueuePanel(
             Handover.PRINTING -> "Mencetak tiket ${g.name}…" to R.color.muted
             Handover.CHECK_PAPER -> "Cek kertas: hasil cetak tiket ${g.name} belum pasti. Belum tentu diserahkan." to R.color.pos_red_text
             Handover.FAILED -> "Tiket ${g.name} gagal tercetak. Belum diserahkan ke ${g.name}." to R.color.pos_red_text
-            Handover.NONE -> "Tiket ${g.name} belum dicetak" to R.color.muted
+            Handover.NONE -> (blocked?.text ?: "Tiket ${g.name} belum dicetak") to (if (blocked != null) R.color.pos_red_text else R.color.muted)
         }
         val action = PrintJobRules.ticketAction(jobs, entry.order.id, id)
         val label = if (action == TicketAction.REPRINT) "CETAK ULANG tiket ${g.name}" else "Cetak tiket ${g.name}"
@@ -280,6 +282,8 @@ class QueuePanel(
             buttons.addView(ui.button("Disampaikan manual", 12, R.color.paper, R.color.leaf, radius = 12, padH = 12, padV = 10) { manualDialog(open.id, g.name) }
                 .apply { minimumHeight = ui.px(48) }.also { it.layoutParams = ui.lp(0, ui.px(48), start = 8, weight = 1f) })
         }
+        if (blocked?.bluetoothFix == true) buttons.addView(ui.button("Pengaturan Bluetooth", 12, R.color.paper, R.color.leaf, radius = 12, padH = 12, padV = 10) { actions.openBluetoothSettings() }
+            .apply { minimumHeight = ui.px(48) }.also { it.layoutParams = ui.lp(0, ui.px(48), start = 8, weight = 1f) })
         return ui.column(ui.text(text, 11, color, 700).also { it.layoutParams = ui.lp(-1, -2) }, buttons.also { it.layoutParams = ui.lp(-1, -2, top = 6) })
     }
 
@@ -437,6 +441,10 @@ class QueuePanel(
         return ui.column(error, actions)
     }
 
+    /** Confirm dialogs: Batal then main action, both flush right and pinned (mockup `.ko-modalactions`). */
+    private fun confirmFooter(onCancel: () -> Unit, cancel: String, ok: String, onOk: () -> Unit): View =
+        ui.row(ui.spacer(), outline(cancel, onCancel), primary(ok, onOk), gravity = Gravity.END or Gravity.CENTER_VERTICAL).apply { setPadding(ui.px(24), ui.px(8), ui.px(24), ui.px(24)) }
+
     private fun primary(text: String, click: () -> Unit) = ui.button(text, 12, R.color.paper, R.color.leaf, radius = 13, padH = 14, padV = 10) { click() }.apply { minimumHeight = ui.px(48); layoutParams = ui.lp(-2, ui.px(48), start = 9) }
     private fun outline(text: String, click: () -> Unit) = ui.button(text, 12, R.color.pos_outline_text, R.color.paper, R.color.pos_outline_line, radius = 13, padH = 14, padV = 10) { click() }.apply { minimumHeight = ui.px(48); layoutParams = ui.lp(-2, ui.px(48)) }
 
@@ -497,12 +505,10 @@ class QueuePanel(
         val identity = ui.column(ui.text(entry.code, 36, R.color.pos_blue, 900, lh = 1.2f), ui.text("${entry.place} · ${g?.name.orEmpty()}", 13, R.color.pos_blue)).apply {
             background = ui.shape(R.color.kq_made_bg, radius = 16); setPadding(ui.px(15), ui.px(15), ui.px(15), ui.px(15))
         }
-        val actions = ui.row(
-            ui.button("Belum", 12, R.color.pos_outline_text, R.color.paper, R.color.pos_outline_line, radius = 13, padH = 14, padV = 10) { controller.cancelHandoff() }.also { it.layoutParams = ui.lp(-2, ui.px(48)) },
-            ui.button("Ya, sudah diterima", 12, R.color.paper, R.color.leaf, radius = 13, padH = 14, padV = 10) { controller.confirmHandoff() }.also { it.layoutParams = ui.lp(-2, ui.px(48), start = 8) }, gravity = Gravity.END or Gravity.CENTER_VERTICAL)
+        val footer = confirmFooter({ controller.cancelHandoff() }, "Belum", "Ya, sudah diterima") { controller.confirmHandoff() }
         val root = ui.card(ui.modalHeader(ui.text("Sudah diantar?", 22, R.color.ink, 900)) { controller.cancelHandoff() }, identity.also { it.layoutParams = ui.lp(-1, -2) },
-            ui.text("Pastikan seluruh pesanan ${g?.name.orEmpty().lowercase()} sudah diterima pelanggan.", 12, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 15) }, actions.also { it.layoutParams = ui.lp(-1, -2, top = 20) })
-        return ui.dialog(root, 520).apply { setOnCancelListener { controller.cancelHandoff() } }
+            ui.text("Pastikan seluruh pesanan ${g?.name.orEmpty().lowercase()} sudah diterima pelanggan.", 12, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 15) }).apply { setPadding(ui.px(24), ui.px(24), ui.px(24), ui.px(8)); background = null }
+        return ui.dialog(root, 520, pinned = footer).apply { setOnCancelListener { controller.cancelHandoff() } }
     }
 
     private fun finishDialog(entry: QueueEntry, groupId: String): Dialog {
@@ -511,12 +517,10 @@ class QueuePanel(
         val identity = ui.column(ui.text(entry.code, 36, R.color.pos_blue, 900, lh = 1.2f), ui.text("${entry.place} · $name", 13, R.color.pos_blue)).apply {
             background = ui.shape(R.color.kq_made_bg, radius = 16); setPadding(ui.px(15), ui.px(15), ui.px(15), ui.px(15))
         }
-        val actions = ui.row(
-            ui.button("Belum", 12, R.color.pos_outline_text, R.color.paper, R.color.pos_outline_line, radius = 13, padH = 14, padV = 10) { controller.cancelFinish() }.also { it.layoutParams = ui.lp(-2, ui.px(48)) },
-            ui.button("Ya, semua selesai", 12, R.color.paper, R.color.leaf, radius = 13, padH = 14, padV = 10) { controller.confirmFinish() }.also { it.layoutParams = ui.lp(-2, ui.px(48), start = 8) }, gravity = Gravity.END or Gravity.CENTER_VERTICAL)
+        val footer = confirmFooter({ controller.cancelFinish() }, "Belum", "Ya, semua selesai") { controller.confirmFinish() }
         val root = ui.card(ui.modalHeader(ui.text("Semua ${name.lowercase()} selesai?", 22, R.color.ink, 900)) { controller.cancelFinish() }, identity.also { it.layoutParams = ui.lp(-1, -2) },
-            ui.text("Seluruh item ${name.lowercase()} akan ditandai selesai dibuat dan siap diantar.", 12, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 15) }, actions.also { it.layoutParams = ui.lp(-1, -2, top = 20) })
-        return ui.dialog(root, 520).apply { setOnCancelListener { controller.cancelFinish() } }
+            ui.text("Seluruh item ${name.lowercase()} akan ditandai selesai dibuat dan siap diantar.", 12, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 15) }).apply { setPadding(ui.px(24), ui.px(24), ui.px(24), ui.px(8)); background = null }
+        return ui.dialog(root, 520, pinned = footer).apply { setOnCancelListener { controller.cancelFinish() } }
     }
 
     private fun problemDialog(state: QueueState): Dialog {
@@ -533,8 +537,8 @@ class QueuePanel(
         val root = ui.card(ui.modalHeader(ui.text("Catat masalah", 22, R.color.ink, 900)) { controller.closeProblem() },
             ui.text(state.current?.code.orEmpty(), 12, R.color.muted),
             ui.column(ui.text("Masalah / pilihan pelanggan", 11, R.color.muted, 800), field.also { it.layoutParams = ui.lp(-1, -2, top = 6) }).also { it.layoutParams = ui.lp(-1, -2, top = 12) },
-            warn.also { it.layoutParams = ui.lp(-1, -2, top = 12) }, error.also { it.layoutParams = ui.lp(-2, -2, top = 8) }, save.also { it.layoutParams = ui.lp(-2, ui.px(40), top = 15) })
-        return ui.dialog(root, 520).apply { setOnCancelListener { controller.closeProblem() } }
+            warn.also { it.layoutParams = ui.lp(-1, -2, top = 12) }, error.also { it.layoutParams = ui.lp(-2, -2, top = 8) }).apply { setPadding(ui.px(24), ui.px(24), ui.px(24), ui.px(8)); background = null }
+        return ui.dialog(root, 520, pinned = ui.row(ui.spacer(), save.also { it.layoutParams = ui.lp(-2, ui.px(48)) }).apply { setPadding(ui.px(24), ui.px(8), ui.px(24), ui.px(24)) }).apply { setOnCancelListener { controller.closeProblem() } }
     }
 
     // ---------- shared bits

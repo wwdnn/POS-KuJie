@@ -1,10 +1,41 @@
 package com.thekujie.pos.application
 
+import com.thekujie.pos.domain.Handover
+import com.thekujie.pos.domain.PrintJob
 import com.thekujie.pos.domain.PrintJobKind
+import com.thekujie.pos.domain.PrintJobRules
+import com.thekujie.pos.domain.PrinterSnapshot
 import com.thekujie.pos.domain.PrinterStatus
 import com.thekujie.pos.domain.QrisOrder
 import com.thekujie.pos.domain.TicketBuilder
 import com.thekujie.pos.domain.WorkOrder
+
+/** One honest line for the cashier: [text], and [done] once nothing more will change it. */
+data class PrintNotice(val text: String, val done: Boolean, val bluetoothFix: Boolean = false)
+
+/** Print status wording. Never says "sent" unless a stored job really reached the printer. */
+object PrintStatus {
+    /** Why nothing can print right now, or null when the printer is ready. */
+    fun blocked(p: PrinterSnapshot): PrintNotice? = when (p.status) {
+        PrinterStatus.READY -> null
+        PrinterStatus.NOT_PAIRED -> PrintNotice("Printer belum dipasangkan. Pasangkan di pengaturan Bluetooth.", true, true)
+        PrinterStatus.BLUETOOTH_OFF -> PrintNotice("Bluetooth mati. Nyalakan di pengaturan Bluetooth.", true, true)
+        PrinterStatus.NO_PERMISSION -> PrintNotice("Izin Bluetooth belum diberikan. Izinkan di Setting > Printer.", true)
+        PrinterStatus.NO_BLUETOOTH -> PrintNotice("Perangkat ini tidak memiliki Bluetooth.", true)
+    }
+
+    /** Status of the tickets of [groupIds] from the stored jobs only. */
+    fun tickets(jobs: List<PrintJob>, orderId: String, groupIds: List<String>): PrintNotice {
+        val states = groupIds.map { PrintJobRules.handover(jobs, orderId, it) }
+        return when {
+            states.any { it == Handover.PRINTING } -> PrintNotice("Mencetak tiket…", false)
+            states.any { it == Handover.NONE } -> PrintNotice("Menyiapkan cetak…", false)
+            states.any { it == Handover.FAILED } -> PrintNotice("Gagal mencetak tiket. Cek printer lalu cetak ulang.", true)
+            states.any { it == Handover.CHECK_PAPER } -> PrintNotice("Hasil cetak belum pasti. Periksa kertas.", true)
+            else -> PrintNotice("Terkirim ke printer · periksa kertas", true)
+        }
+    }
+}
 
 /**
  * Panel-facing print requests. Everything runs on [runner] (never the UI thread): printer lookup,
@@ -16,6 +47,32 @@ class PrintActions(
     private val orders: OrderRepository,
     private val runner: (() -> Unit) -> Unit,
 ) {
+    /** Opens Android Bluetooth settings (wired by the shell); a no-op in tests. */
+    var openBluetoothSettings: () -> Unit = {}
+
+    /** Current printer state, for panels that show it before any print is attempted. */
+    fun printer(): PrinterSnapshot = locator.snapshot()
+
+    /**
+     * Calls [onNotice] now and on every job change until every ticket of [order] has a NEW outcome (one per group),
+     * so an older job never reads as the result of this tap. Unsubscribes itself when final.
+     */
+    fun watch(order: WorkOrder, onNotice: (PrintNotice) -> Unit) {
+        PrintStatus.blocked(locator.snapshot())?.let { return onNotice(it) }
+        val groups = order.items.map { it.groupId.ifBlank { "umum" } }.distinct()
+        val start = print.state.value.outcomeSeq
+        var finished = false
+        var stop: () -> Unit = {}
+        stop = print.state.collect { s ->
+            if (finished) return@collect
+            val n = PrintStatus.tickets(s.jobs, order.id, groups)
+            val final = n.done && s.outcomeSeq - start >= groups.size
+            onNotice(if (n.done && !final) PrintNotice("Mencetak tiket…", false) else n)
+            if (final) { finished = true; stop() }
+        }
+        if (finished) stop()
+    }
+
     private fun withPrinter(block: (String) -> Unit) {
         val printer = locator.snapshot()
         if (printer.status != PrinterStatus.READY) print.say(printer.message) else block(printer.address)

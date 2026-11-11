@@ -36,4 +36,5 @@ class MenuAdminRepositoryImpl(remote: StaffRemoteDataSource) : MenuAdminReposito
         api.action(actionId, "catalog.copy_option_group", JSONObject().put("source_group_id", sourceId).put("group_id", newId).put("name", name))
     }
     override fun upload(photo: PickedPhoto) = guard { api.upload(photo) }
+    override fun workGroups() = guard { api.workGroups() }
 }

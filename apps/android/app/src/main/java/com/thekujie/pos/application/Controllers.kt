@@ -650,7 +650,7 @@ class WorkQueueController(
         if (!claim({ it.busy }, { it.copy(busy = true, formError = "") })) return
         background {
             runCatching { payments.releaseReserve(order.id, order.version) }.fold({
-                update { it.copy(busy = false, reserve = null, message = "Reserve dilepas dan nomor antrean diberikan.") }; refresh(true)
+                update { it.copy(busy = false, reserve = null, message = "Reserve dilepas dan nomor antrean diberikan.") }; refresh()
             }, { e -> update { it.copy(busy = false, formError = message(e, "Gagal melepas reserve.")) } })
         }
     }
@@ -662,7 +662,7 @@ class WorkQueueController(
                 if (done.remainingDueRp > 0) update { it.copy(busy = false, verify = done, message = "Pembayaran sebagian dicatat · belum masuk antrean.") }
                 else update { it.copy(busy = false, verify = null, message = "Pembayaran lunas · antrean ${done.queueNumber?.let(::queueCode).orEmpty()}" +
                     (if (done.paidRp > done.totalDueRp) " · refund selisih menunggu." else ".")) }
-                refresh(true)
+                refresh()
             }, { e -> update { it.copy(busy = false, formError = referenceMessage(e)) } })
         }
     }
@@ -670,7 +670,7 @@ class WorkQueueController(
     private fun settle(done: String, call: () -> QrisOrder) {
         if (!claim({ it.busy }, { it.copy(busy = true, formError = "") })) return
         background {
-            runCatching(call).fold({ update { it.copy(busy = false, missing = null, message = done) }; refresh(true) },
+            runCatching(call).fold({ update { it.copy(busy = false, missing = null, message = done) }; refresh() },
                 { e -> update { it.copy(busy = false, formError = message(e, "Aksi gagal.")) } })
         }
     }

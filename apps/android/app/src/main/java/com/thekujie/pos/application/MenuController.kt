@@ -37,6 +37,8 @@ data class MenuState(
     val confirm: MenuEntry? = null,
     val fromMenu: Boolean = false,
 ) {
+    /** Admin list, or the groups the menus already use when the list could not be read, so a new menu can still pick one. */
+    val workChoices get() = workGroups.ifEmpty { catalog.items.map { it.workGroupId }.filter { it.isNotEmpty() }.distinct().map { MasterRow(it, MenuRules.groupLabel(it), true, 0) } }
     val visible get() = MenuRules.visible(catalog.items, pending, filter, categoryId, query)
     val counts get() = MenuRules.counts(catalog.items, pending)
     val pages get() = maxOf(1, (visible.size + MenuRules.PAGE_SIZE - 1) / MenuRules.PAGE_SIZE)
@@ -60,9 +62,11 @@ class MenuController(
         runCatching { sync.push() }
         // Admin sees inactive menus too; if that read fails (offline) the public list still shows.
         val admin = if (state.admin) menuAdmin?.let { runCatching { it.load() }.getOrNull() } else null
+        // The full admin read failed (old server, offline): still try the pick list alone so the editor chips are not empty.
+        val groups = admin?.workGroups ?: if (state.admin) menuAdmin?.let { runCatching { it.workGroups() }.getOrNull() } else null
         runCatching { admin?.catalog ?: catalog.catalog() }.onSuccess { loaded ->
             val waiting = runCatching { sync.pendingCount() }.getOrDefault(0) > 0
-            update { s -> s.copy(catalog = loaded, workGroups = admin?.workGroups ?: s.workGroups, loaded = true, pending = if (waiting) s.pending.filter { (id, v) -> loaded.items.find { it.id == id }?.available != v } else emptyMap()) }
+            update { s -> s.copy(catalog = loaded, workGroups = groups ?: s.workGroups, loaded = true, message = if (s.admin && admin == null && !s.loaded && menuAdmin != null) "Daftar menu lengkap belum termuat; menu nonaktif tidak tampil." else s.message, pending = if (waiting) s.pending.filter { (id, v) -> loaded.items.find { it.id == id }?.available != v } else emptyMap()) }
         }.onFailure { e -> update { it.copy(loaded = true, message = message(e, "Gagal memuat menu.")) } }
     }
 

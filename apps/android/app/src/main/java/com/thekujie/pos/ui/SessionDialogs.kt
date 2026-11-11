@@ -26,19 +26,19 @@ import com.thekujie.pos.domain.ClosingRules
 class SessionDialogs(private val activity: Activity, private val onClosing: () -> Unit, private val onLogout: () -> Unit, private val onSwitch: () -> Unit = {}) {
     private val ui = PosUi(activity)
 
-    private fun dialog(content: View, widthDp: Int) = Dialog(activity).apply {
-        requestWindowFeature(Window.FEATURE_NO_TITLE)
-        setContentView(content)
-        window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        window?.setLayout(minOf(ui.px(widthDp), (activity.resources.displayMetrics.widthPixels * 0.94f).toInt()), -2)
-        setCanceledOnTouchOutside(false)
-    }
+    /** Scrolling body with an optional pinned footer, so the main action never leaves the screen. */
+    private fun dialog(content: View, widthDp: Int, pinned: View? = null) = ui.dialog(content, widthDp, pinned = pinned)
+
+    private fun pinnedFooter(vararg buttons: View) = footer(*buttons).apply { setPadding(ui.px(24), ui.px(8), ui.px(24), ui.px(24)) }
+
+    private fun bodyCard(vararg children: View) = card(*children).apply { setPadding(ui.px(24), ui.px(24), ui.px(24), ui.px(8)); background = null }
 
     private fun header(title: String, close: () -> Unit) = ui.modalHeader(ui.text(title, 22, R.color.ink, 900), close)
 
     private fun outline(label: String, size: Int, color: Int = R.color.pos_outline_text, weight: Int = 800, onClick: () -> Unit) =
         ui.button(label, size, color, R.color.paper, R.color.pos_outline_line, radius = 13, weight = weight, padH = 14, padV = 10, onClick = onClick)
+
+    private fun danger(label: String, onClick: () -> Unit) = ui.button(label, 12, R.color.pos_red_text, R.color.pos_red_bg, R.color.pos_red_text, radius = 13, padH = 14, padV = 10, onClick = onClick)
 
     private fun primary(label: String, onClick: () -> Unit) = ui.button(label, 12, R.color.paper, R.color.leaf, radius = 13, padH = 14, padV = 10, onClick = onClick)
 
@@ -87,11 +87,17 @@ class SessionDialogs(private val activity: Activity, private val onClosing: () -
             ).apply { setPadding(ui.px(11), ui.px(10), ui.px(11), ui.px(12)) })
             if (canOpen) box.addView(item("Buka sesi") { onOpen() })
         }
-        box.addView(item("Logout", R.color.pos_red_text) { onLogout() })
+        box.addView(danger("Logout") { pop.dismiss(); confirmLogout() }.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 12) })
         pop.contentView = box
         pop.width = ui.px(224)
         pop.height = -2
         pop.showAsDropDown(anchor, 0, ui.px(6), Gravity.END)
+    }
+
+    private fun confirmLogout() {
+        lateinit var d: Dialog
+        d = dialog(bodyCard(header("Keluar dari akun?") { d.dismiss() }, ui.text("Sesi kasir tetap berjalan. Anda perlu masuk lagi untuk melanjutkan.", 12, R.color.muted, 400).also { it.layoutParams = ui.lp(-1, -2) }), 420,
+            pinnedFooter(outline("Batal", 12) { d.dismiss() }, danger("Logout") { d.dismiss(); onLogout() })).also { it.show() }
     }
 
     /** Mockup `orderswitch`: confirm before stopping or resuming new orders. */
@@ -101,8 +107,8 @@ class SessionDialogs(private val activity: Activity, private val onClosing: () -
             if (accepting) "Pesanan berjalan tetap diselesaikan. Pembayaran yang sudah dibuka tetap mengikuti sisa waktunya." else "Pelanggan dan kasir dapat membuat pesanan baru.",
             12, R.color.muted, 400,
         ).also { it.layoutParams = ui.lp(-1, -2) }
-        d = dialog(card(header(if (accepting) "Hentikan pesanan baru?" else "Buka pemesanan?") { d.dismiss() }, body,
-            footer(outline("Batal", 12) { d.dismiss() }, primary("Ya, lanjutkan") { d.dismiss(); onSwitch() }).also { it.layoutParams = ui.lp(-1, -2, top = 8) }), 520).also { it.show() }
+        d = dialog(bodyCard(header(if (accepting) "Hentikan pesanan baru?" else "Buka pemesanan?") { d.dismiss() }, body), 520,
+            pinnedFooter(outline("Batal", 12) { d.dismiss() }, primary("Ya, lanjutkan") { d.dismiss(); onSwitch() })).also { it.show() }
     }
 
     fun info(state: PosState) {
@@ -122,8 +128,8 @@ class SessionDialogs(private val activity: Activity, private val onClosing: () -
         val actions = ui.column(
             outline(if (state.accepting) "Hentikan pesanan baru" else "Lanjutkan penerimaan", 13) { d.dismiss(); switchOrders(state.accepting) }.also { it.layoutParams = ui.lp(-1, ui.px(48)) },
             outline("Lanjutkan closing", 13) { d.dismiss(); onClosing() }.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 9) },
-        )
-        d = dialog(card(header("Sesi operasional") { d.dismiss() }, hero, row, note, actions), 520).also { it.show() }
+        ).apply { setPadding(ui.px(24), ui.px(8), ui.px(24), ui.px(24)) }
+        d = dialog(bodyCard(header("Sesi operasional") { d.dismiss() }, hero, row, note), 520, actions).also { it.show() }
     }
 
     private fun hero(iconRes: Int, tint: Int, bg: Int, title: String, sub: String) = ui.column(
@@ -135,17 +141,17 @@ class SessionDialogs(private val activity: Activity, private val onClosing: () -
     /** Mockup `showClosing` while orders are still accepted. */
     fun stopFirst() {
         lateinit var d: Dialog
-        d = dialog(card(header("Hentikan pesanan dahulu") { d.dismiss() },
-            hero(R.drawable.ic_pause, R.color.pos_check_warn_text, R.color.pos_check_warn_bg, "Persiapan tutup sesi", "Hentikan pesanan baru dari POS, meja, dan reserve. Pesanan yang sudah masuk tetap ditangani."),
-            footer(outline("Kembali", 12) { d.dismiss() }, primary("Hentikan pesanan baru") { d.dismiss(); switchOrders(true) }).also { it.layoutParams = ui.lp(-1, -2, top = 14) }), 520).also { it.show() }
+        d = dialog(bodyCard(header("Hentikan pesanan dahulu") { d.dismiss() },
+            hero(R.drawable.ic_pause, R.color.pos_check_warn_text, R.color.pos_check_warn_bg, "Persiapan tutup sesi", "Hentikan pesanan baru dari POS, meja, dan reserve. Pesanan yang sudah masuk tetap ditangani.")), 520,
+            pinnedFooter(outline("Kembali", 12) { d.dismiss() }, primary("Hentikan pesanan baru") { d.dismiss(); switchOrders(true) })).also { it.show() }
     }
 
     /** Mockup `sessionSuccess` after `finalclosing`. */
     fun closed(code: String, physicalRp: Long, done: () -> Unit) {
         lateinit var d: Dialog
-        d = dialog(card(header("Sesi ditutup") { d.dismiss(); done() },
-            hero(R.drawable.ic_check_circle, R.color.leaf, R.color.pos_check_good_bg, "S-" + code.take(6).uppercase() + " selesai", "Kas fisik akhir " + ui.rupiah(physicalRp)),
-            footer(primary("Selesai") { d.dismiss(); done() }).also { it.layoutParams = ui.lp(-1, -2, top = 14) }), 520).also { it.setCancelable(false); it.show() }
+        d = dialog(bodyCard(header("Sesi ditutup") { d.dismiss(); done() },
+            hero(R.drawable.ic_check_circle, R.color.leaf, R.color.pos_check_good_bg, "S-" + code.take(6).uppercase() + " selesai", "Kas fisik akhir " + ui.rupiah(physicalRp))), 520,
+            pinnedFooter(primary("Selesai") { d.dismiss(); done() })).also { it.setCancelable(false); it.show() }
     }
 
     /** Mockup closing form: count, difference, reason, paper checkbox, Simpan hitung / Selesaikan closing. */

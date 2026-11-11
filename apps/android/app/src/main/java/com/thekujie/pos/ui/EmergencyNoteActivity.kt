@@ -21,6 +21,7 @@ class EmergencyNoteActivity : Activity() {
         setContentView(R.layout.activity_emergency_note)
         val controller = EmergencyNoteController(PosServices.repositories(this).fulfillment, IdGenerator { UUID.randomUUID().toString() }, executor.runner())
         val save = findViewById<Button>(R.id.emergency_save)
+        save.minimumHeight = (48 * resources.displayMetrics.density).toInt()
         bind(controller) { state ->
             findViewById<TextView>(R.id.emergency_error).text = state.message
             save.isEnabled = !state.busy

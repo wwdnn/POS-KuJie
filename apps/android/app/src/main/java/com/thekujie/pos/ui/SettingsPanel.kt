@@ -11,6 +11,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.thekujie.pos.R
+import com.thekujie.pos.application.PrintStatus
 import com.thekujie.pos.application.SettingsController
 import com.thekujie.pos.application.SettingsSection
 import com.thekujie.pos.application.SettingsState
@@ -126,13 +127,14 @@ class SettingsPanel(
         *listOfNotNull(subtitle.takeIf(String::isNotEmpty)?.let { ui.text(it, 11, R.color.muted).also { view -> view.layoutParams = ui.lp(-2, -2, top = 4) } }, body.also { it.layoutParams = ui.lp(-1, -2, top = 17) }).toTypedArray(),
     ).apply { background = ui.shape(R.color.paper, R.color.ks_panel_line, 17); setPadding(ui.px(21), ui.px(20), ui.px(21), ui.px(21)); minimumHeight = ui.px(286) }
 
-    private fun outline(label: String, desc: String = label, onClick: () -> Unit) =
-        ui.button(label, 12, R.color.pos_outline_text, R.color.paper, R.color.pos_outline_line, radius = 11, padH = 14, padV = 10) { onClick() }
+    /** [danger]: red text and border for actions that cut access (Nonaktifkan). Every button is at least 48dp tall and wide. */
+    private fun outline(label: String, desc: String = label, danger: Boolean = false, onClick: () -> Unit) =
+        ui.button(label, 12, if (danger) R.color.pos_red_text else R.color.pos_outline_text, if (danger) R.color.pos_red_bg else R.color.paper, if (danger) R.color.pos_red_text else R.color.pos_outline_line, radius = 11, padH = 14, padV = 10) { onClick() }
             .also { it.contentDescription = desc; it.minimumHeight = ui.px(48); it.minWidth = ui.px(48); it.layoutParams = ui.lp(-2, ui.px(48), start = 8) }
 
-    private fun solid(label: String, onClick: () -> Unit) =
-        ui.button(label, 12, R.color.paper, R.color.leaf, radius = 11, padH = 16, padV = 10) { onClick() }
-            .also { it.minimumHeight = ui.px(48); it.layoutParams = ui.lp(-2, ui.px(48), start = 8) }
+    private fun solid(label: String, danger: Boolean = false, onClick: () -> Unit) =
+        ui.button(label, 12, R.color.paper, if (danger) R.color.error else R.color.leaf, radius = 11, padH = 16, padV = 10) { onClick() }
+            .also { it.minimumHeight = ui.px(48); it.minWidth = ui.px(48); it.layoutParams = ui.lp(-2, ui.px(48), start = 8) }
 
     private fun pill(label: String, on: Boolean) = ui.text(label, 10, if (on) R.color.leaf else R.color.attention, 800).apply {
         background = ui.shape(if (on) R.color.ks_online_bg else R.color.ks_warn_bg, radius = 8); setPadding(ui.px(8), ui.px(4), ui.px(8), ui.px(4))
@@ -154,7 +156,7 @@ class SettingsPanel(
     }
 
     private fun withAdd(body: View, label: String, show: Boolean, onAdd: () -> Unit): View =
-        if (!show) body else ui.column(ui.row(ui.spacer(), solid(label, onAdd)).also { it.layoutParams = ui.lp(-1, -2) }, body.also { it.layoutParams = ui.lp(-1, -2, top = 12) })
+        if (!show) body else ui.column(ui.row(ui.spacer(), solid(label, onClick = onAdd)).also { it.layoutParams = ui.lp(-1, -2) }, body.also { it.layoutParams = ui.lp(-1, -2, top = 12) })
 
     private fun users(state: SettingsState): View {
         val rows = state.users.map { u ->
@@ -162,7 +164,7 @@ class SettingsPanel(
             listRow(u.name, "@${u.username} · $role", pill(if (u.active) "Aktif" else "Nonaktif", u.active), listOf(
                 outline("Ubah", "Ubah ${u.name}") { userForm(state, u) },
                 outline("Kata sandi", "Atur ulang kata sandi ${u.name}") { passwordForm(u) },
-                outline(if (u.active) "Nonaktifkan" else "Aktifkan", (if (u.active) "Nonaktifkan " else "Aktifkan ") + u.name) {
+                outline(if (u.active) "Nonaktifkan" else "Aktifkan", (if (u.active) "Nonaktifkan " else "Aktifkan ") + u.name, danger = u.active) {
                     if (u.active) confirm("Nonaktifkan ${u.name}?", "User tidak bisa masuk lagi dan sesi aktifnya dicabut.", "Nonaktifkan") { controller.setUserActive(u, false) } else controller.setUserActive(u, true)
                 },
             ))
@@ -174,7 +176,7 @@ class SettingsPanel(
         val rows = items.map { r ->
             listRow(r.name, if (r.active) "Dipakai di menu" else "Disembunyikan dari kasir dan pelanggan", pill(if (r.active) "Aktif" else "Nonaktif", r.active), listOf(
                 outline("Ubah", "Ubah ${r.name}") { masterForm(section, label, r) },
-                outline(if (r.active) "Nonaktifkan" else "Aktifkan", (if (r.active) "Nonaktifkan " else "Aktifkan ") + r.name) {
+                outline(if (r.active) "Nonaktifkan" else "Aktifkan", (if (r.active) "Nonaktifkan " else "Aktifkan ") + r.name, danger = r.active) {
                     if (r.active) confirm("Nonaktifkan ${r.name}?", "Menu yang memakainya tetap tersimpan; ${label} ini tidak ditawarkan lagi.", "Nonaktifkan") { controller.setMasterActive(section, r, false) } else controller.setMasterActive(section, r, true)
                 },
             ))
@@ -192,7 +194,7 @@ class SettingsPanel(
             if (state.admin) ui.row(ui.spacer(), solid("Ubah aturan") { roundingForm(value.roundingMode, value.roundingMultipleRp, value.takeawayFeeRp) }).also { it.layoutParams = ui.lp(-1, -2, top = 14) }
             else ui.text("Diatur oleh admin. Berlaku pada transaksi berikutnya.", 11, R.color.muted).also { it.layoutParams = ui.lp(-1, -2, top = 14) },
         )
-        return panel("Pembulatan", body, "Nilai aktif dari pengaturan transaksi server")
+        return panel("Pembulatan", body, "Berlaku pada transaksi berikutnya")
     }
 
     // ---------- popups
@@ -295,7 +297,7 @@ class SettingsPanel(
 
     private fun confirm(title: String, text: String, action: String, onYes: () -> Unit) {
         dismiss()
-        val footer = ui.row(ui.spacer(), outline("Batal") { dismiss() }, solid(action) { dismiss(); onYes() })
+        val footer = ui.row(ui.spacer(), outline("Batal") { dismiss() }, solid(action, danger = true) { dismiss(); onYes() }, gravity = Gravity.END or Gravity.CENTER_VERTICAL)
             .apply { setPadding(ui.px(22), ui.px(12), ui.px(22), ui.px(14)) }
         val content = ui.column(ui.modalHeader(ui.text(title, 20, R.color.ink, 900, lh = 1.2f)) { dismiss() }, ui.text(text, 12, R.color.muted).also { it.layoutParams = ui.lp(-1, -2, top = 4) })
             .apply { setPadding(ui.px(22), ui.px(18), ui.px(22), ui.px(8)) }
@@ -317,7 +319,7 @@ class SettingsPanel(
         }, p.message, ready))
         if (ready) col.addView(rowValue("Alamat", p.address), ui.lp(-1, -2, top = 12))
         val last = printer.lastOutcome()
-        if (last.isNotBlank()) col.addView(ui.text(last, 11, R.color.muted).also { it.layoutParams = ui.lp(-1, -2, top = 12) })
+        if (last.isNotBlank() && last != p.message && last != PrintStatus.blocked(p)?.text) col.addView(ui.text(last, 11, R.color.muted).also { it.layoutParams = ui.lp(-1, -2, top = 12) })
         when (p.status) {
             PrinterStatus.READY -> col.addView(ui.button(if (busy) "Mencetak…" else "Cetak tes", 12, R.color.paper, R.color.leaf, radius = 11, padH = 18, padV = 10) { if (!printer.busy()) printer.testPrint() }
                 .also { it.layoutParams = ui.lp(-2, ui.px(48), top = 17); it.isEnabled = !busy; it.alpha = if (busy) .6f else 1f })
@@ -330,6 +332,12 @@ class SettingsPanel(
         col.addView(ui.button("Periksa ulang", 12, R.color.pos_outline_text, R.color.paper, R.color.pos_outline_line, radius = 11, padH = 18, padV = 10) { refreshPrinter() }
             .also { it.layoutParams = ui.lp(-2, ui.px(48), top = 10) })
         return panel("Printer", col, "Status perangkat cetak")
+    }
+
+    /** Raw outbox type names ("work.record_delivery") are for developers; show a cashier word instead. */
+    private fun friendlyRef(ref: String) = when (ref) {
+        "work.record_delivery" -> "Pesanan diantar"; "work.make_item" -> "Item selesai dibuat"; "work.finish_group" -> "Group selesai dibuat"
+        else -> if (ref.contains('.') && !ref.contains(' ')) "Perubahan data" else ref
     }
 
     private fun sync(state: SettingsState): View {
@@ -354,7 +362,7 @@ class SettingsPanel(
         val list = if (state.jobs.isEmpty()) ui.emptyState(R.drawable.ic_cloud_check, "Semua data tersinkron", "Tidak ada transaksi yang menunggu pengiriman.", ui.px(160))
         else ui.column(*state.jobs.map { j ->
             ui.row(
-                ui.column(ui.text(j.ref, 12, R.color.ink, 800), ui.text("${j.reason} · ${ui.rupiah(j.amountRp)}", 10, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 3) }).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
+                ui.column(ui.text(friendlyRef(j.ref), 12, R.color.ink, 800), ui.text("${j.reason} · ${ui.rupiah(j.amountRp)}", 10, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 3) }).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
                 pill(j.status.label, j.status == SyncJobStatus.DONE),
             ).apply { setPadding(0, ui.px(13), 0, ui.px(13)); minimumHeight = ui.px(48) }
         }.toTypedArray())
