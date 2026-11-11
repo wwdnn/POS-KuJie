@@ -75,6 +75,8 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
         const lines = source.items ?? [];
         const available = lines.map(line => ({ line, menu: catalog?.items.find(item => item.id === line.menu_id) })).filter(entry => entry.menu?.status === 'available');
         if (available.length !== lines.length) { setNotice('Sebagian menu tidak tersedia. Tinjau ulang sebelum memesan.'); return; }
+        const optionsChanged = lines.some(line => { const menu = catalog?.items.find(item => item.id === line.menu_id); return line.options.some(option => !menu?.option_groups.some(group => group.id === option.group_id && group.options.some(choice => choice.id === option.option_id))); });
+        if (optionsChanged) { setNotice('Sebagian pilihan menu sudah berubah. Pesan ulang dibatalkan, pilih ulang dari menu.'); return; }
         setCart(() => available.map(({ line, menu }) => ({ menu_item_id: menu!.id, name: menu!.name, quantity: line.quantity, notes: line.notes, options: line.options.map(option => { const group = menu!.option_groups.find(entry => entry.id === option.group_id); const choice = group?.options.find(entry => entry.id === option.option_id); return group && choice ? { group_id: group.id, option_id: choice.id } : null; }).filter((option): option is { group_id: string; option_id: string } => Boolean(option)), unit_price: menu!.price + line.options.reduce((sum, option) => sum + (menu!.option_groups.flatMap(group => group.options).find(choice => choice.id === option.option_id)?.price ?? 0), 0) })));
         clearPending();
         setOrder(null);

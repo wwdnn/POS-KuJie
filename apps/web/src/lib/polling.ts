@@ -5,7 +5,7 @@ export function poll(task: () => Promise<unknown>, intervalMs: number, maxMs = 6
     const next = (delay: number) => {
         timer = setTimeout(() => {
             if (stopped) return;
-            task().then(() => !stopped && next(intervalMs), () => !stopped && next(Math.min(delay * 2, maxMs)));
+            Promise.resolve().then(task).then(() => !stopped && next(intervalMs), () => !stopped && next(Math.min(delay * 2, maxMs)));
         }, delay);
     };
     next(intervalMs);

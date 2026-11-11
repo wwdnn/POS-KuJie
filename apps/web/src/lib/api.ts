@@ -38,7 +38,13 @@ async function ensureSession(tableId: string, signal?: AbortSignal): Promise<voi
     try { await loadCSRF(signal); if (sessionTable === tableId) return; } catch (reason) { if (!(reason instanceof ApiError) || reason.status !== 401) throw reason; }
     await createSession(tableId, signal);
 }
-async function createSession(tableId: string, signal?: AbortSignal) {
+let creating: Promise<{ session_id: string }> | null = null;
+// Beberapa 401 bersamaan berbagi satu pembuatan sesi.
+function createSession(tableId: string, signal?: AbortSignal) {
+    creating ??= openSession(tableId, signal).finally(() => { creating = null; });
+    return creating;
+}
+async function openSession(tableId: string, signal?: AbortSignal) {
     const v = await send<unknown>('/sessions', { method: 'POST', body: JSON.stringify({ table_id: tableId }) }, signal);
     const r = rec(v, 'session');
     if (typeof r.csrf_token === 'string') csrf = r.csrf_token;
@@ -72,7 +78,7 @@ async function send<T>(path: string, init: RequestInit, signal?: AbortSignal): P
 async function request<T>(path: string, init: RequestInit = {}, signal?: AbortSignal): Promise<T> {
     try { return await attempt<T>(path, init, signal); }
     catch (reason) {
-        if (!(reason instanceof ApiError) || reason.status !== 401 || !sessionTable || path.startsWith('/table-contexts')) throw reason;
+        if (!(reason instanceof ApiError) || reason.status !== 401 || !sessionTable || path.startsWith('/table-contexts') || path === '/orders') throw reason; // POST /orders: idempotensi per sesi, jangan kirim ulang di sesi baru
         await createSession(sessionTable, signal);
         return attempt<T>(path, init, signal);
     }
