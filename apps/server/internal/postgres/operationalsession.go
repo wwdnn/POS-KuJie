@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -159,4 +160,54 @@ func (r *OperationalSessionRepository) ListSessions(ctx context.Context, after *
 		out = append(out, s)
 	}
 	return out, rows.Err()
+}
+
+// UntakenReserves lists paid reserves of a session that were never picked up
+// (still reserve_paid, so the kitchen never queued them).
+func (r *OperationalSessionRepository) UntakenReserves(ctx context.Context, sessionID string) ([]domain.Order, error) {
+	rows, err := r.transactions.Query(ctx, `select id,code,total_rp,paid_rp,version from orders
+		where operational_session_id=$1 and order_status='reserve_paid' order by code`, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	orders := make([]domain.Order, 0, 4)
+	for rows.Next() {
+		var order domain.Order
+		if err := rows.Scan(&order.ID, &order.Code, &order.TotalRp, &order.PaidRp, &order.Version); err != nil {
+			return nil, err
+		}
+		orders = append(orders, order)
+	}
+	return orders, rows.Err()
+}
+
+// CancelUntakenReserve settles one untaken reserve at closing: the share the
+// kitchen never made comes back as a pending refund (a reserve is never
+// queued before pickup, so that is all of it), and the order is cancelled with the cashier's reason. Closing never marks the refund
+// done; that stays a separate, explicit hand-over.
+func (r *OperationalSessionRepository) CancelUntakenReserve(ctx context.Context, order domain.Order, reason, refundID, actorID string, at time.Time) error {
+	if reason == "" || actorID == "" {
+		return application.ErrInvalidSession
+	}
+	// ponytail: reserve_paid belum dirilis, dapur belum membuat apa pun, jadi seluruh uang kembali.
+	// Bagian hangus (sudah dibuat, tak diambil) baru ada bila rilis dan pengambilan dipisah; tambahkan saat itu.
+	unmadeRp := order.PaidRp
+	if _, err := r.transactions.Exec(ctx, `update orders set order_status='cancelled', cancel_reason=$2, updated_at=$3, version=version+1
+		where id=$1 and order_status='reserve_paid'`, order.ID, reason, at); err != nil {
+		return err
+	}
+	if _, err := r.transactions.Exec(ctx, `insert into order_corrections(id,order_id,created_by,kind,reason,amount_rp,item_lines,created_at)
+		values($1,$2,$3,'note',$4,$5,$6,$7)`,
+		order.ID+"/untaken", order.ID, actorID, "reserve tidak diambil: "+reason, order.PaidRp-unmadeRp,
+		fmt.Sprintf(`{"forfeited_rp":%d,"refunded_rp":%d}`, order.PaidRp-unmadeRp, unmadeRp), at); err != nil {
+		return err
+	}
+	if unmadeRp > 0 && refundID != "" {
+		if _, err := r.transactions.Exec(ctx, `insert into refunds(id,order_id,source_payment_id,status,reason,amount_rp,created_by,created_at,version)
+			values($1,$2,(select id from payments where order_id=$2 order by created_at desc limit 1),'pending_return',$3,$4,$5,$6,1)`, refundID, order.ID, "reserve tidak diambil: "+reason, unmadeRp, actorID, at); err != nil {
+			return err
+		}
+	}
+	return r.transactions.publishOrder(ctx, order.ID)
 }

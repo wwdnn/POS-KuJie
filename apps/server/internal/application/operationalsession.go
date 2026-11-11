@@ -10,6 +10,7 @@ import (
 
 var (
 	ErrSessionAlreadyOpen = errors.New("an operational session is already open")
+	ErrReserveUndecided   = errors.New("untaken reserve needs a closing decision")
 	ErrNoOpenSession      = errors.New("no operational session is open")
 	ErrInvalidSession     = errors.New("invalid operational session command")
 	ErrClosingBlocked     = errors.New("orders are still unsettled")
@@ -25,6 +26,9 @@ type OperationalSessionRepository interface {
 	SaveOpeningMovement(ctx context.Context, movement domain.CashMovement) error
 	UnsettledCount(ctx context.Context, sessionID string) (int, error)
 	HasFinalCount(ctx context.Context, sessionID, countID string) (bool, error)
+	// Reserve tidak diambil: daftar reserve lunas yang belum diambil, dan penyelesaiannya saat closing.
+	UntakenReserves(ctx context.Context, sessionID string) ([]domain.Order, error)
+	CancelUntakenReserve(ctx context.Context, order domain.Order, reason, refundID, actorID string, at time.Time) error
 	ListSessions(ctx context.Context, after *Cursor, limit int) ([]SessionSummary, error)
 }
 
@@ -157,10 +161,34 @@ func (s *OperationalSessionService) ResumeAccepting(ctx context.Context, session
 	return s.transition(ctx, sessionID, domain.StoppedAccepting, domain.ActiveAccepting, expectedVersion, at, nil)
 }
 
+// ReserveDecision is one untaken reserve the cashier decided about at closing.
+type ReserveDecision struct {
+	OrderID  string `json:"order_id"`
+	Reason   string `json:"reason"`
+	RefundID string `json:"refund_id"`
+}
+
 // Close checks the barriers inside the session row lock, so REST and sync
-// share one rule and no order can slip in between check and close.
-func (s *OperationalSessionService) Close(ctx context.Context, sessionID string, expectedVersion int64, finalCountID string, at time.Time) (domain.OperationalSession, error) {
-	return s.transition(ctx, sessionID, domain.StoppedAccepting, domain.Closed, expectedVersion, at, func(ctx context.Context) error {
+// share one rule and no order can slip in between check and close. Every
+// untaken reserve must carry a decision: what the kitchen never made is
+// refunded as pending_return, what was made but never picked up is forfeited,
+// and closing itself never marks a refund done (Obsidian: Reserve tidak diambil).
+func (s *OperationalSessionService) Close(ctx context.Context, sessionID string, expectedVersion int64, finalCountID string, decisions []ReserveDecision, actorID string, at time.Time) (result domain.OperationalSession, err error) {
+	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
+		session, err := s.repository.SessionByID(ctx, sessionID)
+		if err != nil {
+			return err
+		}
+		if session == nil {
+			return ErrNoOpenSession
+		}
+		if session.Status == domain.Closed {
+			result = *session
+			return nil
+		}
+		if session.Status != domain.StoppedAccepting || session.Version != expectedVersion {
+			return ErrInvalidSession
+		}
 		if n, err := s.repository.UnsettledCount(ctx, sessionID); err != nil {
 			return err
 		} else if n > 0 {
@@ -171,8 +199,34 @@ func (s *OperationalSessionService) Close(ctx context.Context, sessionID string,
 		} else if !ok {
 			return ErrFinalCountRequired
 		}
+		reserves, err := s.repository.UntakenReserves(ctx, sessionID)
+		if err != nil {
+			return err
+		}
+		decided := map[string]ReserveDecision{}
+		for _, d := range decisions {
+			if d.OrderID == "" || d.Reason == "" {
+				return ErrInvalidSession
+			}
+			decided[d.OrderID] = d
+		}
+		for _, reserve := range reserves {
+			d, ok := decided[reserve.ID]
+			if !ok {
+				return ErrReserveUndecided
+			}
+			if err := s.repository.CancelUntakenReserve(ctx, reserve, d.Reason, d.RefundID, actorID, at); err != nil {
+				return err
+			}
+		}
+		updated, err := s.repository.UpdateSessionStatus(ctx, sessionID, domain.Closed, expectedVersion, at.UTC())
+		if err != nil {
+			return err
+		}
+		result = updated
 		return nil
 	})
+	return result, err
 }
 
 func (s *OperationalSessionService) transition(ctx context.Context, sessionID string, from, to domain.SessionStatus, expectedVersion int64, at time.Time, guard func(context.Context) error) (result domain.OperationalSession, err error) {

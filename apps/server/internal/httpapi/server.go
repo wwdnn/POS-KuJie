@@ -401,14 +401,20 @@ func (a *API) applyStaffAction(ctx context.Context, u domain.StaffUser, actionTy
 		return marshalResult(a.services.CatalogAdmin.CopyOptionGroup(ctx, p.SourceGroupID, p.GroupID, p.Name))
 	case "session.close":
 		var p struct {
-			SessionID       string `json:"session_id"`
-			ExpectedVersion int64  `json:"expected_version"`
-			FinalCountID    string `json:"final_count_id"`
+			SessionID        string                        `json:"session_id"`
+			ExpectedVersion  int64                         `json:"expected_version"`
+			FinalCountID     string                        `json:"final_count_id"`
+			ReserveDecisions []application.ReserveDecision `json:"reserve_decisions"`
 		}
 		if err := json.Unmarshal(payload, &p); err != nil || p.FinalCountID == "" {
 			return nil, application.ErrInvalidAction
 		}
-		session, err := a.services.OperationalSession.Close(ctx, p.SessionID, p.ExpectedVersion, p.FinalCountID, time.Now().UTC())
+		for i := range p.ReserveDecisions {
+			if p.ReserveDecisions[i].RefundID == "" {
+				p.ReserveDecisions[i].RefundID = randomToken()
+			}
+		}
+		session, err := a.services.OperationalSession.Close(ctx, p.SessionID, p.ExpectedVersion, p.FinalCountID, p.ReserveDecisions, u.ID, time.Now().UTC())
 		return marshalResult(session, err)
 	case "order.create_qris_sale":
 		if a.qrisSaleOff {

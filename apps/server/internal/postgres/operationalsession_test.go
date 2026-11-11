@@ -133,7 +133,7 @@ func TestSessionGoesFromAcceptingToStoppedToClosed(t *testing.T) {
 		t.Fatalf("berhenti menerima pesanan gagal: %+v %v", stopped, err)
 	}
 	sessionCount(t, pool, "session-1", "count-1")
-	closed, err := sessions.Close(ctx, "session-1", stopped.Version, "count-1", time.Now())
+	closed, err := sessions.Close(ctx, "session-1", stopped.Version, "count-1", nil, "staff-1", time.Now())
 	if err != nil || closed.Status != domain.Closed {
 		t.Fatalf("tutup shift gagal: %+v %v", closed, err)
 	}
@@ -156,7 +156,7 @@ func TestSessionRejectsStaleVersionAndSkippedStep(t *testing.T) {
 	}
 	// Menutup langsung tanpa berhenti menerima pesanan akan meninggalkan
 	// pesanan yang sudah dibayar tanpa dapur yang masih bekerja.
-	if _, err := sessions.Close(ctx, "session-1", opened.Version, "count-1", time.Now()); !errors.Is(err, application.ErrInvalidSession) {
+	if _, err := sessions.Close(ctx, "session-1", opened.Version, "count-1", nil, "staff-1", time.Now()); !errors.Is(err, application.ErrInvalidSession) {
 		t.Fatalf("tutup langsung diterima: %v", err)
 	}
 }
@@ -176,10 +176,10 @@ func TestCloseNeedsOwnFinalCountAndNoUnsettledOrders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sessions.Close(ctx, "session-1", stopped.Version, "", time.Now()); !errors.Is(err, application.ErrFinalCountRequired) {
+	if _, err := sessions.Close(ctx, "session-1", stopped.Version, "", nil, "staff-1", time.Now()); !errors.Is(err, application.ErrFinalCountRequired) {
 		t.Fatalf("close without count: %v", err)
 	}
-	if _, err := sessions.Close(ctx, "session-1", stopped.Version, "nope", time.Now()); !errors.Is(err, application.ErrFinalCountRequired) {
+	if _, err := sessions.Close(ctx, "session-1", stopped.Version, "nope", nil, "staff-1", time.Now()); !errors.Is(err, application.ErrFinalCountRequired) {
 		t.Fatalf("close with unknown count: %v", err)
 	}
 	// A count that belongs to another session or account must not close this one.
@@ -188,7 +188,7 @@ func TestCloseNeedsOwnFinalCountAndNoUnsettledOrders(t *testing.T) {
 		values('safe-count','safe','session-1',0,0,0,'final','staff-1','cashier')`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sessions.Close(ctx, "session-1", stopped.Version, "safe-count", time.Now()); !errors.Is(err, application.ErrFinalCountRequired) {
+	if _, err := sessions.Close(ctx, "session-1", stopped.Version, "safe-count", nil, "staff-1", time.Now()); !errors.Is(err, application.ErrFinalCountRequired) {
 		t.Fatalf("close with other account count: %v", err)
 	}
 	if _, err := pool.Exec(ctx, `insert into orders(id,code,operational_session_id,service_type,order_status,payment_status,subtotal_rp,total_rp,remaining_due_rp,source,version)
@@ -196,14 +196,14 @@ func TestCloseNeedsOwnFinalCountAndNoUnsettledOrders(t *testing.T) {
 		t.Fatal(err)
 	}
 	sessionCount(t, pool, "session-1", "count-1")
-	if _, err := sessions.Close(ctx, "session-1", stopped.Version, "count-1", time.Now()); !errors.Is(err, application.ErrClosingBlocked) {
+	if _, err := sessions.Close(ctx, "session-1", stopped.Version, "count-1", nil, "staff-1", time.Now()); !errors.Is(err, application.ErrClosingBlocked) {
 		t.Fatalf("close with unsettled order: %v", err)
 	}
 	// Order yang lewat batas bayar bukan lagi pekerjaan terbuka (FR30/FR73).
 	if _, err := pool.Exec(ctx, `update orders set checkout_deadline_at=now()-interval '1 minute' where id='o-open'`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sessions.Close(ctx, "session-1", stopped.Version, "count-1", time.Now()); errors.Is(err, application.ErrClosingBlocked) {
+	if _, err := sessions.Close(ctx, "session-1", stopped.Version, "count-1", nil, "staff-1", time.Now()); errors.Is(err, application.ErrClosingBlocked) {
 		t.Fatalf("order lewat batas masih menahan closing: %v", err)
 	}
 }
@@ -255,5 +255,54 @@ func TestClosingBlocksReserveWithUnpaidDifference(t *testing.T) {
 	}
 	if n != 1 {
 		t.Fatalf("reserve dengan selisih lolos dari closing: %d", n)
+	}
+}
+
+// Reserve lunas yang tidak diambil wajib diputuskan saat closing; yang belum
+// dibuat dapur di-refund (tetap menunggu pengembalian), yang sudah dibuat hangus.
+func TestClosingSettlesUntakenReserve(t *testing.T) {
+	sessions, pool := sessionFixture(t)
+	ctx := context.Background()
+	opened, err := sessions.Open(ctx, sampleOpen("session-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `insert into work_groups(id,name,version) values('bar','Bar',1);
+		insert into orders(id,code,operational_session_id,service_type,order_status,payment_status,subtotal_rp,total_rp,paid_rp,remaining_due_rp,version)
+		values('r1','P-R1','session-1','reserve','reserve_paid','verified',36000,36000,36000,0,1);
+		insert into order_items(id,order_id,menu_id,work_group_id,menu_name_snapshot,quantity,unit_price_rp,total_rp) values('it1','r1',null,'bar','Kopi',2,18000,36000)`); err != nil {
+		t.Fatal(err)
+	}
+	stopped, err := sessions.StopAccepting(ctx, "session-1", opened.Version, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionCount(t, pool, "session-1", "count-1")
+	// Tanpa keputusan, closing ditolak.
+	if _, err := sessions.Close(ctx, "session-1", stopped.Version, "count-1", nil, "staff-1", time.Now()); !errors.Is(err, application.ErrReserveUndecided) {
+		t.Fatalf("closing tanpa keputusan reserve lolos: %v", err)
+	}
+	// Dengan keputusan: tidak ada produksi sama sekali, jadi seluruh nilai refund.
+	_, err = sessions.Close(ctx, "session-1", stopped.Version, "count-1",
+		[]application.ReserveDecision{{OrderID: "r1", Reason: "tidak diambil sampai tutup", RefundID: "refund-r1"}},
+		"staff-1", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var status, reason string
+	var refundRp int64
+	var refundStatus string
+	if err := pool.QueryRow(ctx, `select order_status,cancel_reason from orders where id='r1'`).Scan(&status, &reason); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `select amount_rp,status from refunds where id='refund-r1'`).Scan(&refundRp, &refundStatus); err != nil {
+		t.Fatal(err)
+	}
+	if status != "cancelled" || reason == "" || refundRp != 36000 || refundStatus != "pending_return" {
+		t.Fatalf("penyelesaian reserve salah: %s %s %d %s", status, reason, refundRp, refundStatus)
+	}
+	var forfeited int64
+	if err := pool.QueryRow(ctx, `select amount_rp from order_corrections where order_id='r1' and kind='note'`).Scan(&forfeited); err != nil || forfeited != 0 {
+		t.Fatalf("catatan hangus salah: %d %v", forfeited, err)
 	}
 }

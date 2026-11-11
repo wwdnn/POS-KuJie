@@ -29,6 +29,7 @@ type QueryRepository interface {
 	RefundsForOperationalSession(ctx context.Context, sessionID string) ([]domain.Refund, error)
 	RefundsForOrder(ctx context.Context, orderID string) ([]domain.Refund, error)
 	UnsettledOrders(ctx context.Context, sessionID string) ([]*domain.Order, error)
+	UntakenReserves(ctx context.Context, sessionID string) ([]*domain.Order, error)
 	RequirementsForOrder(ctx context.Context, orderID string) ([]domain.WorkRequirement, error)
 }
 
@@ -109,6 +110,16 @@ func (s *QueryService) SessionMoney(ctx context.Context, sessionID string) (paym
 // UnsettledOrders lists what still blocks closing: orders whose money has not
 // landed yet. Closing over them would file a shift report that contradicts the
 // drawer the next morning.
+// UntakenReserves feeds the closing screen: paid reserves still waiting to be
+// picked up. Each needs a decision before the shift can close.
+func (s *QueryService) UntakenReserves(ctx context.Context, sessionID string) (result []*domain.Order, err error) {
+	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
+		result, err = s.repository.UntakenReserves(ctx, sessionID)
+		return err
+	})
+	return result, err
+}
+
 func (s *QueryService) UnsettledOrders(ctx context.Context, sessionID string) (result []*domain.Order, err error) {
 	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
 		result, err = s.repository.UnsettledOrders(ctx, sessionID)

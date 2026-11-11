@@ -229,8 +229,9 @@ func (a *API) sessionClose(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var p struct {
-		FinalCountID          string `json:"final_count_id"`
-		DeclaredPaperComplete bool   `json:"declared_paper_entries_complete"`
+		FinalCountID          string                        `json:"final_count_id"`
+		DeclaredPaperComplete bool                          `json:"declared_paper_entries_complete"`
+		ReserveDecisions      []application.ReserveDecision `json:"reserve_decisions"`
 	}
 	if decode(r, &p) != nil {
 		problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Periksa isi closing.")
@@ -241,12 +242,25 @@ func (a *API) sessionClose(w http.ResponseWriter, r *http.Request) {
 		problem(w, 404, "NOT_FOUND", "Sesi tidak ditemukan", "Sesi aktif tidak cocok.")
 		return
 	}
-	closed, err := a.services.OperationalSession.Close(r.Context(), session.ID, session.Version, p.FinalCountID, time.Now().UTC())
+	actor := ""
+	if u, _, ok := a.auth(w, r); ok {
+		actor = u.ID
+	}
+	decisions := p.ReserveDecisions
+	for i := range decisions {
+		if decisions[i].RefundID == "" {
+			decisions[i].RefundID = randomToken()
+		}
+	}
+	closed, err := a.services.OperationalSession.Close(r.Context(), session.ID, session.Version, p.FinalCountID, decisions, actor, time.Now().UTC())
 	if err != nil {
 		switch {
 		case errors.Is(err, application.ErrClosingBlocked):
 			barriers, _ := a.services.Query.UnsettledOrders(r.Context(), session.ID)
 			respond(w, r, 409, map[string]any{"can_close": false, "barriers": barriers})
+		case errors.Is(err, application.ErrReserveUndecided):
+			reserves, _ := a.services.Query.UntakenReserves(r.Context(), session.ID)
+			respond(w, r, 409, map[string]any{"can_close": false, "untaken_reserves": reserves})
 		case errors.Is(err, application.ErrFinalCountRequired):
 			problem(w, 400, "INVALID_INPUT", "Hitung fisik wajib", "Closing membutuhkan hitung fisik laci sesi ini (FR77).")
 		case errors.Is(err, application.ErrInvalidSession):
