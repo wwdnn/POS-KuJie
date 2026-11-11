@@ -190,7 +190,7 @@ func (r *QueryRepository) OrdersByStatus(ctx context.Context, status domain.Orde
 
 func (r *QueryRepository) UnsettledOrders(ctx context.Context, sessionID string) ([]*domain.Order, error) {
 	return r.scanOrders(ctx, `select `+orderColumns+` from orders
-		where operational_session_id=$1 and (order_status in ('awaiting_payment','awaiting_verification') or (order_status='queued' and payment_status='partial'))
+		where operational_session_id=$1 and (order_status in ('awaiting_payment','awaiting_verification') or (order_status in ('queued','reserve_paid') and payment_status='partial'))
 		order by code`, sessionID)
 }
 

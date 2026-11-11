@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/thekujie/server/internal/application"
+	"github.com/thekujie/server/internal/domain"
 )
 
 func TestPaymentRepositoryVerifyQRISCommitsAtomically(t *testing.T) {
@@ -215,5 +216,48 @@ func TestLatePaymentSecondRefundCoversNewMoneyOnly(t *testing.T) {
 	}
 	if total != 150000 {
 		t.Fatalf("refund melebihi uang masuk: %d", total)
+	}
+}
+
+// Pesanan ber-status not_found tidak boleh diverifikasi QRIS lagi; uangnya lewat jalur pembayaran terlambat.
+func TestVerifyQRISRejectsOrderMarkedNotFound(t *testing.T) {
+	runner, pool := openTransactionTest(t)
+	seedPaymentTest(t, pool)
+	defer cleanPaymentTest(pool)
+	service := application.NewPaymentService(runner, NewPaymentRepository(runner))
+	if _, err := pool.Exec(context.Background(), `update orders set payment_status='not_found' where id='order-1'`); err != nil {
+		t.Fatal(err)
+	}
+	_, err := service.VerifyQRIS(context.Background(), application.VerifyQRISCommand{
+		PaymentID: "payment-x", RefundID: "refund-x", OrderID: "order-1", ActorID: "staff-1",
+		ProviderReference: "qris-x", ReceivingAccountKey: "main-qris", AmountRp: 18000, VerifiedAt: time.Now(),
+	})
+	if !errors.Is(err, application.ErrNotAwaitingVerification) {
+		t.Fatalf("verify not_found harus ditolak: %v", err)
+	}
+}
+
+// Selisih koreksi di pesanan reserve bisa dilunasi tunai dan menghalangi closing.
+func TestReservePartialDifferenceIsPayableAndBlocksClosing(t *testing.T) {
+	runner, pool := openTransactionTest(t)
+	truncateAllTest(t, pool)
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `insert into cash_accounts(id,name,kind) values('drawer','Drawer','drawer');
+	insert into staff_users(id,username,name,role,password_hash) values('staff-1','kasir','Kasir','cashier','hash');
+	insert into operational_sessions(id,status,cash_account_id,opened_at,version) values('s1','active_accepting','drawer',now(),1);
+	insert into orders(id,code,operational_session_id,service_type,order_status,payment_status,subtotal_rp,total_rp,paid_rp,remaining_due_rp,source,version)
+		values('o1','P-1','s1','reserve','reserve_paid','partial',36000,40000,36000,4000,'counter',1)`); err != nil {
+		t.Fatal(err)
+	}
+	sale := application.NewCashSaleService(runner, NewCashSaleRepository(runner))
+	result, err := sale.RecordPayment(ctx, application.CashPaymentCommand{
+		OrderID: "o1", PaymentID: "pay-diff", MovementID: "mov-diff",
+		CashTenderedRp: 4000, ActorID: "staff-1", ActorRole: "cashier", At: time.Now(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Order.Payment != domain.PaymentVerified || result.Order.Status != domain.OrderReservePaid {
+		t.Fatalf("pelunasan reserve salah: %+v", result.Order)
 	}
 }

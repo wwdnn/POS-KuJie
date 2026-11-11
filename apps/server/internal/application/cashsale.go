@@ -190,7 +190,7 @@ func (s *CashSaleService) RecordPayment(ctx context.Context, command CashPayment
 		if err != nil {
 			return err
 		}
-		topUp := order.Status == domain.OrderQueued && order.Payment == domain.PaymentPartial // selisih koreksi (FR52)
+		topUp := (order.Status == domain.OrderQueued || order.Status == domain.OrderReservePaid) && order.Payment == domain.PaymentPartial // selisih koreksi (FR52)
 		if order.Status != domain.OrderAwaitingPayment && order.Status != domain.OrderAwaitingVerification && !topUp {
 			return ErrInvalidOrder
 		}

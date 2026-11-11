@@ -84,6 +84,11 @@ func (s *PaymentService) VerifyQRIS(ctx context.Context, command VerifyQRISComma
 		if owner != "" { // referensi bank dipakai sekali, juga oleh order yang sama
 			return ErrPaymentReferenceUsed
 		}
+		// Pesanan yang sudah ditandai "pembayaran tidak ditemukan" tidak boleh diverifikasi lagi:
+		// uang yang kemudian muncul adalah pembayaran terlambat, dan refund-nya sudah dibuat di sana.
+		if order.Payment == domain.PaymentNotFound {
+			return ErrNotAwaitingVerification
+		}
 		wasQueued := order.Status == domain.OrderQueued
 		queueNumber := int64(0)
 		if order.PaidRp+command.AmountRp >= order.TotalRp && order.ServiceType != domain.Reserve && !wasQueued {
@@ -344,7 +349,8 @@ func (s *PaymentService) AllocateRefund(ctx context.Context, command AllocateRef
 		if err != nil {
 			return err
 		}
-		if order.Source != "counter" || (order.Status != domain.OrderAwaitingPayment && order.Status != domain.OrderAwaitingVerification) {
+		payableTopUp := order.Status == domain.OrderReservePaid && order.Payment == domain.PaymentPartial
+		if order.Source != "counter" || (order.Status != domain.OrderAwaitingPayment && order.Status != domain.OrderAwaitingVerification && !payableTopUp) {
 			return ErrInvalidPayment
 		}
 		if !order.Checkout.DeadlineAt.IsZero() && command.At.After(order.Checkout.DeadlineAt) {

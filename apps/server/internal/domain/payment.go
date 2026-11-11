@@ -12,7 +12,7 @@ var (
 
 func (o *Order) ApplyVerifiedPayment(amountRp, queueNumber int64, now time.Time) (int64, error) {
 	// A pricier replacement leaves a queued order with a balance (FR52); paying it keeps the queue number.
-	topUp := o.Status == OrderQueued && o.Payment == PaymentPartial
+	topUp := (o.Status == OrderQueued || o.Status == OrderReservePaid) && o.Payment == PaymentPartial
 	if o.Status != OrderAwaitingVerification && !topUp {
 		return 0, ErrOrderNotAwaitingVerification
 	}
