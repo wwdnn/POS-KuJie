@@ -280,3 +280,28 @@ func TestCashPaymentSecondInstallmentDoesNotSettleEarly(t *testing.T) {
 		t.Fatalf("pelunasan akhir salah: %+v", third.Order)
 	}
 }
+
+func TestPublishOrderCarriesSource(t *testing.T) {
+	runner, pool := openTransactionTest(t)
+	truncateAllTest(t, pool)
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `
+		insert into cash_accounts(id,name,kind) values('drawer','Drawer','drawer');
+		insert into operational_sessions(id,status,cash_account_id,opened_at,version) values('session-1','active_accepting','drawer',now(),1);
+		insert into orders(id,code,operational_session_id,service_type,order_status,payment_status,subtotal_rp,total_rp,remaining_due_rp,source,version)
+		values('o-table','P-1','session-1','dine_in','awaiting_payment','unpaid',1000,1000,1000,'table',1),
+		      ('o-counter','P-2','session-1','dine_in','awaiting_payment','unpaid',1000,1000,1000,'counter',1)`); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"o-table", "o-counter"} {
+		if err := runner.WithinTransaction(ctx, func(ctx context.Context) error { return runner.publishOrder(ctx, id) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for id, want := range map[string]string{"o-table": "table", "o-counter": "counter"} {
+		var got string
+		if err := pool.QueryRow(ctx, `select payload->>'source' from change_log where entity_id=$1`, id).Scan(&got); err != nil || got != want {
+			t.Errorf("%s source = %q %v, want %s", id, got, err, want)
+		}
+	}
+}

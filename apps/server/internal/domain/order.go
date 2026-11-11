@@ -118,9 +118,11 @@ type Order struct {
 	Corrections          []Correction  `json:"corrections,omitempty"`
 	Source               string        `json:"source"`         // counter | table | manual
 	CustomerLabel        string        `json:"customer_label"` // FR122: nomor meja / nama pelanggan, hanya source=counter
-	CashRounding         *RoundInfo    `json:"cash_rounding,omitempty"`
-	Version              int64         `json:"version"`
-	CreatedAt            time.Time     `json:"created_at"`
+	// CustomerLabelMissing is derived on read (counter order queued offline before FR122): UI marks it "perlu dilengkapi".
+	CustomerLabelMissing bool       `json:"customer_label_missing,omitempty"`
+	CashRounding         *RoundInfo `json:"cash_rounding,omitempty"`
+	Version              int64      `json:"version"`
+	CreatedAt            time.Time  `json:"created_at"`
 	// SubmissionHash and Replayed never leave the server: they carry the
 	// idempotency check between layers.
 	SubmissionHash []byte `json:"-"`

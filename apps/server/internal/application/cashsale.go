@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/thekujie/server/internal/domain"
@@ -415,8 +416,8 @@ func CustomerLabel(raw *string, allowMissing bool) (string, error) {
 		}
 		return "", ErrInvalidCustomerLabel
 	}
-	label := strings.TrimSpace(*raw)
-	if n := utf8.RuneCountInString(label); n == 0 || n > 60 {
+	label := strings.TrimSpace(*raw) // also strips NBSP U+00A0
+	if n := utf8.RuneCountInString(label); n == 0 || n > 60 || strings.IndexFunc(label, unicode.IsControl) >= 0 {
 		return "", ErrInvalidCustomerLabel
 	}
 	return label, nil

@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// FR122: counter orders carry one required label (1..60 after trim); old outbox rows without it fall back to ''.
+// FR122: counter orders carry one required label (1..60 after trim); old outbox rows without it fall back to ”.
 func TestQRISSaleCustomerLabelValidation(t *testing.T) {
 	h, pool, _, cashier := qrisFixture(t)
 	sale := func(id string, label any) map[string]any {
@@ -28,6 +28,11 @@ func TestQRISSaleCustomerLabelValidation(t *testing.T) {
 		"61 chars":   {strings.Repeat("x", 61), 400},
 		"60 chars":   {strings.Repeat("x", 60), 200},
 		"trimmed ok": {"  Budi  ", 200},
+		"esc":        {"Bu\x1bdi", 400},
+		"newline":    {"Bu\ndi", 400},
+		"tab":        {"Bu\tdi", 400},
+		"nbsp only":  {"\u00a0\u00a0", 400},
+		"emoji 60":   {strings.Repeat("🙂", 60), 200},
 	} {
 		code, body := qaAction(t, h, cashier, "order.create_qris_sale", sale("q-"+strings.ReplaceAll(name, " ", ""), tc.label))
 		if code != tc.want || (tc.want == 400 && !strings.Contains(body, "INVALID_CUSTOMER_LABEL")) {
@@ -38,7 +43,7 @@ func TestQRISSaleCustomerLabelValidation(t *testing.T) {
 	if err := pool.QueryRow(t.Context(), `select customer_label from orders where id='q-trimmedok'`).Scan(&got); err != nil || got != "Budi" {
 		t.Fatalf("label = %q %v", got, err)
 	}
-	if n := count(t, pool, `select count(*) from orders`); n != 2 {
+	if n := count(t, pool, `select count(*) from orders`); n != 3 {
 		t.Fatalf("orders = %d, rejected labels must not create orders", n)
 	}
 }
@@ -73,6 +78,13 @@ func TestCashSaleCustomerLabelStoredSearchedAndLegacyFallback(t *testing.T) {
 	for _, o := range out["data"].(map[string]any)["items"].([]any) {
 		m := o.(map[string]any)
 		seen[fmt.Sprint(m["order_id"])] = fmt.Sprint(m["customer_label"])
+	}
+	for _, o := range out["data"].(map[string]any)["items"].([]any) {
+		m := o.(map[string]any)
+		_, missing := m["customer_label_missing"]
+		if m["source"] != "counter" || missing != (m["order_id"] == "old1") {
+			t.Errorf("order json = %v", m)
+		}
 	}
 	if seen["new1"] != "Budi Santoso" || seen["old1"] != "" || len(seen) != 2 {
 		t.Fatalf("queue labels = %v", seen)

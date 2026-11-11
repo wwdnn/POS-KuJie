@@ -69,6 +69,7 @@ func scanOrderRow(row rowScanner) (*domain.Order, error) {
 		&checkoutStart, &checkoutDeadline, &order.CancelReason, &order.CustomerLabel); err != nil {
 		return nil, err
 	}
+	order.CustomerLabelMissing = order.Source == "counter" && order.CustomerLabel == ""
 	if tableID != "" {
 		order.Table = &domain.Table{ID: tableID, Name: tableName}
 	}

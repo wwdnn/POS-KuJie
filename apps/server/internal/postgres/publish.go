@@ -9,7 +9,7 @@ func (r *TransactionRunner) publishOrder(ctx context.Context, orderID string) er
 	_, err := r.Exec(ctx, `with p as (update publication_state set position=position+1 where id=true returning position)
 		insert into change_log(position,entity_type,entity_id,operation,payload)
 		select p.position,'order',o.id,'order.upsert',jsonb_build_object('order_id',o.id,'order_code',o.code,'code',o.code,
-			'service_type',o.service_type,'queue_number',o.queue_number,'table',jsonb_build_object('name',o.table_name_snapshot),'customer_label',o.customer_label,
+			'service_type',o.service_type,'queue_number',o.queue_number,'table',jsonb_build_object('name',o.table_name_snapshot),'customer_label',o.customer_label,'source',o.source,
 			'order_status',o.order_status,'payment_status',o.payment_status,'version',o.version,
 			'items',coalesce((select jsonb_agg(jsonb_build_object('name',i.menu_name_snapshot,'quantity',i.quantity,'notes',i.notes,
 				'work_group_id',i.work_group_id,'options',coalesce((select jsonb_agg(jsonb_build_object('name',x.option_name_snapshot) order by x.option_name_snapshot)
