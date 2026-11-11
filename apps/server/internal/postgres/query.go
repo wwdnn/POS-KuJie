@@ -103,7 +103,40 @@ func (r *QueryRepository) loadItems(ctx context.Context, order *domain.Order) er
 		if err := rows.Scan(&item.ItemID, &item.MenuID, &item.WorkGroupID, &item.Name, &item.Quantity, &item.UnitPriceRp, &item.LineTotalRp, &item.Notes); err != nil {
 			return err
 		}
+		item.Options = []domain.OrderOption{}
 		order.Items = append(order.Items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	return loadItemOptions(ctx, r.transactions, order)
+}
+
+// loadItemOptions mengisi opsi tiap baris dengan satu query per order (bukan per baris).
+// Tanpa ini baca order mengembalikan options:null, rincian kehilangan opsi dan pesan ulang gagal.
+func loadItemOptions(ctx context.Context, q interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}, order *domain.Order) error {
+	rows, err := q.Query(ctx, `select x.order_item_id,coalesce(o.group_id,''),x.group_name_snapshot,coalesce(x.option_id,''),x.option_name_snapshot,x.price_delta_rp
+		from order_item_options x join order_items i on i.id=x.order_item_id left join menu_options o on o.id=x.option_id
+		where i.order_id=$1 order by x.order_item_id,x.option_name_snapshot`, order.ID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	byItem := map[string]int{}
+	for index, item := range order.Items {
+		byItem[item.ItemID] = index
+	}
+	for rows.Next() {
+		var itemID string
+		var option domain.OrderOption
+		if err := rows.Scan(&itemID, &option.GroupID, &option.GroupName, &option.OptionID, &option.Name, &option.PriceRp); err != nil {
+			return err
+		}
+		if index, ok := byItem[itemID]; ok {
+			order.Items[index].Options = append(order.Items[index].Options, option)
+		}
 	}
 	return rows.Err()
 }

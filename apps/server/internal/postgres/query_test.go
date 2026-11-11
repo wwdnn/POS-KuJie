@@ -174,3 +174,24 @@ func TestQueryKeepsUnpaidRefundOpen(t *testing.T) {
 		t.Fatalf("refund belum dibayar terlihat selesai: %+v", refunds[0])
 	}
 }
+
+// Baca order harus memuat opsi tiap baris. Tanpa itu pelanggan kehilangan opsi
+// di rincian dan "Pesan ulang" mengirim option_ids kosong untuk menu beropsi wajib.
+func TestQueryLoadsItemOptions(t *testing.T) {
+	queries, sale, pool := queryFixtureWithPool(t)
+	ctx := context.Background()
+	if _, err := sale.RecordSale(ctx, sampleCashSale("order-opt")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `insert into order_item_options(order_item_id,option_id,group_name_snapshot,option_name_snapshot,price_delta_rp)
+		select id,null,'Gula','Less',0 from order_items where order_id='order-opt'`); err != nil {
+		t.Fatal(err)
+	}
+	order, err := queries.Order(ctx, "order-opt", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(order.Items[0].Options) != 1 || order.Items[0].Options[0].Name != "Less" || order.Items[0].Options[0].GroupName != "Gula" {
+		t.Fatalf("opsi tidak terbaca: %+v", order.Items[0].Options)
+	}
+}

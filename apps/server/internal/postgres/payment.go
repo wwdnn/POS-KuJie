@@ -67,9 +67,14 @@ func (r *PaymentRepository) LockOrder(ctx context.Context, orderID string) (*dom
 		if err := rows.Scan(&item.ItemID, &item.MenuID, &item.WorkGroupID, &item.Name, &item.Quantity, &item.UnitPriceRp, &item.LineTotalRp, &item.Notes); err != nil {
 			return nil, err
 		}
+		item.Options = []domain.OrderOption{}
 		order.Items = append(order.Items, item)
 	}
 	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	if err := loadItemOptions(ctx, r.transactions, &order); err != nil {
 		return nil, err
 	}
 	return &order, nil
