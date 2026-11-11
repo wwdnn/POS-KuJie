@@ -21,7 +21,10 @@ import org.json.JSONObject
 class SyncEngine(
     private val remote: StaffRemoteDataSource,
     private val database: PosDatabase,
+    private val alerts: com.thekujie.pos.domain.OrderAlertPipeline? = null,
 ) {
+    private val ledger = RoomAlertLedger(database.orderAlertDao())
+
     /**
      * Draft + outbox row + next sequence commit in one transaction. Pass the same [actionId]
      * on retry: the existing row is returned untouched.
@@ -93,21 +96,28 @@ class SyncEngine(
         val saved = database.syncStateDao().get()
         var cursor = saved?.cursor ?: ""
         var epoch = saved?.epoch ?: ""
+        // FR121: a pull with no cursor (first install, restore) is history, not new orders.
+        var bootstrap = cursor.isEmpty()
         while (true) {
             val page = remote.syncChanges(cursor, limit)
             val newEpoch = page.epoch
             if (epoch.isNotEmpty() && newEpoch != epoch) {
                 // Epoch changed (restore): re-bootstrap from scratch; outbox/print queue untouched.
                 database.syncStateDao().put(SyncState(1, "", newEpoch))
-                cursor = ""; epoch = newEpoch
+                cursor = ""; epoch = newEpoch; bootstrap = true
                 continue
             }
             cursor = page.nextCursor
             epoch = newEpoch
+            var found = emptyList<com.thekujie.pos.domain.OrderAlert>()
             database.runInTransaction {
+                val known = page.orders.filter { database.localOrderDao().find(it.id) != null }.mapTo(HashSet()) { it.id }
                 page.orders.forEach(::applyOrder)
+                // Ledger rows commit with the cursor: a replayed page cannot alert twice.
+                found = com.thekujie.pos.domain.OrderAlertRules.detect(page.signals.map { it.copy(known = it.orderId in known) }, bootstrap, ledger)
                 database.syncStateDao().put(SyncState(1, cursor, newEpoch))
             }
+            alerts?.deliver(found)
             applied += page.orders.size
             if (!page.hasMore) break
         }

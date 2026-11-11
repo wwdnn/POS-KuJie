@@ -4,6 +4,10 @@
     <!-- API 26-30: install-time legacy Bluetooth; API 31+: runtime BLUETOOTH_CONNECT (PrinterPermissions). -->
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- FR121 local order alerts: runtime on API 33+, watcher is a foreground service (no FCM). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <application
         android:name=".PosApp"
         android:allowBackup="false"
@@ -21,5 +25,8 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <service android:name=".alerts.OrderWatchService" android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Menjaga koneksi sinyal SSE agar pesanan meja baru tampil sebagai notifikasi lokal" />
+        </service>
     </application>
 </manifest>

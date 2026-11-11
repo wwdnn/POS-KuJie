@@ -64,7 +64,7 @@ interface MasterDataDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) fun upsertTables(values: List<TableEntity>)
 }
 
-@Database(entities = [StaffUser::class, OperationalSession::class, MenuCategory::class, MenuItem::class, OptionGroup::class, Option::class, CashAccount::class, TableEntity::class, SyncOutbox::class, SyncState::class, LocalOrder::class, PrintTicket::class, Draft::class, DeviceCounter::class], version = 5, exportSchema = true)
+@Database(entities = [StaffUser::class, OperationalSession::class, MenuCategory::class, MenuItem::class, OptionGroup::class, Option::class, CashAccount::class, TableEntity::class, SyncOutbox::class, SyncState::class, LocalOrder::class, PrintTicket::class, Draft::class, DeviceCounter::class, OrderAlertSeen::class], version = 6, exportSchema = true)
 abstract class PosDatabase : RoomDatabase() {
     abstract fun staffDao(): StaffDao
     abstract fun sessionDao(): SessionDao
@@ -75,8 +75,16 @@ abstract class PosDatabase : RoomDatabase() {
     abstract fun printDao(): PrintDao
     abstract fun draftDao(): DraftDao
     abstract fun counterDao(): CounterDao
+    abstract fun orderAlertDao(): OrderAlertDao
 
     companion object {
+        /** v5 -> v6: FR121 alert dedup ledger. New table only; no existing data touched. */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `order_alerts` (`orderId` TEXT NOT NULL, `kind` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`orderId`, `kind`))")
+            }
+        }
+
         /** v4 -> v5: FR122 label on the local order copy; old rows get ''. */
         val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {

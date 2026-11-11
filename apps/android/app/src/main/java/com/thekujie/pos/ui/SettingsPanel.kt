@@ -384,9 +384,32 @@ class SettingsPanel(
         }.toTypedArray())
         return panel("Sinkronisasi", ui.column(
             head.also { it.layoutParams = ui.lp(-1, -2) },
+            alertRow().also { it.layoutParams = ui.lp(-1, -2, top = 10) },
             stats.also { it.layoutParams = ui.lp(-1, -2, top = 10) },
             list.also { it.layoutParams = ui.lp(-1, -2, top = 8) },
         ))
+    }
+
+    fun refreshAlerts() { if (built && controller.state.section == SettingsSection.SYNC) render(controller.state) }
+
+    /** FR121: on/off for local order alerts plus the honest limit (no push while the app is closed). */
+    private fun alertRow(): View {
+        val prefs = com.thekujie.pos.alerts.AlertPrefs(activity)
+        val denied = !com.thekujie.pos.alerts.OrderWatch.permissionGranted(activity)
+        val note = when {
+            !prefs.enabled -> "Notifikasi pesanan masuk mati."
+            denied -> "Izin notifikasi ditolak. Aktifkan di pengaturan Android agar pesanan meja berbunyi."
+            else -> "Pesanan meja dan klaim bayar baru berbunyi di perangkat ini."
+        } + " Tidak ada push saat aplikasi mati: buka aplikasi agar pemantauan berjalan."
+        val toggle = outline(if (prefs.enabled) "Matikan" else "Nyalakan", if (prefs.enabled) "Matikan notifikasi pesanan masuk" else "Nyalakan notifikasi pesanan masuk") {
+            prefs.enabled = !prefs.enabled
+            if (prefs.enabled) { prefs.asked = false; com.thekujie.pos.alerts.OrderWatch.start(activity) } else com.thekujie.pos.alerts.OrderWatch.stop(activity)
+            render(controller.state)
+        }
+        return ui.row(
+            ui.column(ui.text("Notifikasi pesanan masuk", 13, R.color.ink, 800), ui.text(note, 11, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 3) }).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
+            toggle,
+        ).apply { background = ui.shape(R.color.ks_value_bg, radius = 14); setPadding(ui.px(12), ui.px(8), ui.px(12), ui.px(8)) }
     }
 
     /** Mockup `paper`: FR97 note with a unique paper number; kept for matching, never a valid sale by itself. */

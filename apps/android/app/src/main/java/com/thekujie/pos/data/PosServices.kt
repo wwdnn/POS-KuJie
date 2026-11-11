@@ -38,8 +38,8 @@ import com.thekujie.pos.data.repository.SessionRepositoryImpl
 import com.thekujie.pos.data.repository.SettingsAdminRepositoryImpl
 import com.thekujie.pos.data.repository.SyncRepositoryImpl
 
-class Repositories(remote: StaffRemoteDataSource, database: PosDatabase) {
-    private val engine = SyncEngine(remote, database)
+class Repositories(val remote: StaffRemoteDataSource, database: PosDatabase, alerts: com.thekujie.pos.domain.OrderAlertPipeline? = null) {
+    private val engine = SyncEngine(remote, database, alerts)
     val auth: AuthRepository = AuthRepositoryImpl(remote, database)
     val session: SessionRepository = SessionRepositoryImpl(remote, database)
     val catalog: CatalogRepository = CatalogRepositoryImpl(remote, engine)
@@ -86,7 +86,8 @@ object PosServices {
         repositories ?: Repositories(
             StaffRemoteDataSource(ApiClient(BuildConfig.API_BASE_URL, SecureTokenStore(context))),
             Room.databaseBuilder(context.applicationContext, PosDatabase::class.java, "the-kujie-pos.db")
-                .addMigrations(PosDatabase.MIGRATION_3_4, PosDatabase.MIGRATION_4_5).build(),
+                .addMigrations(PosDatabase.MIGRATION_3_4, PosDatabase.MIGRATION_4_5, PosDatabase.MIGRATION_5_6).build(),
+            com.thekujie.pos.domain.OrderAlertPipeline(com.thekujie.pos.alerts.OrderNotifier(context.applicationContext)) { com.thekujie.pos.alerts.AlertPrefs(context).enabled },
         ).also { repositories = it }
     }
 }

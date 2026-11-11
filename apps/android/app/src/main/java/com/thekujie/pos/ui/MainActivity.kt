@@ -7,6 +7,7 @@ import android.view.View
 import android.widget.Button
 import android.widget.TextView
 import com.thekujie.pos.R
+import com.thekujie.pos.alerts.OrderWatch
 import com.thekujie.pos.application.IdGenerator
 import com.thekujie.pos.application.MainController
 import com.thekujie.pos.application.MainState
@@ -73,6 +74,7 @@ class MainActivity : Activity() {
         if (findViewById<View>(R.id.shell_root) == null) return
         fullHeightRail()
         val start = savedInstanceState?.getString(KEY_DESTINATION)?.let { runCatching { Destination.valueOf(it) }.getOrNull() }
+            ?: intent?.getStringExtra(OrderWatch.EXTRA_OPEN)?.let { runCatching { Destination.valueOf(it) }.getOrNull() }
         val repositories = PosServices.repositories(this)
         // Print pipeline lives in PosServices (one per process); recoverInterrupted runs on its worker at creation.
         val services = PosServices.printing(this).also { printing = it }
@@ -88,6 +90,15 @@ class MainActivity : Activity() {
         bind(controller, ::render)
         session.onState = { state -> runOnUiThread { if (!isFinishing && !isDestroyed) renderSession(state) } }
         refresh()
+    }
+
+    private var watching = false
+
+    /** FR121: tapping a notification while the shell is open jumps to the right panel. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (::controller.isInitialized) intent.getStringExtra(OrderWatch.EXTRA_OPEN)?.let { runCatching { Destination.valueOf(it) }.getOrNull() }?.let(controller::select)
     }
 
     /** Short phones: the rail spans the full height (beside the header, not under it) so all six 48dp items fit without scrolling. */
@@ -125,6 +136,7 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == PrinterPermissions.REQUEST_CODE) settings?.refreshPrinter()
+        if (requestCode == OrderWatch.REQUEST_CODE) { OrderWatch.start(this); settings?.refreshPrinter(); settings?.refreshAlerts() }
     }
 
     /** Failed/unknown tickets still open at closing, labeled by queue number and group. */
@@ -305,9 +317,10 @@ class MainActivity : Activity() {
     }
 
     private fun render(state: ShellState) {
-        if (state.signedOut) { startActivity(Intent(this, LoginActivity::class.java)); finish(); return }
+        if (state.signedOut) { OrderWatch.stop(this); startActivity(Intent(this, LoginActivity::class.java)); finish(); return }
         nav.forEach { (destination, id) -> findViewById<View>(id).isSelected = destination == state.destination }
         renderChip(state)
+        if (state.staff != null && !watching) { watching = true; OrderWatch.start(this) } // FR121: permission prompt + watcher only once signed in
         findViewById<TextView>(R.id.user_avatar).text = state.staff?.name?.take(1)?.uppercase().orEmpty()
         findViewById<TextView>(R.id.user_name).text = state.staff?.name.orEmpty()
         findViewById<TextView>(R.id.user_role).text = state.staff?.let { getString(roleLabel(it.role)) }.orEmpty()

@@ -103,6 +103,21 @@ class ApiClient(
         }
     }
 
+    /** Long-lived GET for SSE. Caller owns the connection (disconnect it). Null: no token. A 401 signs out like [call]. */
+    fun openStream(path: String, readTimeoutMs: Int): HttpURLConnection? {
+        val sent = tokens.get() ?: return null
+        val connection = URL(baseUrl + path).openConnection() as HttpURLConnection
+        connection.connectTimeout = timeoutMs
+        connection.readTimeout = readTimeoutMs
+        connection.setRequestProperty("Accept", "text/event-stream")
+        connection.setRequestProperty("Authorization", "Bearer $sent")
+        if (connection.responseCode == 401) {
+            synchronized(lock) { if (tokens.get() == sent) { tokens.clear(); onSignedOut() } }
+            connection.disconnect(); return null
+        }
+        return connection
+    }
+
     private fun httpError(status: Int, text: String): ApiResult<Nothing> {
         val json = runCatching { JSONObject(text) }.getOrNull()
         val code = json?.optString("code").orEmpty()
