@@ -26,10 +26,24 @@ export { ParseError } from './parse';
 const base = (import.meta.env.VITE_API_BASE || '').replace(/\/$/, '') + '/api/v1/customer';
 let csrf = '';
 const mutating = (init: RequestInit) => init.method !== undefined && init.method !== 'GET';
+let sessionTable = '';
 async function loadCSRF(signal?: AbortSignal): Promise<string> {
-    const body = await send<{ csrf_token?: unknown }>('/csrf-token', {}, signal);
-    csrf = str(rec(body, 'csrf_token').csrf_token, 'csrf_token');
+    const body = rec(await send<unknown>('/csrf-token', {}, signal), 'csrf');
+    csrf = str(body.csrf_token, 'csrf_token');
+    sessionTable = typeof body.table_id === 'string' ? body.table_id : '';
     return csrf;
+}
+// Sesi yang masih hidup untuk meja ini dipakai ulang, supaya tab/muat ulang tidak membuat sesi baru (FR38: satu tagihan terbuka per sesi).
+async function ensureSession(tableId: string, signal?: AbortSignal): Promise<void> {
+    try { await loadCSRF(signal); if (sessionTable === tableId) return; } catch (reason) { if (!(reason instanceof ApiError) || reason.status !== 401) throw reason; }
+    await createSession(tableId, signal);
+}
+async function createSession(tableId: string, signal?: AbortSignal) {
+    const v = await send<unknown>('/sessions', { method: 'POST', body: JSON.stringify({ table_id: tableId }) }, signal);
+    const r = rec(v, 'session');
+    if (typeof r.csrf_token === 'string') csrf = r.csrf_token;
+    sessionTable = tableId;
+    return { session_id: str(r.session_id, 'session_id') };
 }
 async function send<T>(path: string, init: RequestInit, signal?: AbortSignal): Promise<T> {
     const controller = new AbortController();
@@ -54,7 +68,16 @@ async function send<T>(path: string, init: RequestInit, signal?: AbortSignal): P
     }
 }
 // Mutasi membawa X-CSRF-Token; 403 sekali dicoba ulang dengan token baru (aman: order memakai Idempotency-Key).
+// 401 = cookie sesi hilang: buat sesi baru untuk meja yang sama lalu coba sekali lagi.
 async function request<T>(path: string, init: RequestInit = {}, signal?: AbortSignal): Promise<T> {
+    try { return await attempt<T>(path, init, signal); }
+    catch (reason) {
+        if (!(reason instanceof ApiError) || reason.status !== 401 || !sessionTable || path.startsWith('/table-contexts')) throw reason;
+        await createSession(sessionTable, signal);
+        return attempt<T>(path, init, signal);
+    }
+}
+async function attempt<T>(path: string, init: RequestInit = {}, signal?: AbortSignal): Promise<T> {
     if (!mutating(init)) return send<T>(path, init, signal);
     const withToken = async (token: string) => send<T>(path, { ...init, headers: { ...init.headers, 'X-CSRF-Token': token } }, signal);
     try { return await withToken(csrf || await loadCSRF(signal)); }
@@ -118,7 +141,7 @@ export const api = {
     },
     serviceStatus: (signal?: AbortSignal) => request<unknown>('/service-status', {}, signal).then(parseStatus),
     // Sesi menerbitkan CSRF-nya sendiri, jadi tidak boleh minta token lebih dulu (tanpa cookie, /csrf-token 401).
-    createSession: (tableId: string, signal?: AbortSignal) => send<unknown>('/sessions', { method: 'POST', body: JSON.stringify({ table_id: tableId }) }, signal).then(v => { const r = rec(v, 'session'); if (typeof r.csrf_token === 'string') csrf = r.csrf_token; return { session_id: str(r.session_id, 'session_id') }; }),
+    createSession, ensureSession,
     createOrder: (order: NewOrder) => request<unknown>('/orders', { method: 'POST', headers: { 'Idempotency-Key': order.order_id }, body: JSON.stringify(order) }).then(parseOrder),
     claimPayment: (orderId: string) => request<unknown>('/orders/' + encodeURIComponent(orderId) + '/payment-claims', { method: 'POST' }).then(parseOrder),
     // Hasil kirim belum pasti: tanyakan server sebelum kirim ulang. 404 = pesanan memang belum ada.

@@ -20,7 +20,7 @@ function prepare() {
     vi.spyOn(api, 'catalog').mockResolvedValue({ categories: [{ id: 'c', name: 'Kopi' }], items: [item] });
     vi.spyOn(api, 'serviceStatus').mockResolvedValue({ ordering_open: true, status: 'active_accepting', takeaway_fee_rp: 0 });
     vi.spyOn(api, 'orders').mockResolvedValue({ items: [] });
-    vi.spyOn(api, 'createSession').mockResolvedValue(undefined as never);
+    vi.spyOn(api, 'ensureSession').mockResolvedValue(undefined);
 }
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.useRealTimers(); sessionStorage.clear(); });
 
@@ -127,6 +127,46 @@ describe('checkout dan QRIS', () => {
         await screen.findByText('Pembayaranmu sedang diperiksa');
         expect(screen.queryByText('Nomor antreanmu')).toBeNull();
         expect(screen.queryByText('Pembayaran berhasil')).toBeNull();
+    });
+    it('menu habis saat kirim (404): barisnya dibuang dan pelanggan diminta meninjau ulang (FR72)', async () => {
+        prepare();
+        vi.spyOn(api, 'createOrder').mockRejectedValue(new ApiError('habis', 404, 'MENU_ITEM_NOT_FOUND'));
+        vi.spyOn(api, 'catalog').mockResolvedValue({ categories: [{ id: 'c', name: 'Kopi' }], items: [{ ...item, status: 'sold_out' }] });
+        render(<Page />);
+        fireEvent.click(await screen.findByText('Kirim Pesanan'));
+        expect(await screen.findByText(/Latte sudah habis dan dikeluarkan/)).toBeTruthy();
+    });
+    it('klaim setelah batas (PAYMENT_WINDOW_EXPIRED) menampilkan kedaluwarsa', async () => {
+        prepare();
+        vi.spyOn(api, 'createOrder').mockResolvedValue(order());
+        vi.spyOn(api, 'claimPayment').mockRejectedValue(new ApiError('lewat', 409, 'PAYMENT_WINDOW_EXPIRED'));
+        render(<Page />);
+        fireEvent.click(await screen.findByText('Kirim Pesanan'));
+        fireEvent.click(await screen.findByRole('button', { name: /Saya sudah bayar/ }));
+        expect(await screen.findByText('Waktu pembayaran habis')).toBeTruthy();
+    });
+    it('pembayaran sebagian menampilkan sisa pembayaran', async () => {
+        prepare();
+        vi.spyOn(api, 'createOrder').mockResolvedValue(order({ payment_status: 'partial', remaining_due_rp: 5000 }));
+        render(<Page />);
+        fireEvent.click(await screen.findByText('Kirim Pesanan'));
+        expect(await screen.findByText(/Sisa pembayaran/)).toBeTruthy();
+    });
+    it('alasan pembatalan tampil di layar pesanan batal', async () => {
+        prepare();
+        vi.spyOn(api, 'createOrder').mockResolvedValue(order({ order_status: 'cancelled', cancel_reason: 'Menu habis' }));
+        render(<Page />);
+        fireEvent.click(await screen.findByText('Kirim Pesanan'));
+        expect(await screen.findByText('Alasan: Menu habis')).toBeTruthy();
+    });
+    it('pemberitahuan bisa ditutup', async () => {
+        prepare();
+        vi.spyOn(api, 'createOrder').mockRejectedValue(new ApiError('Gagal sementara', 500, 'X'));
+        render(<Page />);
+        fireEvent.click(await screen.findByText('Kirim Pesanan'));
+        await screen.findByText('Gagal sementara');
+        fireEvent.click(screen.getByRole('button', { name: 'Tutup pemberitahuan' }));
+        expect(screen.queryByText('Gagal sementara')).toBeNull();
     });
 });
 describe('jam server', () => {

@@ -1,8 +1,8 @@
 import { Icon } from '@/components/Icon';
 
-export type Notice = { role: 'status' | 'alert'; text: string };
+export type Notice = { role: 'status' | 'alert'; text: string; onDismiss?: () => void };
 export function Notices({ items, extra = '' }: { items: Notice[]; extra?: string }) {
-    return <>{items.map((item, index) => <p class={'tf-notice ' + extra} role={item.role} key={index + item.text}>{item.text}</p>)}</>;
+    return <>{items.map((item, index) => <p class={'tf-notice ' + extra} role={item.role} key={index + item.text}>{item.text}{item.onDismiss && <button type="button" class="tf-notice-close" aria-label="Tutup pemberitahuan" onClick={item.onDismiss}><Icon name="x" /></button>}</p>)}</>;
 }
 export function Loading({ label = 'Memuat' }: { label?: string }) {
     return <section class="state" role="status" aria-live="polite" aria-label={label}><div class="skeleton title-skeleton" /><div class="skeleton search-skeleton" />{[1, 2, 3].map(n => <div class="skeleton card-skeleton" key={n} />)}</section>;

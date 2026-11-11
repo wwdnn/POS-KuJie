@@ -6,7 +6,7 @@ import { type Cart } from '@/lib/cart';
 import { MenuPage } from './MenuPage';
 
 const catalog = { categories: [], items: [{ id: 'latte', category_id: 'coffee', name: 'Latte', description: '', image_url: '', price: 25000, status: 'available' as const, option_groups: [] }] };
-const base: Order = { order_id: 'old-id', order_code: 'P-00001', service_type: 'dine_in', order_status: 'awaiting_payment', payment_status: 'unpaid', total_due_rp: 25000, remaining_due_rp: 25000, queue_number: null, takeaway_fee_rp: 0, payment_instructions: null, checkout: { started_at: new Date().toISOString(), deadline_at: new Date(Date.now() + 900000).toISOString() }, items: [{ item_id: 'old-line', name: 'Latte', quantity: 1, notes: '', options: [], unit_price_rp: 25000, line_total_rp: 25000 }] };
+const base: Order = { order_id: 'old-id', order_code: 'P-00001', service_type: 'dine_in', order_status: 'awaiting_payment', payment_status: 'unpaid', total_due_rp: 25000, remaining_due_rp: 25000, queue_number: null, takeaway_fee_rp: 0, payment_instructions: null, checkout: { started_at: new Date().toISOString(), deadline_at: new Date(Date.now() + 900000).toISOString() }, items: [{ item_id: 'old-line', menu_id: 'latte', name: 'Latte', quantity: 1, notes: '', options: [], unit_price_rp: 25000, line_total_rp: 25000 }] };
 function Page({ orders = false, cart = [] as Cart }: { orders?: boolean; cart?: Cart }) {
     const [items, setItems] = useState(cart);
     const [path, setPath] = useState(orders ? 'orders' : 'cart');
@@ -18,7 +18,7 @@ function prepare(items: Order[]) {
     vi.spyOn(api, 'catalog').mockResolvedValue(catalog);
     vi.spyOn(api, 'serviceStatus').mockResolvedValue({ ordering_open: true, status: 'active_accepting', takeaway_fee_rp: 2000 });
     vi.spyOn(api, 'orders').mockResolvedValue({ items });
-    vi.spyOn(api, 'createSession').mockResolvedValue({ session_id: 'session' });
+    vi.spyOn(api, 'ensureSession').mockResolvedValue(undefined);
 }
 afterEach(() => { cleanup(); vi.restoreAllMocks(); sessionStorage.clear(); });
 describe('pesanan pelanggan', () => {

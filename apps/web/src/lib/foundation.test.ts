@@ -79,3 +79,24 @@ describe('persistence dan rute', () => {
         expect(menuHref('a b')).toBe('#/t/a%20b');
     });
 });
+describe('polling backoff', () => {
+    it('jeda berlipat saat gagal dan kembali normal saat sukses', async () => {
+        vi.useFakeTimers();
+        let fail = true;
+        const task = vi.fn(() => fail ? Promise.reject(new Error('offline')) : Promise.resolve());
+        const stop = poll(task, 100, 400);
+        await vi.advanceTimersByTimeAsync(100); // gagal #1, jeda berikut 200
+        await vi.advanceTimersByTimeAsync(199);
+        expect(task).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(1); // gagal #2, jeda berikut 400
+        expect(task).toHaveBeenCalledTimes(2);
+        await vi.advanceTimersByTimeAsync(400); // gagal #3, jeda tetap 400 (batas)
+        await vi.advanceTimersByTimeAsync(399);
+        expect(task).toHaveBeenCalledTimes(3);
+        fail = false;
+        await vi.advanceTimersByTimeAsync(1); // sukses #4, jeda kembali 100
+        await vi.advanceTimersByTimeAsync(100);
+        expect(task).toHaveBeenCalledTimes(5);
+        stop();
+    });
+});

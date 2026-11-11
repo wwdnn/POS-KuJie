@@ -16,7 +16,7 @@ function prepare() {
     vi.spyOn(api, 'tableContext').mockResolvedValue(table);
     vi.spyOn(api, 'catalog').mockResolvedValue(catalog);
     vi.spyOn(api, 'serviceStatus').mockResolvedValue({ ordering_open: true, status: 'active_accepting', takeaway_fee_rp: 2000 });
-    vi.spyOn(api, 'createSession').mockResolvedValue({ session_id: 'session-1' });
+    vi.spyOn(api, 'ensureSession').mockResolvedValue(undefined);
 }
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.useRealTimers(); sessionStorage.clear(); });
 describe('checkout', () => {

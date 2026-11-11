@@ -1,10 +1,13 @@
-// Polling berkala tanpa tumpang tindih: tick dilewati selama panggilan sebelumnya belum selesai. Mengembalikan fungsi berhenti.
-export function poll(task: () => Promise<unknown>, intervalMs: number): () => void {
-    let running = false;
-    const timer = setInterval(() => {
-        if (running) return;
-        running = true;
-        task().catch(() => undefined).finally(() => { running = false; });
-    }, intervalMs);
-    return () => clearInterval(timer);
+// Polling berkala tanpa tumpang tindih. Task yang menolak (offline/error) melipatgandakan jeda sampai 60 dtk, sukses mengembalikannya. Mengembalikan fungsi berhenti.
+export function poll(task: () => Promise<unknown>, intervalMs: number, maxMs = 60000): () => void {
+    let timer: ReturnType<typeof setTimeout>;
+    let stopped = false;
+    const next = (delay: number) => {
+        timer = setTimeout(() => {
+            if (stopped) return;
+            task().then(() => !stopped && next(intervalMs), () => !stopped && next(Math.min(delay * 2, maxMs)));
+        }, delay);
+    };
+    next(intervalMs);
+    return () => { stopped = true; clearTimeout(timer); };
 }

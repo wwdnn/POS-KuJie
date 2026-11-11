@@ -38,12 +38,11 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
     const [optionItem, setOptionItem] = useState<MenuItem | null>(null);
     const pendingOrder = useRef<NewOrder | null>(loadPending<NewOrder>());
     const sending = useRef(false);
-    const sessionType = useRef<ServiceType | null>(null);
     useEffect(() => { const update = () => setOnline(navigator.onLine); window.addEventListener('online', update); window.addEventListener('offline', update); return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update); }; }, []);
     useEffect(() => { saveOrder(order); }, [order]);
     useEffect(() => { if (showOrders) setOrder(null); }, [showOrders]);
     useEffect(() => { if (!showOrders) return; const timer = setInterval(() => setNow(serverNow()), 1000); return () => clearInterval(timer); }, [showOrders]);
-    useEffect(() => { let active = true; const refresh = () => api.orders().then(result => { if (active) { setOrders(result.items); setConnectionIssue(false); } }).catch(reason => { if (active) { if (reason instanceof ApiError && reason.status === 401) { setOrders([]); setConnectionIssue(false); } else setConnectionIssue(true); } }); refresh(); if (!showOrders) return () => { active = false; }; const stop = poll(refresh, 5000); return () => { active = false; stop(); }; }, [showOrders, token]);
+    useEffect(() => { let active = true; const refresh = () => api.orders().then(result => { if (active) { setOrders(result.items); setConnectionIssue(false); } }).catch(reason => { if (active) { if (reason instanceof ApiError && reason.status === 401) { setOrders([]); setConnectionIssue(false); return; } setConnectionIssue(true); } throw reason; }); refresh().catch(() => undefined); if (!showOrders) return () => { active = false; }; const stop = poll(refresh, 5000); return () => { active = false; stop(); }; }, [showOrders, token]);
     useEffect(() => {
         const controller = new AbortController();
         setError('');
@@ -62,7 +61,7 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
     useEffect(() => {
         if (!order || order.payment_status === 'verified' || order.order_status === 'expired') return;
         const clock = setInterval(() => setNow(serverNow()), 1000);
-        const stopPoll = poll(() => api.getOrder(order.order_id).then(next => { setOrder(prev => prev?.order_id === next.order_id ? next : prev); setConnectionIssue(false); }).catch(() => setConnectionIssue(true)), 3000);
+        const stopPoll = poll(() => api.getOrder(order.order_id).then(next => { setOrder(prev => prev?.order_id === next.order_id ? next : prev); setConnectionIssue(false); }).catch(reason => { if (reason instanceof ApiError && reason.status === 404) { lost(); return; } setConnectionIssue(true); throw reason; }), 3000);
         return () => { clearInterval(clock); stopPoll(); };
     }, [order?.order_id, order?.payment_status, order?.order_status]);
     const open = status?.ordering_open === true;
@@ -74,9 +73,9 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
     const ordersHref = menuHref + '/orders';
     function repeatOrder(source: Order) {
         const lines = source.items ?? [];
-        const available = lines.map(line => ({ line, menu: catalog?.items.find(item => item.id === line.menu_id || item.name === line.name) })).filter(entry => entry.menu?.status === 'available');
+        const available = lines.map(line => ({ line, menu: catalog?.items.find(item => item.id === line.menu_id) })).filter(entry => entry.menu?.status === 'available');
         if (available.length !== lines.length) { setNotice('Sebagian menu tidak tersedia. Tinjau ulang sebelum memesan.'); return; }
-        setCart(() => available.map(({ line, menu }) => ({ menu_item_id: menu!.id, name: menu!.name, quantity: line.quantity, notes: line.notes, options: line.options.map(option => { const group = menu!.option_groups.find(entry => entry.id === option.group_id || entry.options.some(choice => choice.id === option.option_id || choice.name === option.name)); const choice = group?.options.find(entry => entry.id === option.option_id || entry.name === option.name); return group && choice ? { group_id: group.id, option_id: choice.id } : null; }).filter((option): option is { group_id: string; option_id: string } => Boolean(option)), unit_price: menu!.price + line.options.reduce((sum, option) => sum + (menu!.option_groups.flatMap(group => group.options).find(choice => choice.id === option.option_id || choice.name === option.name)?.price ?? 0), 0) })));
+        setCart(() => available.map(({ line, menu }) => ({ menu_item_id: menu!.id, name: menu!.name, quantity: line.quantity, notes: line.notes, options: line.options.map(option => { const group = menu!.option_groups.find(entry => entry.id === option.group_id); const choice = group?.options.find(entry => entry.id === option.option_id); return group && choice ? { group_id: group.id, option_id: choice.id } : null; }).filter((option): option is { group_id: string; option_id: string } => Boolean(option)), unit_price: menu!.price + line.options.reduce((sum, option) => sum + (menu!.option_groups.flatMap(group => group.options).find(choice => choice.id === option.option_id)?.price ?? 0), 0) })));
         clearPending();
         setOrder(null);
         setServiceType(source.service_type);
@@ -98,10 +97,7 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
                 const found = await api.submission(payload.order_id);
                 if (found.state === 'created') return finishOrder(found.order);
             }
-            if (sessionType.current !== payload.service_type) {
-                await api.createSession(table.table_id);
-                sessionType.current = payload.service_type;
-            }
+            await api.ensureSession(table.table_id);
             finishOrder(await api.createOrder(payload));
         } catch (reason) {
             if (reason instanceof ApiError && reason.code === 'REPRICE_REQUIRED') {
@@ -125,6 +121,8 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
             else { clearPending(); setNotice(reason instanceof Error ? reason.message : 'Pesanan gagal dikirim.'); }
         } finally { sending.current = false; setBusy(false); }
     }
+    // Sesi diganti (cookie hilang): pesanan lama tidak terbaca di sesi baru, jangan buntu di layar bayar.
+    function lost() { setOrder(null); setNotice('Sesi berakhir dan pesanan tidak terbaca lagi. Jika sudah membayar, hubungi kasir dengan kode pesananmu.'); }
     function clearPending() { pendingOrder.current = null; savePending(null); }
     function finishOrder(created: Order) {
         clearPending();
@@ -140,7 +138,8 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
         setBusy(true);
         try { setOrder(await api.claimPayment(order.order_id)); }
         catch (reason) {
-            if (reason instanceof ApiError && reason.code === 'PAYMENT_WINDOW_EXPIRED') setOrder({ ...order, order_status: 'expired' });
+            if (reason instanceof ApiError && reason.status === 404) lost();
+            else if (reason instanceof ApiError && reason.code === 'PAYMENT_WINDOW_EXPIRED') setOrder({ ...order, order_status: 'expired' });
             else if (reason instanceof ConnectionError) {
                 // Jangan bilang gagal atau sukses sebelum status resmi ditemukan.
                 setNotice('Hasil klaim belum pasti. Kami cek status resmi, kamu tidak perlu membayar ulang.');
@@ -160,7 +159,7 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
         setNotice('');
     }
     const cartHref = menuHref + '/cart';
-    const notices: Notice[] = [...(!online || connectionIssue ? [{ role: 'status' as const, text: online ? 'Koneksi terganggu. Coba lagi.' : 'Sedang offline. Sambungkan internet untuk melanjutkan.' }] : []), ...(notice ? [{ role: 'alert' as const, text: notice }] : []), ...(table && status && !open ? [{ role: 'status' as const, text: 'Pemesanan sedang tutup. Menu tetap dapat dilihat.' }] : [])];
+    const notices: Notice[] = [...(!online || connectionIssue ? [{ role: 'status' as const, text: online ? 'Koneksi terganggu. Coba lagi.' : 'Sedang offline. Sambungkan internet untuk melanjutkan.' }] : []), ...(notice ? [{ role: 'alert' as const, text: notice, onDismiss: () => setNotice('') }] : []), ...(table && status && !open ? [{ role: 'status' as const, text: 'Pemesanan sedang tutup. Menu tetap dapat dilihat.' }] : [])];
     const counts: Record<string, number> = {};
     for (const line of cart) counts[line.menu_item_id] = (counts[line.menu_item_id] ?? 0) + line.quantity;
     const quantity = cart.reduce((sum, line) => sum + line.quantity, 0);
