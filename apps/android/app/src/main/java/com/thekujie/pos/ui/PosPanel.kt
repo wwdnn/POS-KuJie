@@ -46,12 +46,32 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         search.apply {
             hint = "Cari menu favorit pelanggan…"; contentDescription = "Cari menu"; setSingleLine(); background = null; setPadding(0, 0, 0, 0)
             textSize = ui.sp(12); setTextColor(ui.color(R.color.ink)); setHintTextColor(ui.color(R.color.pos_hint))
-            inputType = InputType.TYPE_CLASS_TEXT
-            cancelSearch = onDebouncedTextChange(SEARCH_DELAY_MS, controller::search)
+            inputType = InputType.TYPE_CLASS_TEXT; imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI or android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+            // Live filter: grid only is refreshed (no panel rebuild) so focus, caret and keyboard stay put.
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+                override fun afterTextChanged(s: Editable?) { clearButton.visibility = if (s.isNullOrEmpty()) View.GONE else View.VISIBLE; refreshGrid() }
+            })
         }
     }
 
-    private var cancelSearch = {}
+    private val gridHolder = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+    private val clearButton = TextView(activity)
+    private var lastState: PosState? = null
+    private val headerChipTag = "session-chip"
+
+    private fun refreshGrid() { val state = lastState ?: return; gridHolder.removeAllViews(); gridHolder.addView(grid(state), ui.lp(-1, -2)) }
+
+    /** Mockup kc-head: session status chip lives in the top bar next to the account chip. */
+    private fun placeHeaderChip(chip: View?) {
+        val anchor = activity.findViewById<View>(R.id.user_button) ?: return
+        val bar = anchor.parent as? ViewGroup ?: return
+        bar.findViewWithTag<View>(headerChipTag)?.let(bar::removeView)
+        if (chip == null) return
+        chip.tag = headerChipTag
+        bar.addView(chip, bar.indexOfChild(anchor), LinearLayout.LayoutParams(-2, ui.px(48)).apply { marginEnd = ui.px(10) })
+    }
 
     var printActions: com.thekujie.pos.application.PrintActions? = null
     private fun toast(text: String) = PosToast.show(activity, text)
@@ -75,8 +95,10 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
     }
 
     private fun draw(state: PosState) {
+        lastState = state
         body.removeAllViews()
         if (status != com.thekujie.pos.domain.SessionStatus.AKTIF || !state.accepting) {
+            placeHeaderChip(null)
             val stopped = status == com.thekujie.pos.domain.SessionStatus.BERHENTI_MENERIMA || status == com.thekujie.pos.domain.SessionStatus.CLOSING_TERTUNDA
             body.setPadding(0, 0, 0, 0)
             body.gravity = Gravity.CENTER_VERTICAL
@@ -102,8 +124,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         val top = if (short) 4 else 12
         body.setPadding(ui.px(side), ui.px(top), ui.px(side), ui.px(if (short) 4 else if (compact) 15 else 22))
         body.orientation = LinearLayout.VERTICAL
-        // Mockup kc-head: the session status chip ("Menerima pesanan") is a header row above the workspace.
-        if (!short) body.addView(sessionBar(state).also { it.layoutParams = ui.lp(-1, ui.px(48)) }, ui.lp(-1, -2))
+        placeHeaderChip(sessionBar(state))
         val menuScroll = left(state)
         val leftPane = ui.column().apply { addView(menuScroll, ui.lp(-1, 0, weight = 1f)) }
         val panes = ui.row(leftPane.also { it.layoutParams = ui.lp(0, -1, weight = 1f) }, cart(state).also { it.layoutParams = ui.lp(ui.px(cartDp), -1, start = 18) }, gravity = Gravity.TOP)
@@ -132,7 +153,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         closedShown = closed
     }
 
-    fun dismiss() { cancelSearch(); itemDialog?.dismiss(); payDialog?.dismiss(); removeDialog?.dismiss(); reviewDialog?.dismiss(); resultDialog?.dismiss() }
+    fun dismiss() { placeHeaderChip(null); itemDialog?.dismiss(); payDialog?.dismiss(); removeDialog?.dismiss(); reviewDialog?.dismiss(); resultDialog?.dismiss() }
 
     private fun syncDialogs(state: PosState) {
         val draft = state.item
@@ -156,24 +177,30 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
 
     private fun left(state: PosState): View {
         val column = ui.column()
-        (search.parent as? android.view.ViewGroup)?.removeView(search)
-        val box = ui.row(icon(R.drawable.ic_search, R.color.ink, 19), search.also { }, gravity = Gravity.CENTER_VERTICAL).apply {
-            background = ui.shape(R.color.paper, R.color.line, 14); setPadding(ui.px(12), 0, ui.px(12), 0); ui.focusOnTap(this, search)
+        (search.parent as? ViewGroup)?.removeView(search)
+        (clearButton.parent as? ViewGroup)?.removeView(clearButton)
+        clearButton.apply {
+            text = "×"; textSize = ui.sp(22); setTextColor(ui.color(R.color.ink)); gravity = Gravity.CENTER; includeFontPadding = false
+            contentDescription = "Hapus pencarian"; isClickable = true; isFocusable = true
+            visibility = if (search.text.isNullOrEmpty()) View.GONE else View.VISIBLE
+            setOnClickListener { search.setText(""); search.requestFocus() }
         }
-        (box.getChildAt(1)).layoutParams = ui.lp(0, -1, start = 8, weight = 1f)
+        // Mockup .kc-search: 48dp row, search icon, field, clear button (48dp) while it has text.
+        val box = ui.row(icon(R.drawable.ic_search, R.color.ink, 19), search, clearButton, gravity = Gravity.CENTER_VERTICAL).apply {
+            background = ui.shape(R.color.paper, R.color.line, 14); setPadding(ui.px(12), 0, 0, 0); ui.focusOnTap(this, search)
+        }
+        search.layoutParams = ui.lp(0, -1, start = 8, weight = 1f)
+        clearButton.layoutParams = ui.lp(ui.px(48), ui.px(48))
         search.gravity = Gravity.CENTER_VERTICAL
-        // Category pills wrap to several rows when long (mockup .kc-categories flex-wrap); container keeps >=48dp rows.
-        val pageChips = ui.chips(listOf("" to "Semua") + state.catalog.categories.map { it.id to it.name }, state.categoryId) { controller.selectCategory(it) }
-        val pager = ui.pager(state.menu.size, state.page, pageSize, if (short) 0 else 16, compact = short) { controller.selectPage(it) }
-        // Mockup: search sits alone on its full-width 48dp row (no session chip beside it).
+        if (search.text.isNullOrEmpty()) box.setPadding(ui.px(12), 0, ui.px(12), 0)
+        val chips = ui.chips(listOf("" to "Semua") + state.catalog.categories.map { it.id to it.name }, state.categoryId) { controller.selectCategory(it) }
         column.addView(box.also { it.layoutParams = ui.lp(-1, ui.px(48)) }, ui.lp(-1, -2))
-        if (short) column.addView(ui.row(pageChips.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, sessionBar(state).also { it.layoutParams = ui.lp(-2, ui.px(48), start = 8) }), ui.lp(-1, -2, top = 4))
-        else column.addView(pageChips, ui.lp(-1, -2, top = 6))
-        // Header (search/chips) stays fixed; only the grid scrolls, so the last row can always be reached.
-        val gridColumn = ui.column(grid(state).also { if (!short) it.minimumHeight = ui.px(442) })
-        if (!short) gridColumn.addView(pager)
-        gridColumn.setPadding(0, 0, 0, ui.px(4))
-        column.addView(ScrollView(activity).apply { isVerticalScrollBarEnabled = false; addView(gridColumn) }, ui.lp(-1, 0, top = if (short) 4 else 6, weight = 1f))
+        column.addView(chips, ui.lp(-1, -2, top = if (short) 4 else 6))
+        // Search and chips stay fixed; only the grid scrolls.
+        gridHolder.removeAllViews(); (gridHolder.parent as? ViewGroup)?.removeView(gridHolder)
+        gridHolder.addView(grid(state), ui.lp(-1, -2))
+        gridHolder.setPadding(0, 0, 0, ui.px(4))
+        column.addView(ScrollView(activity).apply { isVerticalScrollBarEnabled = false; addView(gridHolder) }, ui.lp(-1, 0, top = if (short) 4 else 6, weight = 1f))
         return column
     }
 
@@ -192,14 +219,15 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
     }
 
     private fun grid(state: PosState): View {
-        val items = state.menu
-        val shown = items.drop(state.page * pageSize).take(pageSize)
+        val items = filterMenu(state.catalog.items, state.catalog.categories, state.categoryId, search.text.toString())
         val grid = ui.column()
         if (items.isEmpty()) {
-            val searching = state.query.isNotBlank()
-            grid.addView(ui.emptyState(R.drawable.ic_search.takeIf { searching } ?: R.drawable.ic_utensils, if (searching) "Tidak ada menu yang cocok" else "Belum ada menu", if (searching) "Coba nama atau kategori lainnya." else "Menu yang tersedia akan tampil di sini.", 300), ui.lp(-1, -2))
+            val searching = search.text.isNotBlank()
+            val empty = ui.emptyState(if (searching) R.drawable.ic_search else R.drawable.ic_utensils, if (searching) "Tidak ada menu yang cocok" else "Belum ada menu", if (searching) "Coba nama atau kategori lainnya." else "Menu yang tersedia akan tampil di sini.", 300)
+            if (searching) empty.let { it as ViewGroup }.addView(ui.button("Hapus pencarian", 12, R.color.paper, R.color.leaf, radius = 13, padH = 16, padV = 12) { search.setText("") }.also { it.minHeight = ui.px(48) }, ui.lp(-2, -2, top = 12))
+            grid.addView(empty, ui.lp(-1, -2))
         }
-        shown.chunked(columns).forEachIndexed { r, rowItems ->
+        items.chunked(columns).forEachIndexed { r, rowItems ->
             val row = ui.row(gravity = Gravity.TOP)
             for (c in 0 until columns) {
                 val cell: View = rowItems.getOrNull(c)?.let { card(it, state) } ?: View(activity)
@@ -214,33 +242,33 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         val category = state.catalog.categories.find { it.id == entry.categoryId }?.name.orEmpty()
         // Mockup .kc-art placeholders: drinks green (#e7edda), food tan (#eee7d6); art spans the card top.
         val drink = !category.contains("makan", ignoreCase = true)
-        val artBg = if (drink) R.color.pos_art_drink_bg else R.color.pos_art_bg
-        val artIconColor = if (drink) R.color.pos_art_drink_icon else R.color.pos_art_icon
+        val artBg = if (drink) 0xFFE7EDDA.toInt() else ui.color(R.color.pos_art_bg)
+        val artIconColor = if (drink) 0xFF63804A.toInt() else ui.color(R.color.pos_art_icon)
         val artIcon = if (drink) R.drawable.ic_coffee else R.drawable.ic_utensils
-        val art = FrameLayout(activity).apply { background = ui.shape(artBg, radius = 12) }
-        val photo = ImageView(activity).apply { scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true; outlineProvider = ui.roundOutline(12) }
-        val placeholder = icon(artIcon, artIconColor, 28)
-        art.addView(placeholder, FrameLayout.LayoutParams(ui.px(28), ui.px(28), Gravity.CENTER))
-        art.addView(photo, FrameLayout.LayoutParams(-1, -1))
-        ui.loadImage(entry.imageUrl, photo)
-        // Vertical card (mockup .kc-product): full-width art on top, bold name, price row with the green plus.
-        val plus = ui.text("+", 20, R.color.paper, 900, Gravity.CENTER).apply { background = ui.shape(R.color.leaf, radius = 9); layoutParams = ui.lp(ui.px(31), ui.px(31)) }
-        val badge: View = if (entry.available) plus
-            else ui.text("Habis", 10, R.color.pos_red_text, 800, Gravity.CENTER).apply { background = ui.shape(R.color.pos_red_bg, radius = 8); setPadding(ui.px(8), ui.px(4), ui.px(8), ui.px(4)) }
+        val ok = entry.available && entry.active
+        val art = FrameLayout(activity).apply { background = GradientDrawable().apply { setColor(artBg); cornerRadius = ui.px(12).toFloat() } }
+        art.addView(icon(artIcon, R.color.leaf, 28).apply { setColorFilter(artIconColor) }, FrameLayout.LayoutParams(ui.px(28), ui.px(28), Gravity.CENTER))
+        if (entry.imageUrl.isNotEmpty()) {
+            val photo = ImageView(activity).apply { scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true; outlineProvider = ui.roundOutline(12); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+            art.addView(photo, FrameLayout.LayoutParams(-1, -1))
+            ui.loadImage(entry.imageUrl, photo)
+        }
+        val plus = ui.text("+", 24, R.color.paper, 900, Gravity.CENTER).apply { background = ui.shape(R.color.leaf, radius = 24).also { it.shape = GradientDrawable.OVAL }; layoutParams = ui.lp(ui.px(48), ui.px(48)) }
+        val badge: View = if (ok) plus else ui.text("Habis", 11, R.color.pos_red_text, 800, Gravity.CENTER).apply { background = ui.shape(R.color.pos_red_bg, radius = 8); setPadding(ui.px(10), ui.px(6), ui.px(10), ui.px(6)) }
         val price = ui.row(ui.text(ui.rupiah(entry.priceRp), 13, R.color.pos_price, 900), ui.spacer(), badge)
         val card = ui.column(
             art.also { it.layoutParams = ui.lp(-1, ui.px(maxOf(cardArtDp, 100))) },
-            ui.text(entry.name, 13, R.color.ink, 900, lh = 1.2f).apply { maxLines = 2; layoutParams = ui.lp(-1, -2, top = 9) },
-            ui.text(category, 11, R.color.muted).apply { layoutParams = ui.lp(-1, -2, top = 3) },
-            price.also { it.layoutParams = ui.lp(-1, -2, top = 6) },
+            ui.text(entry.name, 13, R.color.ink, 900, lh = 1.2f).apply { maxLines = 2; minLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END; layoutParams = ui.lp(-1, -2, top = 9) },
+            price.also { it.layoutParams = ui.lp(-1, -2, top = 2) },
         )
         return card.apply {
-            background = ui.shape(R.color.paper, R.color.pos_card_line, 18)
-            setPadding(ui.px(11), ui.px(11), ui.px(11), ui.px(11))
-            alpha = if (entry.available) 1f else 0.55f
+            background = if (ok) ui.shape(R.color.paper, R.color.pos_card_line, 18) else GradientDrawable().apply { setColor(Color.parseColor("#E6E7DE")); cornerRadius = ui.px(18).toFloat() }
+            setPadding(ui.px(11), ui.px(11), ui.px(11), ui.px(7))
+            if (!ok) alpha = 0.7f
             minimumHeight = ui.px(48)
-            isClickable = entry.available; contentDescription = "${entry.name}, ${ui.rupiah(entry.priceRp)}"
-            setOnClickListener { controller.openItem(entry) }
+            isClickable = ok; isFocusable = ok
+            contentDescription = "${entry.name}, ${ui.rupiah(entry.priceRp)}" + if (ok) "" else ", habis"
+            if (ok) setOnClickListener { controller.openItem(entry) }
         }
     }
 

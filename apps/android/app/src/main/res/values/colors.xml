@@ -151,8 +151,12 @@
     <color name="kq_icon_btn_bg">#EDF6E3</color>
     <color name="kq_icon_btn_line">#D2E3C5</color>
     <color name="kq_empty_h">#597050</color>
+    <color name="menu_foot">#738064</color>
+    <color name="menu_divider">#E7EADD</color>
+    <color name="menu_off_bg">#ECEEE5</color>
+    <color name="menu_off_line">#D7DCCD</color>
     <color name="menu_card_line">#DFE5D4</color>
-    <color name="menu_sold_bg">#FCF9EF</color>
+    <color name="menu_sold_bg">#FCF8ED</color>
     <color name="menu_sold_line">#E8D4A4</color>
     <color name="menu_sub">#758568</color>
     <color name="menu_em">#5C7350</color>
@@ -310,4 +314,10 @@
     <color name="kq_confirm_bg">#FFEDB0</color>
     <color name="kq_confirm_text">#865816</color>
     <color name="pos_toast_bg">#294B2A</color>
+    <color name="menu_radio_line">#6E9252</color>
+    <color name="menu_radio_off">#9AAE8A</color>
+    <color name="menu_deactivate">#8B601A</color>
+    <color name="pos_total_bg">#EAF3DF</color>
+    <color name="pos_pay_total_sub">#E2ECD6</color>
+    <color name="pos_pay_total_bg">#327A32</color>
 </resources>
