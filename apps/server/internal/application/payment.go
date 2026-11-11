@@ -82,7 +82,7 @@ func (s *PaymentService) VerifyQRIS(ctx context.Context, command VerifyQRISComma
 			return ErrPaymentReferenceUsed
 		}
 		queueNumber := int64(0)
-		if order.PaidRp+command.AmountRp >= order.TotalRp {
+		if order.PaidRp+command.AmountRp >= order.TotalRp && order.ServiceType != domain.Reserve {
 			queueNumber, err = s.repository.NextQueueNumber(ctx, order.OperationalSessionID)
 			if err != nil {
 				return err
@@ -247,6 +247,52 @@ func (s *PaymentService) LinkDoublePayment(ctx context.Context, command DoublePa
 		}
 		result.Order = *order
 		result.Refunds = []domain.Refund{refund}
+		return nil
+	})
+	return result, err
+}
+
+var ErrNotReserve = errors.New("order is not a paid reserve order")
+
+// ReleaseReserve moves a paid reserve order into the queue and gives it its
+// number now, not at payment time (FR24, FR37). Repeating the release answers
+// with the order as it is.
+func (s *PaymentService) ReleaseReserve(ctx context.Context, orderID string, expectedVersion int64) (result domain.Order, err error) {
+	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
+		order, err := s.repository.LockOrder(ctx, orderID)
+		if err != nil {
+			return err
+		}
+		if order.ServiceType == domain.Reserve && order.Status == domain.OrderQueued {
+			result = *order
+			return nil
+		}
+		if order.ServiceType != domain.Reserve || order.Status != domain.OrderReservePaid {
+			return ErrNotReserve
+		}
+		if order.Version != expectedVersion {
+			return ErrVersionConflict
+		}
+		if order.QueueNumber, err = s.repository.NextQueueNumber(ctx, order.OperationalSessionID); err != nil {
+			return err
+		}
+		order.Status = domain.OrderQueued
+		order.Version++
+		quantities := map[string]int64{}
+		for _, item := range order.Items {
+			quantities[item.WorkGroupID] += int64(item.Quantity)
+		}
+		requirements := make([]domain.WorkRequirement, 0, len(quantities))
+		for groupID, quantity := range quantities {
+			requirements = append(requirements, domain.WorkRequirement{ID: order.ID + "/" + groupID, OrderID: order.ID, GroupID: groupID, Status: "pending", RequiredQuantity: quantity, Version: 1})
+		}
+		if err := s.repository.SaveWorkRequirements(ctx, requirements); err != nil {
+			return err
+		}
+		if err := s.repository.SaveOrder(ctx, *order); err != nil {
+			return err
+		}
+		result = *order
 		return nil
 	})
 	return result, err

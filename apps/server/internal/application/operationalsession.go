@@ -151,6 +151,12 @@ func (s *OperationalSessionService) StopAccepting(ctx context.Context, sessionID
 	return s.transition(ctx, sessionID, domain.ActiveAccepting, domain.StoppedAccepting, expectedVersion, at, nil)
 }
 
+// ResumeAccepting reopens ordering after a stop (FR80). Only a stopped shift
+// can resume; pending_close and closed stay final.
+func (s *OperationalSessionService) ResumeAccepting(ctx context.Context, sessionID string, expectedVersion int64, at time.Time) (domain.OperationalSession, error) {
+	return s.transition(ctx, sessionID, domain.StoppedAccepting, domain.ActiveAccepting, expectedVersion, at, nil)
+}
+
 // Close checks the barriers inside the session row lock, so REST and sync
 // share one rule and no order can slip in between check and close.
 func (s *OperationalSessionService) Close(ctx context.Context, sessionID string, expectedVersion int64, finalCountID string, at time.Time) (domain.OperationalSession, error) {

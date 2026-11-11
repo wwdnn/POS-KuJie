@@ -74,7 +74,7 @@ func (r *CashRepository) scanMovements(ctx context.Context, query string, args .
 // Accounts reports balances derived from the ledger rather than a stored
 // column, so a balance can never drift away from the entries that explain it.
 func (r *CashRepository) Accounts(ctx context.Context) ([]domain.CashAccount, error) {
-	rows, err := r.transactions.Query(ctx, `select a.id, a.name, a.version,
+	rows, err := r.transactions.Query(ctx, `select a.id, a.name, a.kind, a.version,
 		coalesce((select sum(case when e.direction='out' then -e.amount_rp else e.amount_rp end)
 			from cash_ledger_entries e where e.cash_account_id=a.id),0)
 		from cash_accounts a where a.active=true order by a.id`)
@@ -85,7 +85,7 @@ func (r *CashRepository) Accounts(ctx context.Context) ([]domain.CashAccount, er
 	accounts := make([]domain.CashAccount, 0, 4)
 	for rows.Next() {
 		var account domain.CashAccount
-		if err := rows.Scan(&account.ID, &account.Name, &account.Version, &account.BalanceRp); err != nil {
+		if err := rows.Scan(&account.ID, &account.Name, &account.Kind, &account.Version, &account.BalanceRp); err != nil {
 			return nil, err
 		}
 		accounts = append(accounts, account)

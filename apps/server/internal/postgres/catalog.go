@@ -23,11 +23,11 @@ func (r *CatalogRepository) Catalog(ctx context.Context) ([]domain.MenuCategory,
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	items, err := r.items(ctx)
+	items, err := r.items(ctx, false)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	groups, err := r.optionGroups(ctx)
+	groups, err := r.optionGroups(ctx, false)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -101,11 +101,21 @@ func (r *CatalogRepository) categories(ctx context.Context) ([]domain.MenuCatego
 	return result, rows.Err()
 }
 
-func (r *CatalogRepository) items(ctx context.Context) ([]domain.MenuItem, error) {
+// AllMenuItems and AllOptionGroups are the admin editor reads: inactive menus,
+// groups and options included, one query each (links aggregated, options joined).
+func (r *CatalogRepository) AllMenuItems(ctx context.Context) ([]domain.MenuItem, error) {
+	return r.items(ctx, true)
+}
+
+func (r *CatalogRepository) AllOptionGroups(ctx context.Context) ([]domain.OptionGroup, error) {
+	return r.optionGroups(ctx, true)
+}
+
+func (r *CatalogRepository) items(ctx context.Context, all bool) ([]domain.MenuItem, error) {
 	rows, err := r.pool.Query(ctx, `select m.id,m.category_id,m.work_group_id,m.name,m.description,m.display_order,coalesce(m.media_id,''),m.price_rp,m.active,m.available,m.version,
 		coalesce(array_agg(l.group_id order by l.display_order,l.group_id) filter (where l.group_id is not null),'{}')
 		from menu_items m left join menu_option_group_links l on l.menu_id=m.id
-		where m.active group by m.id order by m.display_order,m.id`)
+		where ($1 or m.active) group by m.id order by m.display_order,m.id`, all)
 	if err != nil {
 		return nil, err
 	}
@@ -121,11 +131,11 @@ func (r *CatalogRepository) items(ctx context.Context) ([]domain.MenuItem, error
 	return result, rows.Err()
 }
 
-func (r *CatalogRepository) optionGroups(ctx context.Context) ([]domain.OptionGroup, error) {
-	rows, err := r.pool.Query(ctx, `select g.id,g.name,g.min_select,g.max_select,g.version,
+func (r *CatalogRepository) optionGroups(ctx context.Context, all bool) ([]domain.OptionGroup, error) {
+	rows, err := r.pool.Query(ctx, `select g.id,g.name,g.min_select,g.max_select,g.version,g.active,
 		o.id,o.name,o.price_delta_rp,o.active
-		from option_groups g left join menu_options o on o.group_id=g.id and o.active
-		where g.active order by g.id,o.display_order,o.id`)
+		from option_groups g left join menu_options o on o.group_id=g.id and ($1 or o.active)
+		where ($1 or g.active) order by g.id,o.display_order,o.id`, all)
 	if err != nil {
 		return nil, err
 	}
@@ -139,14 +149,15 @@ func (r *CatalogRepository) optionGroups(ctx context.Context) ([]domain.OptionGr
 		var optionID, optionName *string
 		var optionPrice *int64
 		var optionActive *bool
-		if err := rows.Scan(&id, &name, &min, &max, &version, &optionID, &optionName, &optionPrice, &optionActive); err != nil {
+		var groupActive bool
+		if err := rows.Scan(&id, &name, &min, &max, &version, &groupActive, &optionID, &optionName, &optionPrice, &optionActive); err != nil {
 			return nil, err
 		}
 		index, ok := indexes[id]
 		if !ok {
 			index = len(result)
 			indexes[id] = index
-			result = append(result, domain.OptionGroup{ID: id, Name: name, Min: min, Max: max, Required: min > 0, Options: []domain.Option{}, Version: version})
+			result = append(result, domain.OptionGroup{ID: id, Name: name, Min: min, Max: max, Required: min > 0, Active: groupActive, Options: []domain.Option{}, Version: version})
 		}
 		if optionID != nil {
 			result[index].Options = append(result[index].Options, domain.Option{ID: *optionID, Name: *optionName, PriceRp: *optionPrice, Active: *optionActive})

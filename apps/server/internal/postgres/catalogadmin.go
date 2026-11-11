@@ -157,3 +157,35 @@ func invalidIfConstraint(err error) error {
 }
 
 var _ application.CatalogAdminRepository = (*CatalogAdminRepository)(nil)
+
+func (r *CatalogAdminRepository) SetMenuActive(ctx context.Context, menuID string, active bool, version int64) error {
+	_, err := r.transactions.Exec(ctx, `update menu_items set active=$2, version=$3 where id=$1`, menuID, active, version)
+	return err
+}
+
+// OptionGroup reads one group with its active options, for copying.
+func (r *CatalogAdminRepository) OptionGroup(ctx context.Context, id string) (*domain.OptionGroup, error) {
+	var group domain.OptionGroup
+	err := r.transactions.QueryRow(ctx, `select id,name,min_select,max_select,version from option_groups where id=$1 and active`, id).
+		Scan(&group.ID, &group.Name, &group.Min, &group.Max, &group.Version)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	group.Required, group.Active, group.Options = group.Min > 0, true, []domain.Option{}
+	rows, err := r.transactions.Query(ctx, `select id,name,price_delta_rp from menu_options where group_id=$1 and active order by display_order,id`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		option := domain.Option{Active: true}
+		if err := rows.Scan(&option.ID, &option.Name, &option.PriceRp); err != nil {
+			return nil, err
+		}
+		group.Options = append(group.Options, option)
+	}
+	return &group, rows.Err()
+}

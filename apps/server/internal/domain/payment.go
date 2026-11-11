@@ -28,6 +28,9 @@ func (o *Order) ApplyVerifiedPayment(amountRp, queueNumber int64, now time.Time)
 	o.RemainingDueRp = 0
 	o.Status = OrderQueued
 	o.QueueNumber = queueNumber
+	if o.ServiceType == Reserve {
+		o.Status, o.QueueNumber = OrderReservePaid, 0
+	}
 	o.AccessUntil = now.Add(5 * time.Hour)
 	return o.PaidRp - o.TotalRp, nil
 }

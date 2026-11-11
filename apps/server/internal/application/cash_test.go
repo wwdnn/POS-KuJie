@@ -40,6 +40,11 @@ func (f *cashRepositoryFake) MovementsForSession(context.Context, string) ([]dom
 	return f.movements, nil
 }
 
+func (f *cashRepositoryFake) Recap(context.Context, RecapFilter) ([]AccountRecap, error) {
+	return nil, nil
+}
+func (f *cashRepositoryFake) CreateAccount(context.Context, domain.CashAccount) error { return nil }
+
 func (f *cashRepositoryFake) SaveTransfer(_ context.Context, transfer domain.CashTransfer) error {
 	f.transfer = transfer
 	return nil

@@ -28,6 +28,34 @@ func (a *API) mountUsers(mux *http.ServeMux) {
 	// admin-gated and idempotent; a second write path is not wanted.
 	mux.HandleFunc("GET /api/v1/admin/catalog/categories", a.adminCategories)
 	mux.HandleFunc("GET /api/v1/admin/catalog/work-groups", a.adminWorkGroups)
+	mux.HandleFunc("GET /api/v1/admin/catalog/menu-items", a.adminMenuItems)
+	mux.HandleFunc("GET /api/v1/admin/catalog/option-groups", a.adminOptionGroups)
+}
+
+func (a *API) adminMenuItems(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.admin(w, r); !ok {
+		return
+	}
+	items, err := a.services.Catalog.AdminMenuItems(r.Context())
+	if err != nil {
+		a.logger.Error("admin menu items failed", "error", err)
+		problem(w, 500, "INTERNAL_ERROR", "Terjadi kesalahan", "Coba lagi.")
+		return
+	}
+	respond(w, r, 200, map[string]any{"menu_items": items})
+}
+
+func (a *API) adminOptionGroups(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.admin(w, r); !ok {
+		return
+	}
+	groups, err := a.services.Catalog.AdminOptionGroups(r.Context())
+	if err != nil {
+		a.logger.Error("admin option groups failed", "error", err)
+		problem(w, 500, "INTERNAL_ERROR", "Terjadi kesalahan", "Coba lagi.")
+		return
+	}
+	respond(w, r, 200, map[string]any{"option_groups": groups})
 }
 
 // admin runs the shared gate for every user-management route.

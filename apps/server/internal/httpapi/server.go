@@ -258,9 +258,9 @@ func (a *API) action(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Format aksi tidak valid.")
 		return
 	}
-	if strings.HasPrefix(cmd.Type, "catalog.") || cmd.Type == "table.upsert" {
+	if strings.HasPrefix(cmd.Type, "catalog.") || cmd.Type == "table.upsert" || cmd.Type == "cash.create_account" {
 		if u.Role != domain.Admin {
-			problem(w, 403, "FORBIDDEN", "Akses ditolak", "Hanya admin dapat mengubah katalog dan meja.")
+			problem(w, 403, "FORBIDDEN", "Akses ditolak", "Hanya admin dapat mengubah katalog, meja, dan tempat uang.")
 			return
 		}
 	}
@@ -282,6 +282,14 @@ func (a *API) action(w http.ResponseWriter, r *http.Request) {
 			problem(w, 409, "VERSION_CONFLICT", "Data berubah", "Muat data terbaru lalu ulangi dengan ID aksi baru.")
 		case errors.Is(err, application.ErrInvalidCatalog), errors.Is(err, application.ErrInvalidAction), errors.Is(err, application.ErrInvalidOrder):
 			problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Periksa isi aksi.")
+		case errors.Is(err, application.ErrNotReserve):
+			problem(w, 409, "NOT_RESERVE", "Bukan reserve lunas", "Pesanan bukan reserve yang sudah lunas dan menunggu dilepas.")
+		case errors.Is(err, application.ErrAccountExists):
+			problem(w, 409, "ACCOUNT_EXISTS", "Tempat uang sudah ada", "Pakai ID lain.")
+		case errors.Is(err, application.ErrInvalidCash):
+			problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Periksa isi aksi.")
+		case errors.Is(err, application.ErrOrderNotFound):
+			problem(w, 404, "NOT_FOUND", "Pesanan tidak ditemukan", "Pesanan tidak tersedia.")
 		case errors.Is(err, application.ErrCapabilityOff):
 			problem(w, 503, "CAPABILITY_OFF", "Fitur dimatikan", "Penjualan QRIS kasir sedang dimatikan.")
 		case errors.Is(err, application.ErrOrderingClosed), errors.Is(err, application.ErrNoOpenSession):
@@ -339,6 +347,58 @@ func (a *API) applyStaffAction(ctx context.Context, u domain.StaffUser, actionTy
 		}
 		session, err := a.services.OperationalSession.StopAccepting(ctx, p.SessionID, p.ExpectedVersion, time.Now().UTC())
 		return marshalResult(session, err)
+	case "session.resume_orders":
+		var p struct {
+			SessionID       string `json:"session_id"`
+			ExpectedVersion int64  `json:"expected_version"`
+		}
+		if err := json.Unmarshal(payload, &p); err != nil {
+			return nil, application.ErrInvalidAction
+		}
+		session, err := a.services.OperationalSession.ResumeAccepting(ctx, p.SessionID, p.ExpectedVersion, time.Now().UTC())
+		return marshalResult(session, err)
+	case "reserve.release":
+		var p struct {
+			OrderID         string `json:"order_id"`
+			ExpectedVersion int64  `json:"expected_version"`
+		}
+		if err := json.Unmarshal(payload, &p); err != nil || p.OrderID == "" {
+			return nil, application.ErrInvalidAction
+		}
+		return marshalResult(a.services.Payment.ReleaseReserve(ctx, p.OrderID, p.ExpectedVersion))
+	case "cash.create_account":
+		var p struct {
+			AccountID string `json:"cash_account_id"`
+			Name      string `json:"name"`
+			Kind      string `json:"kind"`
+			OpeningRp int64  `json:"opening_rp"`
+		}
+		if err := json.Unmarshal(payload, &p); err != nil {
+			return nil, application.ErrInvalidAction
+		}
+		return marshalResult(a.services.Cash.CreateAccount(ctx, application.CreateCashAccountCommand{
+			AccountID: p.AccountID, Name: p.Name, Kind: p.Kind, OpeningRp: p.OpeningRp,
+			ActorID: u.ID, ActorRole: string(u.Role), At: time.Now().UTC()}))
+	case "catalog.set_menu_active":
+		var p struct {
+			MenuID          string `json:"menu_id"`
+			Active          *bool  `json:"active"`
+			ExpectedVersion int64  `json:"expected_version"`
+		}
+		if err := json.Unmarshal(payload, &p); err != nil || p.Active == nil {
+			return nil, application.ErrInvalidAction
+		}
+		return marshalResult(a.services.CatalogAdmin.SetActive(ctx, p.MenuID, *p.Active, p.ExpectedVersion))
+	case "catalog.copy_option_group":
+		var p struct {
+			SourceGroupID string `json:"source_group_id"`
+			GroupID       string `json:"group_id"`
+			Name          string `json:"name"`
+		}
+		if err := json.Unmarshal(payload, &p); err != nil {
+			return nil, application.ErrInvalidAction
+		}
+		return marshalResult(a.services.CatalogAdmin.CopyOptionGroup(ctx, p.SourceGroupID, p.GroupID, p.Name))
 	case "session.close":
 		var p struct {
 			SessionID       string `json:"session_id"`

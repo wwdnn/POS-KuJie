@@ -81,6 +81,7 @@ type OptionGroup struct {
 	Min      int      `json:"min"`
 	Max      int      `json:"max"`
 	Required bool     `json:"required"`
+	Active   bool     `json:"active"`
 	Options  []Option `json:"options"`
 	Version  int64    `json:"version"`
 }
@@ -100,6 +101,7 @@ type Table struct {
 type CashAccount struct {
 	ID        string `json:"cash_account_id"`
 	Name      string `json:"name"`
+	Kind      string `json:"kind"`
 	BalanceRp int64  `json:"balance_rp"`
 	Version   int64  `json:"version"`
 }

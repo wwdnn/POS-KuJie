@@ -13,6 +13,8 @@ type CatalogRepository interface {
 	// to quote for optimistic concurrency.
 	AllCategories(ctx context.Context) ([]domain.MenuCategory, error)
 	AllWorkGroups(ctx context.Context) ([]domain.WorkGroup, error)
+	AllMenuItems(ctx context.Context) ([]domain.MenuItem, error)
+	AllOptionGroups(ctx context.Context) ([]domain.OptionGroup, error)
 	TableByToken(ctx context.Context, token string) (*domain.Table, error)
 }
 
@@ -63,6 +65,24 @@ func (q *CatalogQuery) AdminMasters(ctx context.Context) (categories []domain.Me
 		return nil, nil, err
 	}
 	return categories, groups, nil
+}
+
+// AdminMenuItems lists every menu, inactive ones too (FR88), with the version
+// an edit must quote.
+func (q *CatalogQuery) AdminMenuItems(ctx context.Context) ([]domain.MenuItem, error) {
+	items, err := q.repository.AllMenuItems(ctx)
+	for i := range items {
+		if items[i].MediaID != "" {
+			items[i].ImageURL = MediaURL(items[i].MediaID, MediaCard)
+			items[i].ThumbURL = MediaURL(items[i].MediaID, MediaThumb)
+		}
+	}
+	return items, err
+}
+
+// AdminOptionGroups lists every option group with inactive groups and options.
+func (q *CatalogQuery) AdminOptionGroups(ctx context.Context) ([]domain.OptionGroup, error) {
+	return q.repository.AllOptionGroups(ctx)
 }
 
 // TableByToken resolves the QR a guest scanned. The token is matched by

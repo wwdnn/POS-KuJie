@@ -16,6 +16,7 @@ func (a *API) mountCash(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/staff/cash-movements", a.cashMovementCreate)
 	mux.HandleFunc("POST /api/v1/staff/cash-transfers", a.cashTransferCreate)
 	mux.HandleFunc("POST /api/v1/staff/cash-counts", a.cashCountCreate)
+	mux.HandleFunc("GET /api/v1/staff/cash-recap", a.cashRecap)
 	mux.HandleFunc("GET /api/v1/staff/settings", a.settingsGet)
 	mux.HandleFunc("PUT /api/v1/staff/settings", a.settingsUpdate)
 	mux.HandleFunc("GET /api/v1/staff/operational-sessions/{session_id}/closing-check", a.closingCheck)
@@ -269,4 +270,53 @@ func (a *API) cashProblem(w http.ResponseWriter, err error) {
 	default:
 		problem(w, 404, "NOT_FOUND", "Data tidak ditemukan", "Akun kas tidak tersedia.")
 	}
+}
+
+// cashRecap: admin reads any range (from/to) or one shift (session_id); a
+// cashier only reads the open shift, so from/to from a cashier is refused.
+// Dates are YYYY-MM-DD (Asia/Jakarta day; "to" inclusive) or RFC3339 ("to" exclusive).
+func (a *API) cashRecap(w http.ResponseWriter, r *http.Request) {
+	u, _, ok := a.auth(w, r)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	var filter application.RecapFilter
+	if u.Role != domain.Admin {
+		if q.Get("from") != "" || q.Get("to") != "" || (q.Get("session_id") != "" && q.Get("session_id") != a.currentSessionID(r)) {
+			problem(w, 403, "FORBIDDEN", "Akses ditolak", "Kasir hanya melihat rekap sesi sendiri.")
+			return
+		}
+		if filter.SessionID = a.currentSessionID(r); filter.SessionID == "" {
+			problem(w, 404, "NOT_FOUND", "Sesi tidak ditemukan", "Tidak ada sesi kasir aktif.")
+			return
+		}
+	} else if filter.SessionID = q.Get("session_id"); filter.SessionID == "" {
+		var err1, err2 error
+		filter.From, err1 = parseRecapTime(q.Get("from"), false)
+		filter.To, err2 = parseRecapTime(q.Get("to"), true)
+		if err1 != nil || err2 != nil {
+			problem(w, 400, "INVALID_INPUT", "Data tidak valid", "from dan to wajib (YYYY-MM-DD atau RFC3339).")
+			return
+		}
+	}
+	recap, err := a.services.Cash.Recap(r.Context(), filter)
+	if err != nil {
+		a.cashProblem(w, err)
+		return
+	}
+	respond(w, r, 200, recap)
+}
+
+var jakarta = time.FixedZone("WIB", 7*3600)
+
+func parseRecapTime(v string, end bool) (time.Time, error) {
+	if t, err := time.ParseInLocation("2006-01-02", v, jakarta); err == nil {
+		if end {
+			t = t.AddDate(0, 0, 1)
+		}
+		return t.UTC(), nil
+	}
+	t, err := time.Parse(time.RFC3339, v)
+	return t.UTC(), err
 }

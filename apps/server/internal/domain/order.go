@@ -9,8 +9,10 @@ const (
 	OrderAwaitingVerification OrderStatus = "awaiting_verification"
 	OrderExpired              OrderStatus = "expired"
 	OrderQueued               OrderStatus = "queued"
-	OrderCancelled            OrderStatus = "cancelled"
-	OrderCompleted            OrderStatus = "completed"
+	// OrderReservePaid: a paid reserve order waits here until staff release it; the queue number is given on release (FR24, FR37).
+	OrderReservePaid OrderStatus = "reserve_paid"
+	OrderCancelled   OrderStatus = "cancelled"
+	OrderCompleted   OrderStatus = "completed"
 )
 
 const (
@@ -35,6 +37,7 @@ type ServiceType string
 const (
 	DineIn   ServiceType = "dine_in"
 	Takeaway ServiceType = "takeaway"
+	Reserve  ServiceType = "reserve"
 )
 
 // TakeawayFeeRp is only the seed value of cash_settings.takeaway_fee_rp; orders read the live setting.

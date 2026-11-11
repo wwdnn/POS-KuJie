@@ -12,6 +12,7 @@ import (
 var (
 	ErrInvalidCash      = errors.New("invalid cash operation")
 	ErrInsufficientCash = errors.New("insufficient cash balance")
+	ErrAccountExists    = errors.New("cash account already exists")
 )
 
 type CashRepository interface {
@@ -23,6 +24,8 @@ type CashRepository interface {
 	Accounts(context.Context) ([]domain.CashAccount, error)
 	Movements(ctx context.Context, accountID string, after *Cursor, limit int) ([]domain.CashMovement, error)
 	MovementsForSession(ctx context.Context, sessionID string) ([]domain.CashMovement, error)
+	Recap(ctx context.Context, filter RecapFilter) ([]AccountRecap, error)
+	CreateAccount(ctx context.Context, account domain.CashAccount) error
 }
 
 type ManualCashMovementCommand struct {

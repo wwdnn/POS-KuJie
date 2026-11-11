@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"errors"
+	"fmt"
 	"unicode/utf8"
 
 	"github.com/thekujie/server/internal/domain"
@@ -26,6 +27,25 @@ type CatalogAdminRepository interface {
 	LockMenuItem(ctx context.Context, menuID string) (*domain.MenuItem, error)
 	MediaExists(ctx context.Context, id string) (bool, error)
 	SetMenuAvailability(ctx context.Context, menuID string, available bool, version int64) error
+	SetMenuActive(ctx context.Context, menuID string, active bool, version int64) error
+	OptionGroup(ctx context.Context, id string) (*domain.OptionGroup, error)
+}
+
+// Limits keep checkout validation at most 50 lines x 20 options.
+const (
+	MaxOptionsPerGroup     = 20
+	MaxOptionGroupsPerMenu = 20
+)
+
+func hasDuplicate(ids []string) bool {
+	seen := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		if _, dup := seen[id]; dup {
+			return true
+		}
+		seen[id] = struct{}{}
+	}
+	return false
 }
 
 type CatalogAdminService struct {
@@ -99,7 +119,8 @@ func (s *CatalogAdminService) UpsertWorkGroup(ctx context.Context, group domain.
 // have guests ordering food the kitchen already ran out of.
 func (s *CatalogAdminService) UpsertMenuItem(ctx context.Context, item domain.MenuItem) (result domain.MenuItem, err error) {
 	if item.ID == "" || item.Name == "" || item.PriceRp < 0 || item.CategoryID == "" || item.WorkGroupID == "" ||
-		item.DisplayOrder < 0 || utf8.RuneCountInString(item.Name) > 100 || utf8.RuneCountInString(item.Description) > 500 {
+		item.DisplayOrder < 0 || utf8.RuneCountInString(item.Name) > 100 || utf8.RuneCountInString(item.Description) > 500 ||
+		len(item.OptionGroupIDs) > MaxOptionGroupsPerMenu || hasDuplicate(item.OptionGroupIDs) {
 		return result, ErrInvalidCatalog
 	}
 	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
@@ -130,13 +151,19 @@ func (s *CatalogAdminService) UpsertMenuItem(ctx context.Context, item domain.Me
 }
 
 func (s *CatalogAdminService) UpsertOptionGroup(ctx context.Context, group domain.OptionGroup) (result domain.OptionGroup, err error) {
-	if group.ID == "" || group.Name == "" || group.Min < 0 || group.Max < group.Min || group.Max <= 0 {
+	if group.ID == "" || group.Name == "" || group.Min < 0 || group.Max < group.Min || group.Max <= 0 ||
+		utf8.RuneCountInString(group.Name) > 100 || len(group.Options) > MaxOptionsPerGroup {
 		return result, ErrInvalidCatalog
 	}
+	ids := make([]string, 0, len(group.Options))
 	for _, option := range group.Options {
-		if option.ID == "" || option.Name == "" || option.PriceRp < 0 {
+		if option.ID == "" || option.Name == "" || option.PriceRp < 0 || utf8.RuneCountInString(option.Name) > 100 {
 			return result, ErrInvalidCatalog
 		}
+		ids = append(ids, option.ID)
+	}
+	if hasDuplicate(ids) {
+		return result, ErrInvalidCatalog
 	}
 	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
 		version, err := s.nextVersion(ctx, "option_groups", group.ID, group.Version)
@@ -196,6 +223,65 @@ func (s *CatalogAdminService) SetAvailability(ctx context.Context, menuID string
 		}
 		result = *item
 		return nil
+	})
+	return result, err
+}
+
+// SetActive switches a menu on or off (FR88). Active is separate from sold-out:
+// an inactive menu leaves the guest catalog, history keeps its snapshot.
+func (s *CatalogAdminService) SetActive(ctx context.Context, menuID string, active bool, expectedVersion int64) (result domain.MenuItem, err error) {
+	if menuID == "" {
+		return result, ErrInvalidCatalog
+	}
+	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
+		item, err := s.repository.LockMenuItem(ctx, menuID)
+		if err != nil {
+			return err
+		}
+		if item == nil {
+			return ErrInvalidCatalog
+		}
+		if item.Version != expectedVersion {
+			return ErrVersionConflict
+		}
+		item.Active = active
+		item.Version++
+		if err := s.repository.SetMenuActive(ctx, menuID, active, item.Version); err != nil {
+			return err
+		}
+		result = *item
+		return nil
+	})
+	return result, err
+}
+
+// CopyOptionGroup clones a group under a new id so one menu can get different
+// rules without silently overriding the shared group (FR109). Options get
+// derived ids because option ids are global.
+func (s *CatalogAdminService) CopyOptionGroup(ctx context.Context, sourceID, newID, name string) (result domain.OptionGroup, err error) {
+	if sourceID == "" || newID == "" || sourceID == newID {
+		return result, ErrInvalidCatalog
+	}
+	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
+		source, err := s.repository.OptionGroup(ctx, sourceID)
+		if err != nil {
+			return err
+		}
+		if source == nil {
+			return ErrInvalidCatalog
+		}
+		clone := *source
+		clone.ID, clone.Version = newID, 0
+		if name != "" {
+			clone.Name = name
+		}
+		clone.Options = make([]domain.Option, len(source.Options))
+		for i, option := range source.Options {
+			option.ID = fmt.Sprintf("%s-%d", newID, i+1)
+			clone.Options[i] = option
+		}
+		result, err = s.UpsertOptionGroup(ctx, clone)
+		return err
 	})
 	return result, err
 }
