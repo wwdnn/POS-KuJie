@@ -9,11 +9,13 @@ export function delivered(order: Order): boolean {
     const groups = order.fulfillment ?? [];
     return groups.length > 0 && groups.every(g => g.delivered_qty >= g.required_qty);
 }
+// FR70/FR114: klaim 'tidak ditemukan' menjaga order_status=awaiting_verification di server, tapi pelanggan harus bisa coba bayar lagi.
+export const isVerifying = (order: Order) => order.order_status === 'awaiting_verification' && order.payment_status !== 'not_found';
 export function summarize(order: Order): Summary {
     const wait = (payment: string, progress = 'Belum diproses'): Summary => ({ payment, progress, tone: 'wait' });
     if (order.order_status === 'cancelled') return { payment: order.payment_status === 'verified' ? 'Pembayaran diterima' : 'Tidak dibayar', progress: 'Dibatalkan', tone: 'bad' };
     if (order.order_status === 'expired') return { payment: 'Waktu bayar habis', progress: 'Tidak diproses', tone: 'bad' };
-    if (order.order_status === 'awaiting_verification') return wait('Menunggu verifikasi kasir');
+    if (isVerifying(order)) return wait('Menunggu verifikasi kasir');
     if (order.payment_status === 'late_arrival') return wait('Pembayaran terlambat, kasir akan memeriksa', 'Menunggu kasir');
     if (order.payment_status === 'not_found') return wait('Pembayaran belum ditemukan');
     if (order.payment_status === 'partial') return wait('Pembayaran kurang', 'Belum diproses');

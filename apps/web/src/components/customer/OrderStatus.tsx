@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { formatRupiah, type Order, type ReceiptPayment } from '@/lib/api';
-import { delivered, methodLabel, refundLine, summarize } from '@/lib/orderView';
+import { delivered, isVerifying, methodLabel, refundLine, summarize } from '@/lib/orderView';
 import { Dialog } from '@/components/Dialog';
 import { Icon } from '@/components/Icon';
 import { Notices, type Notice } from '@/components/State';
@@ -88,6 +88,6 @@ function Done({ order, load, ordersHref, notices }: { order: Order; load: Load; 
 export function OrderStatus({ order, seconds, busy, open, notices, ordersHref, onClaim, onRepeat, loadReceipt }: Props) {
     if (order.payment_status === 'verified') return <Done order={order} load={loadReceipt} ordersHref={ordersHref} notices={notices} />;
     const expired = order.order_status === 'expired' || order.order_status === 'cancelled' || (seconds === 0 && order.payment_status !== 'not_found' && order.order_status === 'awaiting_payment');
-    return <div id="kujie-preview"><main id="kujie-menu" aria-label="Status pembayaran"><section class={'kpay-page' + (order.order_status === 'awaiting_verification' ? ' kpay-verifying' : expired ? ' kpay-expired' : '') + (order.service_type === 'takeaway' ? ' kpay-takeaway' : '')} aria-label="Pembayaran QRIS pelanggan"
-        >{order.order_status === 'awaiting_verification' ? <Waiting order={order} notices={notices} ordersHref={ordersHref} /> : expired ? <Expired order={order} open={open} notices={notices} ordersHref={ordersHref} onRepeat={onRepeat} /> : <Pay order={order} seconds={seconds} busy={busy} notices={notices} ordersHref={ordersHref} onClaim={onClaim} />}</section></main></div>;
+    return <div id="kujie-preview"><main id="kujie-menu" aria-label="Status pembayaran"><section class={'kpay-page' + (isVerifying(order) ? ' kpay-verifying' : expired ? ' kpay-expired' : '') + (order.service_type === 'takeaway' ? ' kpay-takeaway' : '')} aria-label="Pembayaran QRIS pelanggan"
+        >{isVerifying(order) ? <Waiting order={order} notices={notices} ordersHref={ordersHref} /> : expired ? <Expired order={order} open={open} notices={notices} ordersHref={ordersHref} onRepeat={onRepeat} /> : <Pay order={order} seconds={seconds} busy={busy} notices={notices} ordersHref={ordersHref} onClaim={onClaim} />}</section></main></div>;
 }

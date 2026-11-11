@@ -18,6 +18,7 @@ describe('ringkasan status', () => {
         ['kurang', o({ payment_status: 'partial' }), 'Pembayaran kurang', 'Belum diproses'],
         ['tidak ditemukan', o({ payment_status: 'not_found' }), 'Pembayaran belum ditemukan', 'Belum diproses'],
         ['verifikasi', o({ order_status: 'awaiting_verification' }), 'Menunggu verifikasi kasir', 'Belum diproses'],
+        ['tidak ditemukan (server tetap awaiting_verification)', o({ order_status: 'awaiting_verification', payment_status: 'not_found' }), 'Pembayaran belum ditemukan', 'Belum diproses'],
         ['kedaluwarsa', o({ order_status: 'expired' }), 'Waktu bayar habis', 'Tidak diproses'],
         ['terlambat', o({ payment_status: 'late_arrival' }), 'Pembayaran terlambat, kasir akan memeriksa', 'Menunggu kasir'],
         ['antre', paid(), 'Lunas', 'Dalam antrean'],
@@ -46,6 +47,17 @@ describe('daftar dan detail', () => {
         expect(screen.getByText('Bayar sekarang')).toBeTruthy();
         expect(screen.queryByText('Lihat nomor antrean')).toBeNull();
         expect(screen.getByText('Pesan ulang')).toBeTruthy();
+    });
+    it('klaim tidak ditemukan (FR70/FR114): daftar tawarkan Coba bayar lagi, bukan menunggu', () => {
+        list([o({ order_status: 'awaiting_verification', payment_status: 'not_found' })]);
+        expect(screen.getByText('Jika merasa sudah bayar, hubungi kasir sebelum bayar lagi.')).toBeTruthy();
+        expect(screen.getByText('Coba bayar lagi')).toBeTruthy();
+    });
+    it('klaim tidak ditemukan (FR70): layar bayar tampil lagi dengan Saya sudah bayar, tanpa hitung mundur', () => {
+        render(<OrderStatus order={o({ order_status: 'awaiting_verification', payment_status: 'not_found' })} seconds={0} busy={false} open notices={[]} ordersHref="#" onClaim={() => undefined} onRepeat={() => undefined} loadReceipt={(id) => api.receipt(id)} />);
+        expect(screen.getByText('Jika merasa sudah bayar, hubungi kasir sebelum bayar lagi.')).toBeTruthy();
+        expect(screen.getByRole('button', { name: /Saya sudah bayar/ })).toBeTruthy();
+        expect(screen.queryByRole('timer')).toBeNull();
     });
     const detail = (order: Order) => render(<OrderStatus order={order} seconds={0} busy={false} open notices={[]} ordersHref="#" onClaim={() => undefined} onRepeat={() => undefined} loadReceipt={(id) => api.receipt(id)} />);
     it('detail selesai: antrean, status, struk dari server, tanpa tombol bayar', async () => {

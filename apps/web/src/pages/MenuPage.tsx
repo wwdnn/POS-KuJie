@@ -2,7 +2,7 @@ import { uuid } from '../lib/uuid';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { api, ApiError, ConnectionError, type Catalog, type MenuItem, type NewOrder, type Order, type ServiceStatus, type ServiceType, type Table } from '@/lib/api';
-import { loadConfirmed, loadJSON, loadPending, saveConfirmed, savePending, saveOrder, saveTableToken } from '@/lib/persistence';
+import { loadConfirmed, loadJSON, loadPending, saveConfirmed, savePending, saveOrder } from '@/lib/persistence';
 import { poll } from '@/lib/polling';
 import { now as serverNow } from '@/lib/clock';
 import { menuHref as menuHrefFor } from '@/lib/routes';
@@ -27,7 +27,7 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
     const [serviceType, setServiceType] = useState<ServiceType>('dine_in');
     const [confirmed, setConfirmedState] = useState(() => loadConfirmed(token));
     const setConfirmed = (value: boolean) => { setConfirmedState(value); if (value) saveConfirmed(token); };
-    const [order, setOrder] = useState<Order | null>(() => loadJSON<Order>());
+    const [order, setOrder] = useState<Order | null>(() => { const saved = loadJSON<Order>(); return saved && typeof saved.order_id === 'string' && Number.isFinite(Date.parse(saved.checkout?.deadline_at)) ? saved : null; }); // order korup/versi lama: abaikan, polling /orders memulihkan
     const [orders, setOrders] = useState<Order[]>([]);
     const [connectionIssue, setConnectionIssue] = useState(false);
     const [uncertain, setUncertain] = useState(false);
@@ -53,7 +53,6 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
         setConfirmedState(loadConfirmed(token));
         api.tableContext(token, controller.signal).then(async context => {
             if (controller.signal.aborted) return;
-            saveTableToken(token);
             setTable(context.table);
             const [nextCatalog, nextStatus] = await Promise.all([api.catalog(controller.signal), api.serviceStatus(controller.signal)]);
             if (!controller.signal.aborted) { setCatalog(nextCatalog); setStatus(nextStatus); }
@@ -63,7 +62,7 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
     useEffect(() => {
         if (!order || order.payment_status === 'verified' || order.order_status === 'expired') return;
         const clock = setInterval(() => setNow(serverNow()), 1000);
-        const stopPoll = poll(() => api.getOrder(order.order_id).then(next => { setOrder(next); setConnectionIssue(false); }).catch(() => setConnectionIssue(true)), 3000);
+        const stopPoll = poll(() => api.getOrder(order.order_id).then(next => { setOrder(prev => prev?.order_id === next.order_id ? next : prev); setConnectionIssue(false); }).catch(() => setConnectionIssue(true)), 3000);
         return () => { clearInterval(clock); stopPoll(); };
     }, [order?.order_id, order?.payment_status, order?.order_status]);
     const open = status?.ordering_open === true;
@@ -178,7 +177,7 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
     return shell(<>
         {showCart && !needsConfirm
             ? <CartView cart={cart} catalog={catalog} total={total} subtotal={cartTotal(cart)} takeawayFee={takeawayFee} open={open} busy={busy} uncertain={uncertain} serviceType={serviceType} menuHref={menuHref} notices={notices} setCart={setCart} onServiceType={setServiceType} onSubmit={submitOrder} />
-            : <MenuBrowser table={table} takeaway={serviceType === 'takeaway'} open={open} hasOrders={orders.some(entry => !entry.access_until || Date.parse(entry.access_until) > Date.now())} latest={orders[0]} ordersHref={ordersHref} cartHref={cartHref} catalog={catalog} category={category} query={query} items={items} counts={counts} total={cartTotal(cart)} quantity={quantity} notices={notices} onCategory={setCategory} onQuery={setQuery} onAdd={openItem} onRemove={removeOne} />}
+            : <MenuBrowser table={table} takeaway={serviceType === 'takeaway'} open={open} hasOrders={orders.some(entry => !entry.access_until || Date.parse(entry.access_until) > now)} latest={orders[0]} ordersHref={ordersHref} cartHref={cartHref} catalog={catalog} category={category} query={query} items={items} counts={counts} total={cartTotal(cart)} quantity={quantity} notices={notices} onCategory={setCategory} onQuery={setQuery} onAdd={openItem} onRemove={removeOne} />}
         {needsConfirm && <TableConfirm table={table} open={open} ordersHref={ordersHref} hasOrders={orders.length > 0} onConfirm={() => setConfirmed(true)} onTakeaway={() => setServiceType('takeaway')} />}
         {optionItem && <OptionSheet item={optionItem} busy={busy} onCancel={() => setOptionItem(null)} onConfirm={confirmOptions} />}
     </>);

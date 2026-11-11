@@ -2,7 +2,7 @@ import { Icon } from '@/components/Icon';
 
 export type Notice = { role: 'status' | 'alert'; text: string };
 export function Notices({ items, extra = '' }: { items: Notice[]; extra?: string }) {
-    return <>{items.map(item => <p class={'tf-notice ' + extra} role={item.role} key={item.text}>{item.text}</p>)}</>;
+    return <>{items.map((item, index) => <p class={'tf-notice ' + extra} role={item.role} key={index + item.text}>{item.text}</p>)}</>;
 }
 export function Loading({ label = 'Memuat' }: { label?: string }) {
     return <section class="state" role="status" aria-live="polite" aria-label={label}><div class="skeleton title-skeleton" /><div class="skeleton search-skeleton" />{[1, 2, 3].map(n => <div class="skeleton card-skeleton" key={n} />)}</section>;
