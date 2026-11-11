@@ -4,6 +4,7 @@
     <color name="ink">#203C2C</color>
     <color name="cream">#F6F8EF</color>
     <color name="paper">#FFFFFF</color>
+    <color name="soft_disabled">#B9D3A8</color>
     <color name="soft">#E4F3D4</color>
     <color name="line">#D8E5CE</color>
     <color name="muted">#586E50</color>
