@@ -577,7 +577,7 @@ Acuan: tech-spec 7.5. Dependensi bersama: T020, T023, T057, T059. Urutan: T090, 
 
 - Area/layer: server ops, docs.
 - Dependensi: T090 sampai T094.
-- Pekerjaan: hapus fallback env QRIS dari `ops/ubuntu/thekujie.env.example` dan `ops/DEPLOY.md`; E2E lima alur; sinkronkan docs dan graph.
+- Pekerjaan: fallback env QRIS dipertahankan sampai produksi mengunggah gambar (hapus sesudahnya); E2E lima alur; sinkronkan docs dan graph.
 - Selesai: satu jalur produksi tiap fitur; gate penuh lulus.
 - Verifikasi: `make test`, `make lint`, E2E admin vs kasir.
 - Rollback: kembalikan fallback env bila gambar QRIS belum diunggah di produksi.

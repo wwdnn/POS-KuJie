@@ -691,6 +691,14 @@ Keputusan Wildan, 11 November 2026: notifikasi lokal tanpa FCM, satu field ident
 
 **Akses:** semua mutasi bagian ini admin saja, ditegakkan server (403 untuk kasir), bukan hanya disembunyikan di UI.
 
+**Keputusan implementasi (11 November 2026)**
+- Gate role aksi staf berupa allowlist kasir (`staffActionCashier`); tipe aksi lain admin saja, termasuk `settings.update_rounding`. Test matriks membaca dispatch sehingga tipe baru tanpa peta gagal.
+- `qr_url` memakai `PUBLIC_BASE_URL` (origin http(s), wajib di production, divalidasi saat boot). Token QR dibuang dari change_log, audit, dan respons idempoten tersimpan; hanya respons langsung ke admin dan `GET /staff/tables` memuatnya.
+- Batas nama kafe dan baris alamat: 32 karakter untuk 58 mm, 40 untuk 80 mm; karakter format Unicode (Cf) ditolak.
+- Env `QRIS_IMAGE_FILE` tetap sebagai fallback selama `qris_settings` kosong (tidak dihapus; T095 diubah: hapus setelah produksi mengunggah gambar).
+- Notifikasi: ledger `order_alerts` berstatus pending sampai notifikasi benar-benar tampil; lebih dari 3 pending diringkas jadi satu.
+- Android mencetak logo struk dan QR meja lewat raster ESC/POS; gambar QRIS aktif tampil di tab QRIS dialog bayar POS.
+
 ## 8. Media menu
 
 - Admin mengunggah multipart JPEG, PNG, atau WebP. Batas awal 2 MiB, keputusan final dicatat pada tasks sebelum implementasi.
