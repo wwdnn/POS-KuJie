@@ -150,6 +150,9 @@ func (c *customerAPI) catalog(w http.ResponseWriter, r *http.Request) {
 
 func (c *customerAPI) serviceStatus(w http.ResponseWriter, r *http.Request) {
 	session, err := c.services.OperationalSession.Current(r.Context())
+	if errors.Is(err, application.ErrNoOpenSession) {
+		session, err = nil, nil // belum dibuka atau sudah ditutup: pelanggan tetap harus bisa membaca status tutup
+	}
 	if err != nil {
 		problem(w, 500, "INTERNAL_ERROR", "Kesalahan server", "Status tidak dapat dibaca.")
 		return

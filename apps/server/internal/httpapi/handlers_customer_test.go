@@ -241,3 +241,13 @@ func TestRepriceAndClosed(t *testing.T) {
 		t.Fatalf("closed: %d %s", w.Code, w.Body.String())
 	}
 }
+
+// Sebelum opening atau sesudah closing pelanggan harus tetap bisa membaca status tutup (FR79), bukan 500.
+func TestServiceStatusWhenNoOpenSession(t *testing.T) {
+	h, _ := newCustomerFixture(t)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/customer/service-status", nil))
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"ordering_open":false`) {
+		t.Fatalf("status tutup tidak terbaca: %d %s", w.Code, w.Body.String())
+	}
+}
