@@ -62,17 +62,24 @@ class CashController(
     fun clearMessage() = update { it.copy(message = "") }
     fun resetDialog() = update { it.copy(error = "") }
 
-    /** [type] is "in", "out" or "transfer"; mockup `finreview` rules decide what is accepted. */
-    fun submit(type: String, sourceId: String, targetId: String, amountRp: Long?, reason: String) {
-        if (!state.open) return update { it.copy(error = "Buka sesi terlebih dahulu.") }
+    fun showError(text: String) = update { it.copy(error = text) }
+
+    /** Form rules shared by the entry form (checked before the review step) and [submit]; empty means fine. */
+    fun check(type: String, sourceId: String, targetId: String, amountRp: Long?, reason: String): String {
         val place = state.places.firstOrNull { it.id == sourceId }
-        val error = when {
+        return when {
+            type == "transfer" && CashRules.transferError(sourceId, targetId) != null -> CashRules.transferError(sourceId, targetId)!!
             amountRp == null || reason.isBlank() -> "Isi nominal dan keperluan."
-            type == "transfer" && (targetId.isBlank() || targetId == sourceId) -> "Pilih tempat tujuan yang berbeda."
             type != "in" && place != null && place.kind == "wallet" && place.balanceRp == 0L -> "Cocokkan saldo tempat uang ini terlebih dahulu."
             type != "in" && place != null && amountRp > place.balanceRp -> "Nominal melebihi saldo tercatat. Periksa tempat uang."
             else -> ""
         }
+    }
+
+    /** [type] is "in", "out" or "transfer"; mockup `finreview` rules decide what is accepted. */
+    fun submit(type: String, sourceId: String, targetId: String, amountRp: Long?, reason: String) {
+        if (!state.open) return update { it.copy(error = "Buka sesi terlebih dahulu.") }
+        val error = check(type, sourceId, targetId, amountRp, reason)
         if (error.isNotEmpty()) return update { it.copy(error = error) }
         if (!claim({ it.busy }, { it.copy(busy = true, error = "") })) return
         val amount = amountRp!!

@@ -79,6 +79,21 @@ object CashRules {
     fun date(m: CashMove) = m.occurredAt.atZoneSameInstant(zone).format(day)
     fun signed(m: CashMove, money: (Long) -> String) = (if (m.incoming) "+ " else "\u2212 ") + money(m.amountRp)
 
+    /** Transfer destination that is always valid: keeps [current] when it is another place, else the logical counterpart (drawer<->cafe, then the first other place). */
+    fun transferTarget(places: List<CashPlace>, source: String, current: String): String {
+        val others = places.filter { it.id != source }
+        return others.firstOrNull { it.id == current }?.id
+            ?: others.firstOrNull { it.id == if (source == "drawer") "cafe" else "drawer" }?.id
+            ?: others.firstOrNull()?.id.orEmpty()
+    }
+
+    /** Message for an unusable transfer destination, null when fine. Shown in the form, before the review step. */
+    fun transferError(source: String, target: String) = when {
+        target.isBlank() -> "Pilih tempat tujuan."
+        target == source -> "Pilih tempat tujuan yang berbeda."
+        else -> null
+    }
+
     /** Money text to rupiah, null when empty or zero (a movement needs a positive amount). */
     fun amount(text: String) = text.filter(Char::isDigit).toLongOrNull()?.takeIf { it > 0 }
 

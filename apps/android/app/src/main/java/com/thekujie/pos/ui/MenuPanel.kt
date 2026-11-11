@@ -122,7 +122,7 @@ class MenuPanel(private val activity: Activity, private val controller: MenuCont
         val c = state.counts
         val n = when (filter) { MenuFilter.ACTIVE -> c.active; MenuFilter.SOLD -> c.sold; MenuFilter.INACTIVE -> c.inactive }
         val size = if (compact) 10 else 11
-        return ui.tall(ui.row(ui.text(label, size, if (on) R.color.leaf else R.color.ink, 800), ui.text("$n", 10, R.color.menu_filter_count, 800).also { it.layoutParams = ui.lp(-2, -2, start = 6) }, gravity = Gravity.CENTER).apply {
+        return ui.tapArea(ui.row(ui.text(label, size, if (on) R.color.leaf else R.color.ink, 800), ui.text("$n", 10, R.color.menu_filter_count, 800).also { it.layoutParams = ui.lp(-2, -2, start = 6) }, gravity = Gravity.CENTER).apply {
             if (on) background = ui.shape(R.color.paper, radius = 9)
             setPadding(ui.px(if (compact) 8 else 10), 0, ui.px(if (compact) 8 else 10), 0)
             contentDescription = "Filter $label"; setOnClickListener { controller.filter(filter) }
@@ -181,8 +181,8 @@ class MenuPanel(private val activity: Activity, private val controller: MenuCont
         val frame = FrameLayout(activity).apply { background = ui.shape(if (ok) R.color.paper else R.color.menu_sold_bg, if (ok) R.color.menu_card_line else R.color.menu_sold_line, 17); clipToOutline = true; outlineProvider = ui.roundOutline(17) }
         frame.addView(main, FrameLayout.LayoutParams(-1, -1))
         val left = ui.px(photoW + 10 + (if (compact) 10 else 13)) - 0
-        frame.addView(ui.tall(availability(entry, ok).also { it.layoutParams = ui.lp(-1, ui.px(33)) }, 48, fillWidth = true), FrameLayout.LayoutParams(-1, ui.px(48), Gravity.BOTTOM).apply { marginStart = left; marginEnd = ui.px(if (compact) 9 else 10); bottomMargin = ui.px(3) })
-        if (state.admin) frame.addView(ui.tall(ui.icon(R.drawable.ic_square_pen, R.color.pos_outline_text, 16).apply {
+        frame.addView(ui.tapArea(availability(entry, ok).also { it.layoutParams = ui.lp(-1, ui.px(33)) }, 48, fillWidth = true), FrameLayout.LayoutParams(-1, ui.px(48), Gravity.BOTTOM).apply { marginStart = left; marginEnd = ui.px(if (compact) 9 else 10); bottomMargin = ui.px(3) })
+        if (state.admin) frame.addView(ui.tapArea(ui.icon(R.drawable.ic_square_pen, R.color.pos_outline_text, 16).apply {
             background = ui.shape(R.color.paper, R.color.pos_outline_line, 13); setPadding(ui.px(7), ui.px(7), ui.px(7), ui.px(7)); contentDescription = "Ubah ${entry.name}"
             setOnClickListener { controller.editMenu(entry) }
             layoutParams = ui.lp(ui.px(if (compact) 30 else 34), ui.px(if (compact) 32 else 35))

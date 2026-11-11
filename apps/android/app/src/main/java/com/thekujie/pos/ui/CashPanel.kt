@@ -101,10 +101,10 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
             background = ui.shape(R.color.leaf, radius = 13); setPadding(ui.px(12), ui.px(9), ui.px(12), ui.px(9)); minimumHeight = ui.px(48); minimumWidth = ui.px(48)
             isClickable = true; setOnClickListener { if (state.open) openEntry() else soon("Buka sesi terlebih dahulu.") }
         }
-        val more = ui.icon(R.drawable.ic_ellipsis, R.color.cash_more, 22).apply {
+        val more = ui.tapArea(ui.icon(R.drawable.ic_ellipsis, R.color.cash_more, 22).apply {
             setPadding(ui.px(10), ui.px(10), ui.px(10), ui.px(10)); contentDescription = "Pilihan kas"; setOnClickListener { openMore() }
             layoutParams = ui.lp(ui.px(44), ui.px(44))
-        }.let { ui.tall(it).also { w -> w.layoutParams = ui.lp(ui.px(48), ui.px(48), start = 2) } }
+        })
         val icon = ui.icon(R.drawable.ic_wallet, R.color.leaf, 20).apply { background = ui.shape(R.color.soft, radius = 13); setPadding(ui.px(10), ui.px(10), ui.px(10), ui.px(10)); layoutParams = ui.lp(ui.px(40), ui.px(42)) }
         return ui.row(icon, title.also { it.layoutParams = ui.lp(0, -2, start = 10, weight = 1f) }, add, more).also { more.layoutParams = ui.lp(ui.px(48), ui.px(48), start = 2) }
     }
@@ -161,15 +161,15 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
         val head = ui.row(title, ui.spacer(), searchBox().also { it.layoutParams = ui.lp(ui.px(if (compact) 250 else 330), ui.px(48), start = 10) }, periodToggle(state).also { it.layoutParams = ui.lp(-2, -2, start = 10) })
         val filters = ui.row(*CashKind.entries.map { k ->
             val on = state.kind == k
-            ui.tall(ui.text(k.label, 10, if (on) R.color.leaf else R.color.cash_filter_text, if (on) 800 else 400, Gravity.CENTER).apply {
+            ui.tapArea(ui.text(k.label, 10, if (on) R.color.leaf else R.color.cash_filter_text, if (on) 800 else 400, Gravity.CENTER).apply {
                 background = if (on) ui.shape(R.color.cash_chip_on, radius = 20) else null; setPadding(ui.px(10), ui.px(5), ui.px(10), ui.px(5))
-                setOnClickListener { controller.kind(k) }; layoutParams = ui.lp(-2, ui.px(34))
-            }).also { it.layoutParams = ui.lp(-2, -2, start = 2) }
+                contentDescription = "Filter ${k.label}"; setOnClickListener { controller.kind(k) }; layoutParams = ui.lp(-2, ui.px(34))
+            }).also { it.layoutParams = ui.lp(-2, ui.px(48), start = 2) }
         }.toTypedArray(), ui.spacer(),
-            ui.tall(ui.row(ui.icon(R.drawable.ic_calendar_range, R.color.cash_blue, 14), ui.text("Rekap periode", 10, R.color.cash_blue, 700).also { it.layoutParams = ui.lp(-2, -2, start = 6) }, gravity = Gravity.CENTER).apply {
-                background = ui.shape(R.color.cash_blue_bg, R.color.cash_report_line, 9); setPadding(ui.px(12), ui.px(8), ui.px(12), ui.px(8)); contentDescription = "Rekap periode"
-                setOnClickListener { openRecap() }
-            }))
+            ui.row(ui.icon(R.drawable.ic_calendar_range, R.color.cash_blue, 14), ui.text("Rekap periode", 11, R.color.cash_blue, 700).also { it.layoutParams = ui.lp(-2, -2, start = 6) }, gravity = Gravity.CENTER).apply {
+                background = ui.shape(R.color.cash_blue_bg, R.color.cash_report_line, 12); setPadding(ui.px(14), ui.px(8), ui.px(14), ui.px(8)); minimumHeight = ui.px(48); contentDescription = "Rekap periode"
+                isClickable = true; setOnClickListener { openRecap() }
+            })
         val ledger = ui.column(headerRow()).apply { background = ui.shape(R.color.paper, radius = 0) }
         if (rows.isEmpty()) ledger.addView(empty(state)) else rows.take(state.shown).forEach { ledger.addView(ledgerRow(it), ui.lp(-1, -2)) }
         if (rows.size > state.shown) ledger.addView(ui.tall(ui.text("Muat lagi · ${rows.size - state.shown} tersisa", 12, R.color.leaf, 800, Gravity.CENTER).apply { setOnClickListener { controller.more() }; layoutParams = ui.lp(-1, ui.px(48)) }, fillWidth = true), ui.lp(-1, -2))
@@ -240,9 +240,12 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
 
     private fun show(content: View, widthDp: Int, pinned: View? = null) { dialog?.dismiss(); dialog = ui.dialog(content, widthDp, pinned = pinned).also { it.show() } }
 
-    /** Sticky dialog footer: error line over right-aligned actions, so the buttons stay on screen while the body scrolls. */
-    private fun pinned(vararg actions: View): View = ui.column(err().also { (it.layoutParams as LinearLayout.LayoutParams).apply { topMargin = ui.px(8); marginStart = ui.px(22); marginEnd = ui.px(22) } },
-        ui.footer(*actions))
+    /** Sticky dialog footer, one 48dp row: error text takes the free width, actions stay right-aligned and on screen while the body scrolls. */
+    private fun pinned(vararg actions: View): View {
+        val message = ui.text("", 11, R.color.pos_red_text, 700).also { error = it; it.layoutParams = ui.lp(0, -2, weight = 1f).apply { marginEnd = ui.px(12) } }
+        actions.forEachIndexed { i, v -> v.layoutParams = ui.lp(-2, ui.px(48), start = if (i == 0) 0 else 8) }
+        return ui.row(message, *actions).apply { setPadding(ui.px(22), ui.px(8), ui.px(22), ui.px(8)) }
+    }
 
     private fun primary(label: String, onClick: () -> Unit) = ui.button(label, 12, R.color.paper, R.color.leaf, radius = 13, padH = 14, padV = 10) { onClick() }
     private fun secondary(label: String, onClick: () -> Unit) = ui.button(label, 12, R.color.pos_outline_text, R.color.paper, R.color.pos_outline_line, radius = 13, padH = 14, padV = 10) { onClick() }
@@ -268,6 +271,12 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
     private fun choices(options: List<Pair<String, String>>, selected: String, onPick: (String) -> Unit) =
         ui.row(*options.mapIndexed { i, (id, name) -> choice(name, id == selected) { onPick(id) }.also { it.layoutParams = ui.lp(-2, ui.px(48), start = if (i == 0) 0 else 6) } }.toTypedArray())
 
+    private fun choiceFlow(options: List<Pair<String, String>>, selected: String, onPick: (String) -> Unit): View {
+        val flow = FlowLayout(activity, ui.px(6))
+        options.forEach { (id, label) -> flow.addView(choice(label, id == selected) { onPick(id) }) }
+        return flow
+    }
+
     private fun placeOptions() = controller.state.places.map { it.id to CashRules.placeName(it.id, controller.state.places) }
 
     private fun openEntry() {
@@ -287,32 +296,29 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
                 background = ui.shape(bg, line, 12); setPadding(ui.px(10), ui.px(11), ui.px(10), ui.px(11)); isClickable = true; setOnClickListener { again { type = id } }
             }.also { it.layoutParams = ui.lp(0, ui.px(48), start = if (i == 0) 0 else 7, weight = 1f) }
         }.toTypedArray())
-        val form = ui.column(
-            label(if (type == "transfer") "Dari tempat uang" else "Tempat uang", 0),
-            choices(placeOptions(), source) { id -> again { source = id; if (target == id) target = "" } }.also { it.layoutParams = ui.lp(-1, -2, top = 6) },
-        )
-        if (type == "transfer") {
-            form.addView(label("Ke tempat uang"))
-            form.addView(choices(placeOptions().filter { it.first != source }, target) { id -> again { target = id } }, ui.lp(-1, -2, top = 6))
-        }
-        form.addView(label("Nominal")); form.addView(moneyBox, ui.lp(-1, ui.px(60), top = 7))
-        form.addView(label(if (type == "transfer") "Keperluan pemindahan" else "Keperluan")); form.addView(purposeField, ui.lp(-1, ui.px(48), top = 6))
-        form.addView(ui.row(ui.text("Referensi", 11, R.color.ink, 800), ui.text("Opsional", 10, R.color.cash_blue, 800).apply { background = ui.shape(R.color.cash_opt_bg, radius = 6); setPadding(ui.px(6), ui.px(2), ui.px(6), ui.px(2)) }.also { it.layoutParams = ui.lp(-2, -2, start = 7) }), ui.lp(-1, -2, top = 14))
-        form.addView(referenceField, ui.lp(-1, ui.px(48), top = 6))
+        val transfer = type == "transfer"
+        if (transfer) target = CashRules.transferTarget(state.places, source, target)
         val (name, role) = who()
-        val guide = when (type) { "transfer" -> "Pindah tempat uang" to "Dua sisi dicatat bersama. Total uang tidak bertambah."; "in" -> "Uang benar-benar masuk" to "Penjualan dan refund dicatat dari transaksi asalnya."; else -> "Uang benar-benar keluar" to "Penjualan dan refund dicatat dari transaksi asalnya." }
-        val aside = ui.column(
-            ui.icon(R.drawable.ic_user_round, R.color.cash_person_icon, 24).apply { background = ui.shape(R.color.cash_person_bg, radius = 14); setPadding(ui.px(11), ui.px(11), ui.px(11), ui.px(11)); layoutParams = ui.lp(ui.px(48), ui.px(47)) },
-            ui.text("Dicatat oleh", 10, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 12) },
-            ui.text(name, 24, R.color.ink, 900, lh = 1.2f).also { it.layoutParams = ui.lp(-2, -2, top = 2) },
-            ui.text(role, 10, R.color.cash_pill_text, 800).apply { background = ui.shape(R.color.cash_pill_bg, radius = 8); setPadding(ui.px(8), ui.px(5), ui.px(8), ui.px(5)) }.also { it.layoutParams = ui.lp(-2, -2, top = 8) },
-            ui.column(ui.text(guide.first, 12, R.color.cash_guide_title, 700), ui.text(guide.second, 11, R.color.cash_guide_text).also { it.layoutParams = ui.lp(-1, -2, top = 5) }).also { it.layoutParams = ui.lp(-1, -2, top = 16) },
-        ).apply { background = ui.shape(R.color.cash_aside_bg, R.color.cash_aside_line, 17); setPadding(ui.px(17), ui.px(17), ui.px(17), ui.px(17)) }
+        val where = ui.column(label(if (transfer) "Dari tempat uang" else "Tempat uang", 0),
+            choiceFlow(placeOptions(), source) { id -> again { source = id } }.also { it.layoutParams = ui.lp(-1, -2, top = 6) })
+        if (transfer) {
+            where.addView(label("Ke tempat uang"))
+            val others = placeOptions().filter { it.first != source }
+            where.addView(if (others.isEmpty()) ui.text("Belum ada tempat uang tujuan lain.", 11, R.color.pos_red_text, 700) else choiceFlow(others, target) { id -> again { target = id } }, ui.lp(-1, -2, top = 6))
+        }
+        val referenceRow = ui.column(ui.row(ui.text("Referensi", 11, R.color.ink, 800), ui.text("Opsional", 10, R.color.cash_blue, 800).apply { background = ui.shape(R.color.cash_opt_bg, radius = 6); setPadding(ui.px(6), ui.px(2), ui.px(6), ui.px(2)) }.also { it.layoutParams = ui.lp(-2, -2, start = 7) }),
+            referenceField.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 6) })
+        val amountBox = ui.column(label("Nominal", 0), moneyBox.also { it.layoutParams = ui.lp(-1, ui.px(60), top = 6) },
+            label(if (transfer) "Keperluan pemindahan" else "Keperluan"), purposeField.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 6) })
+        val by = ui.text("Dicatat oleh $name · $role", 11, R.color.muted)
         val wide = activity.resources.displayMetrics.let { minOf(760f, it.widthPixels / it.density * 0.94f) } >= 640f
-        val body: View = if (wide) ui.row(form.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, aside.also { it.layoutParams = ui.lp(ui.px(210), -2, start = 19) }, gravity = Gravity.TOP)
-        else ui.column(form, aside.also { it.layoutParams = ui.lp(-1, -2, top = 16) })
-        show(ui.card(ui.modalHeader(titleOf("Catat pergerakan uang")) { dismiss() }, tabs.also { it.layoutParams = ui.lp(-1, -2, top = 0) }, body.also { it.layoutParams = ui.lp(-1, -2, top = 15) }), 760,
-            pinned(primary("Periksa catatan  →") { keep(); review() }))
+        val body: View = if (wide) ui.column(
+            ui.row(ui.column(where, referenceRow.also { it.layoutParams = ui.lp(-1, -2, top = 12) }).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
+                ui.column(amountBox, by.also { it.layoutParams = ui.lp(-1, -2, top = 12) }).also { it.layoutParams = ui.lp(0, -2, start = 18, weight = 1f) }, gravity = Gravity.TOP))
+        else ui.column(amountBox, where.also { it.layoutParams = ui.lp(-1, -2, top = 12) }, referenceRow.also { it.layoutParams = ui.lp(-1, -2, top = 12) }, by.also { it.layoutParams = ui.lp(-1, -2, top = 12) })
+        val card = ui.card(ui.modalHeader(titleOf("Catat pergerakan uang")) { dismiss() }, tabs.also { it.layoutParams = ui.lp(-1, -2, top = 0) }, body.also { it.layoutParams = ui.lp(-1, -2, top = 10) })
+        card.setPadding(ui.px(22), ui.px(14), ui.px(22), ui.px(6))
+        show(card, 760, pinned(primary("Periksa catatan  →") { keep(); val problem = controller.check(type, source, target, CashRules.amount(amount), purpose); if (problem.isEmpty()) review() else controller.showError(problem) }))
     }
 
     private fun review() {
@@ -417,20 +423,20 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
             }
             controls.addView(ui.row(
                 dateButton("Dari tanggal", { recapFrom }, { recapFrom = it }).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
-                dateButton("Sampai tanggal", { recapTo }, { recapTo = it }).also { it.layoutParams = ui.lp(0, -2, start = 10, weight = 1f) }, gravity = Gravity.TOP))
-            controls.addView(ui.text("Tempat uang", 11, R.color.ink, 800), ui.lp(-1, -2, top = 12))
+                dateButton("Sampai tanggal", { recapTo }, { recapTo = it }).also { it.layoutParams = ui.lp(0, -2, start = 10, weight = 1f) },
+                ui.button("Terapkan", 12, R.color.paper, R.color.leaf, radius = 13, padH = 14, padV = 10) { controller.loadRecap(true, recapFrom, recapTo) }.also { it.layoutParams = ui.lp(-2, ui.px(48), start = 10) }, gravity = Gravity.BOTTOM))
+            controls.addView(ui.text("Tempat uang", 11, R.color.ink, 800), ui.lp(-1, -2, top = 10))
             val placeRow = ui.row()
             val picks = listOf("all" to "Semua tempat") + controller.state.places.map { it.id to CashRules.placeName(it.id, controller.state.places) }
             fun paint() { placeRow.removeAllViews(); picks.forEachIndexed { i, (id, name) -> placeRow.addView(choice(name, id == recapPlace) { recapPlace = id; paint(); controller.state.recap?.let { fillRecap(controller.state) } }, ui.lp(-2, ui.px(48), start = if (i == 0) 0 else 6)) } }
             paint()
             controls.addView(android.widget.HorizontalScrollView(activity).apply { isHorizontalScrollBarEnabled = false; addView(placeRow) }, ui.lp(-1, -2, top = 6))
-            controls.addView(ui.row(ui.spacer(), ui.button("Terapkan", 12, R.color.paper, R.color.leaf, radius = 13, padH = 14, padV = 10) { controller.loadRecap(true, recapFrom, recapTo) }.also { it.layoutParams = ui.lp(-2, ui.px(48)) }), ui.lp(-1, -2, top = 12))
         }
         val footer = ui.column(
             ui.row(ui.icon(R.drawable.ic_info, R.color.cash_blue, 16), ui.text("Selisih bukan saldo akhir atau laba.", 12, R.color.cash_blue).also { it.layoutParams = ui.lp(0, -2, start = 8, weight = 1f) },
-                ui.button("Selesai", 12, R.color.paper, R.color.leaf, radius = 13, padH = 14, padV = 10) { dismiss() }.also { it.layoutParams = ui.lp(-2, ui.px(48), start = 8) }).apply { setPadding(ui.px(22), ui.px(14), ui.px(22), ui.px(14)) })
+                ui.button("Selesai", 12, R.color.paper, R.color.leaf, radius = 13, padH = 14, padV = 10) { dismiss() }.also { it.layoutParams = ui.lp(-2, ui.px(48), start = 8) }).apply { setPadding(ui.px(22), ui.px(8), ui.px(22), ui.px(8)) })
         val content = ui.column(ui.modalHeader(titleOf("Rekap uang")) { dismiss() }, controls.also { it.layoutParams = ui.lp(-1, -2, top = 8) }, err, body.also { it.layoutParams = ui.lp(-1, -2, top = 8) })
-            .apply { setPadding(ui.px(22), ui.px(18), ui.px(22), ui.px(8)) }
+            .apply { setPadding(ui.px(22), ui.px(14), ui.px(22), ui.px(8)) }
         recapDialog = ui.dialog(content, 760, pinned = footer).also { it.show() }.also { dialog?.dismiss(); dialog = it }
         controller.loadRecap(isAdmin, recapFrom, recapTo)
     }
@@ -450,7 +456,7 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
         ).apply { background = ui.shape(R.color.cash_hero_bg, R.color.cash_hero_line, 13); setPadding(ui.px(12), ui.px(10), ui.px(12), ui.px(10)); layoutParams = ui.lp(0, -2, start = if (w == 0) 0 else 8, weight = 1f) }
         body.addView(ui.row(total("Uang masuk", R.drawable.ic_arrow_down_left, incoming, 0), total("Uang keluar", R.drawable.ic_arrow_up_right, outgoing, 1),
             total("Selisih periode", R.drawable.ic_arrow_left_right, incoming - outgoing, 1), gravity = Gravity.TOP), ui.lp(-1, -2, top = 12))
-        body.addView(ui.row(ui.text("Rincian tempat uang", 14, R.color.ink, 800), ui.spacer(), ui.text("Rupiah", 11, R.color.muted)), ui.lp(-1, -2, top = 16))
+        body.addView(ui.row(ui.text("Rincian tempat uang", 14, R.color.ink, 800), ui.spacer(), ui.text("Masuk", 11, R.color.leaf, 800, Gravity.END).also { it.layoutParams = ui.lp(ui.px(96), -2) }, ui.text("Keluar", 11, R.color.cash_amber, 800, Gravity.END).also { it.layoutParams = ui.lp(ui.px(96), -2) }), ui.lp(-1, -2, top = 14))
         val accounts = r.accounts.filter { recapPlace == "all" || it.id == recapPlace }
         if (accounts.all { it.inRp == 0L && it.outRp == 0L }) {
             body.addView(ui.emptyState(R.drawable.ic_calendar_range, "Tidak ada pergerakan uang", "Coba pilih periode lainnya.", 140))
@@ -460,8 +466,8 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
             val counted = a.countedRp?.let { "Dihitung ${ui.rupiah(it)} · selisih ${ui.rupiah(a.differenceRp)}" } ?: "Belum dihitung"
             body.addView(ui.column(
                 ui.row(ui.text(CashRules.placeName(a.id, state.places), 12, R.color.ink, 800).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
-                    ui.text(if (a.inRp > 0) ui.rupiah(a.inRp) else "—", 12, R.color.leaf, 800).also { it.layoutParams = ui.lp(ui.px(96), -2) },
-                    ui.text(if (a.outRp > 0) ui.rupiah(a.outRp) else "—", 12, R.color.cash_amber, 800).also { it.layoutParams = ui.lp(ui.px(96), -2) }),
+                    ui.text(if (a.inRp > 0) ui.rupiah(a.inRp) else "—", 12, R.color.leaf, 800, Gravity.END).also { it.layoutParams = ui.lp(ui.px(96), -2) },
+                    ui.text(if (a.outRp > 0) ui.rupiah(a.outRp) else "—", 12, R.color.cash_amber, 800, Gravity.END).also { it.layoutParams = ui.lp(ui.px(96), -2) }),
                 ui.text("Seharusnya ${ui.rupiah(a.expectedRp)} · $counted", 10, R.color.muted).also { it.layoutParams = ui.lp(-1, -2, top = 3) },
                 View(activity).apply { setBackgroundColor(ui.color(R.color.cash_history_line)); layoutParams = ui.lp(-1, 1, top = 9) },
             ).apply { setPadding(0, ui.px(9), 0, 0) }, ui.lp(-1, -2))
@@ -531,4 +537,16 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
             ui.row(ui.icon(R.drawable.ic_user_round, R.color.cash_person_icon, 16), ui.text("${who.first} · ${who.second}", 12, R.color.ink, 700).also { it.layoutParams = ui.lp(-2, -2, start = 8) }).also { it.layoutParams = ui.lp(-1, -2, top = 14) },
         ), 560, pinned(primary("Tambahkan") { controller.createPlace(name.text.toString(), placeKind, money.text.toString()) }))
     }
+}
+
+/**
+ * [PosUi.tall] whose description lives on the 48dp wrapper only: a described inner view is a second accessibility node
+ * (and a second, smaller, tap target) next to the wrapper.
+ */
+internal fun PosUi.tapArea(view: View, min: Int = 48, fillWidth: Boolean = false, gravity: Int = Gravity.CENTER): View {
+    val description = view.contentDescription
+    val wrapper = tall(view, min, fillWidth, gravity = gravity)
+    view.contentDescription = null; view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    wrapper.contentDescription = description
+    return wrapper
 }

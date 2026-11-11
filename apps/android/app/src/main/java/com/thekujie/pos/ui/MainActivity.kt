@@ -71,6 +71,7 @@ class MainActivity : Activity() {
         setContentView(R.layout.activity_main)
         // Portrait layout is only the rotate guidance: nothing to wire.
         if (findViewById<View>(R.id.shell_root) == null) return
+        fullHeightRail()
         val start = savedInstanceState?.getString(KEY_DESTINATION)?.let { runCatching { Destination.valueOf(it) }.getOrNull() }
         val repositories = PosServices.repositories(this)
         // Print pipeline lives in PosServices (one per process); recoverInterrupted runs on its worker at creation.
@@ -87,6 +88,21 @@ class MainActivity : Activity() {
         bind(controller, ::render)
         session.onState = { state -> runOnUiThread { if (!isFinishing && !isDestroyed) renderSession(state) } }
         refresh()
+    }
+
+    /** Short phones: the rail spans the full height (beside the header, not under it) so all six 48dp items fit without scrolling. */
+    private fun fullHeightRail() {
+        val dm = resources.displayMetrics
+        if (dm.heightPixels / dm.density >= 480f) return
+        val root = findViewById<android.widget.LinearLayout>(R.id.shell_root)
+        val header = root.getChildAt(0)
+        val content = root.getChildAt(1) as android.widget.LinearLayout
+        val rail = content.getChildAt(0)
+        root.removeAllViews(); content.removeView(rail)
+        val right = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL; addView(header); addView(content, android.widget.LinearLayout.LayoutParams(-1, 0, 1f)) }
+        root.orientation = android.widget.LinearLayout.HORIZONTAL
+        root.addView(rail, android.widget.LinearLayout.LayoutParams((72 * dm.density).toInt(), -1))
+        root.addView(right, android.widget.LinearLayout.LayoutParams(0, -1, 1f))
     }
 
     /** Job results reach the visible panels; a new outcome message becomes one toast. */

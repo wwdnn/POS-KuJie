@@ -84,4 +84,16 @@ class CashControllerTest {
     @Test fun ledgerPagesInChunks() {
         val c = controller(); assertEquals(CashController.PAGE, c.state.shown); c.more(); assertEquals(CashController.PAGE * 2, c.state.shown)
     }
+
+    @Test fun transferTargetDefaultsToCounterpartAndFormRejectsBadTarget() {
+        val places = listOf(CashPlace("cafe", "Kas Kafe", 0), CashPlace("drawer", "Laci Kasir", 100000), CashPlace("bank1", "BCA", 0))
+        assertEquals("cafe", CashRules.transferTarget(places, "drawer", ""))
+        assertEquals("drawer", CashRules.transferTarget(places, "cafe", "cafe"))
+        assertEquals("bank1", CashRules.transferTarget(places, "drawer", "bank1"))
+        assertEquals("", CashRules.transferTarget(places.take(1), "cafe", ""))
+        val c = controller(Book())
+        assertEquals("Pilih tempat tujuan.", c.check("transfer", "drawer", "", 1000, "x"))
+        assertEquals("Pilih tempat tujuan yang berbeda.", c.check("transfer", "drawer", "drawer", 1000, "x"))
+        assertEquals("", c.check("transfer", "drawer", "cafe", 1000, "x"))
+    }
 }

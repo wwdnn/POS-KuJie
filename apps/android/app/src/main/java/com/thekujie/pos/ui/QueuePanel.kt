@@ -51,6 +51,8 @@ class QueuePanel(
     private var problemError: android.widget.TextView? = null
     private var lastMessage = ""
     private var compact = false
+    /** Short phone-landscape screens: the row may shrink so the detail footer stays on screen; the page scrolls to the dock. */
+    private var minTop = 434
     /** Late payment, double QRIS, refund and correction live on the cashier-orders screen. */
     var onVerify: (QrisOrder) -> Unit = {}
 
@@ -89,10 +91,11 @@ class QueuePanel(
         val dm = activity.resources.displayMetrics
         compact = dm.widthPixels / dm.density <= 900f
         side = if (compact) 15 else 22
+        minTop = if (dm.heightPixels / dm.density < 480f) 300 else 434
         body.setPadding(ui.px(side), ui.px(18), ui.px(side), ui.px(if (compact) 15 else 22))
         top = ui.row(boardHost.also { it.layoutParams = ui.lp(0, -1, weight = if (compact) 1f else 1.06f) },
             detailHost.also { it.layoutParams = ui.lp(0, -1, start = if (compact) 16 else 22, weight = if (compact) 1.1f else 1f) }, gravity = Gravity.TOP)
-        body.addView(top, ui.lp(-1, ui.px(MIN_TOP_DP)))
+        body.addView(top, ui.lp(-1, ui.px(minTop)))
         body.addView(dockHost, ui.lp(-1, -2, top = 13))
         host.removeAllViews()
         host.addOnLayoutChangeListener { _, _, t, _, b, _, _, _, _ -> if (b - t != size) { size = b - t; layoutTop() } }
@@ -105,7 +108,7 @@ class QueuePanel(
     private fun layoutTop() {
         if (!built || host.height == 0) return
         dockHost.measure(View.MeasureSpec.makeMeasureSpec(maxOf(host.width, 1) - ui.px(side * 2), View.MeasureSpec.AT_MOST), View.MeasureSpec.UNSPECIFIED)
-        val free = maxOf(host.height - body.paddingTop - body.paddingBottom - dockHost.measuredHeight - ui.px(13), ui.px(MIN_TOP_DP))
+        val free = maxOf(host.height - body.paddingTop - body.paddingBottom - dockHost.measuredHeight - ui.px(13), ui.px(minTop))
         if (top.layoutParams.height != free) { top.layoutParams.height = free; top.requestLayout() }
     }
 
@@ -190,7 +193,7 @@ class QueuePanel(
         else ui.button("Ke urutan 1", 10, R.color.leaf, R.color.paper, radius = 10, padH = 12, padV = 10) { controller.select(first.order.id) }.apply { minimumHeight = ui.px(48); minimumWidth = ui.px(48) }
         val head = ui.row(left.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, right).apply {
             background = LayerDrawable(arrayOf(ui.shape(R.color.kq_detailhead_bg), ui.shape(R.color.kq_detailhead_line))).apply { setLayerInset(1, 0, ui.px(1000), 0, 0); setLayerHeight(1, 1); setLayerGravity(1, Gravity.BOTTOM); setLayerInset(1, 0, 0, 0, 0) }
-            setPadding(ui.px(if (compact) 12 else 15), ui.px(11), ui.px(if (compact) 12 else 15), ui.px(11)); minimumHeight = ui.px(78)
+            setPadding(ui.px(if (compact) 12 else 15), ui.px(11), ui.px(if (compact) 12 else 15), ui.px(11)); minimumHeight = ui.px(if (minTop < 434) 64 else 78)
         }
         val groups = ui.column().apply { setPadding(ui.px(if (compact) 11 else 15), 0, ui.px(if (compact) 11 else 15), 0) }
         entry.groups.forEach { groups.addView(group(entry, it), ui.lp(-1, -2, top = 12).apply { bottomMargin = ui.px(2) }) }
@@ -199,9 +202,10 @@ class QueuePanel(
             isClickable = true; isFocusable = true; setOnClickListener { controller.openProblem() }
         }
         val receiptAction = PrintJobRules.ticketAction(printState.jobs, entry.order.id, null)
-        val receipt = ui.button(if (receiptAction == TicketAction.REPRINT) "CETAK ULANG struk" else "Cetak struk", 12, R.color.leaf, R.color.paper, R.color.kq_icon_btn_line, radius = 12, padH = 14, padV = 10) {
-            if (receiptAction != TicketAction.BUSY) actions.receipt(entry.order.id, entry.order.code, "")
-        }.apply { minimumHeight = ui.px(48); contentDescription = "Cetak struk pelanggan ${entry.code}"; isEnabled = receiptAction != TicketAction.BUSY; alpha = if (isEnabled) 1f else .6f }
+        val receiptBtn = PrintStatus.button(if (receiptAction == TicketAction.REPRINT) "CETAK ULANG struk" else "Cetak struk", PrintStatus.blocked(actions.printer()), receiptAction == TicketAction.BUSY)
+        val receipt = ui.button(receiptBtn.label, 12, R.color.leaf, R.color.paper, R.color.kq_icon_btn_line, radius = 12, padH = 14, padV = 10) {
+            if (receiptBtn.pair) actions.openBluetoothSettings() else actions.receipt(entry.order.id, entry.order.code, "")
+        }.apply { minimumHeight = ui.px(48); contentDescription = if (receiptBtn.pair) "Pasangkan printer di pengaturan Bluetooth" else "Cetak struk pelanggan ${entry.code}"; isEnabled = receiptBtn.enabled; alpha = if (isEnabled) 1f else .6f }
         val foot = ui.row(problem, ui.spacer(), receipt.also { it.layoutParams = ui.lp(-2, ui.px(48)) }).apply {
             background = ui.shape(R.color.paper); setPadding(ui.px(13), ui.px(7), ui.px(13), ui.px(7))
         }
@@ -221,11 +225,13 @@ class QueuePanel(
             when { g.delivered -> pill("Diantar", R.color.kq_deliv_pill_bg, R.color.kq_deliv_text, R.drawable.ic_check_check)
                 g.done -> pill("Siap", R.color.kq_ready_pill_bg, R.color.kq_ready_pill_text, R.drawable.ic_hand_platter)
                 else -> pill("Dibuat", R.color.kq_making_bg, R.color.kq_making_text, R.drawable.ic_cooking_pot) }.also { it.layoutParams = ui.lp(-2, -2, start = 7) })
-        val col = ui.column(head.also { it.layoutParams = ui.lp(-1, -2) })
-        if (!g.delivered && !g.done) col.addView(ui.row(ui.icon(R.drawable.ic_check_circle, R.color.paper, 20), ui.text("Selesai semua ${name.lowercase()}", 13, R.color.paper, 800).also { it.layoutParams = ui.lp(-2, -2, start = 8) }, gravity = Gravity.CENTER).apply {
-            background = ui.shape(R.color.leaf, radius = 13); minimumHeight = ui.px(48); isClickable = true; isFocusable = true; contentDescription = "Semua ${name.lowercase()} selesai dibuat"
+        // Mockup `.kq-finishgroup`: the main action sits in the group header, so it is on screen without scrolling past the items.
+        if (!g.delivered && !g.done) head.addView(ui.row(ui.icon(R.drawable.ic_check_circle, R.color.paper, 21), gravity = Gravity.CENTER).apply {
+            background = ui.shape(R.color.leaf, radius = 13); isClickable = true; isFocusable = true; contentDescription = "Semua ${name.lowercase()} selesai dibuat"
             setOnClickListener { controller.askFinish(entry.order.id, g.progress.groupId) }
-        }, ui.lp(-1, -2, top = 8))
+            layoutParams = ui.lp(ui.px(48), ui.px(48), start = 8)
+        })
+        val col = ui.column(head.also { it.layoutParams = ui.lp(-1, -2) })
         col.addView(ticketControls(entry, g), ui.lp(-1, -2, top = 8))
         g.items.forEachIndexed { idx, item ->
             if (idx > 0 || !g.delivered && !g.done) col.addView(View(activity).apply { setBackgroundColor(ui.color(R.color.kq_group_line)) }, ui.lp(-1, 1, top = if (idx == 0) 8 else 0))
@@ -237,7 +243,7 @@ class QueuePanel(
                 line.addView(ui.text("+", 24, R.color.paper, 800, Gravity.CENTER, lh = 1f).apply {
                     background = ui.shape(if (can) R.color.leaf else R.color.kq_rank_bg, radius = 14); isEnabled = can; isClickable = can; isFocusable = can
                     contentDescription = "Catat satu ${item.name} selesai dibuat"; setOnClickListener { controller.make(entry.order.id, g.progress.groupId) }
-                    layoutParams = ui.lp(ui.px(56), ui.px(52), start = 4)
+                    layoutParams = ui.lp(ui.px(56), ui.px(48), start = 4)
                 })
             }
             col.addView(line, ui.lp(-1, -2))
@@ -272,19 +278,20 @@ class QueuePanel(
             Handover.NONE -> (blocked?.text ?: "Tiket ${g.name} belum dicetak") to (if (blocked != null) R.color.pos_red_text else R.color.muted)
         }
         val action = PrintJobRules.ticketAction(jobs, entry.order.id, id)
-        val label = if (action == TicketAction.REPRINT) "CETAK ULANG tiket ${g.name}" else "Cetak tiket ${g.name}"
-        val printButton = ui.button(label, 12, R.color.leaf, R.color.paper, R.color.kq_icon_btn_line, radius = 12, padH = 12, padV = 10) {
-            if (action != TicketAction.BUSY) actions.ticket(entry.order, id)
-        }.apply { minimumHeight = ui.px(48); isEnabled = action != TicketAction.BUSY; alpha = if (isEnabled) 1f else .6f; contentDescription = label }
+        val btn = PrintStatus.button(if (action == TicketAction.REPRINT) "CETAK ULANG tiket ${g.name}" else "Cetak tiket ${g.name}", blocked, action == TicketAction.BUSY)
+        val printButton = ui.button(btn.label, 12, R.color.leaf, R.color.paper, R.color.kq_icon_btn_line, radius = 12, padH = 12, padV = 10) {
+            if (btn.pair) actions.openBluetoothSettings() else actions.ticket(entry.order, id)
+        }.apply { minimumHeight = ui.px(48); isEnabled = btn.enabled; alpha = if (isEnabled) 1f else .6f; contentDescription = if (btn.pair) "Pasangkan printer di pengaturan Bluetooth" else btn.label }
         val open = PrintJobRules.openJob(jobs, entry.order.id, id)
-        val buttons = ui.row(printButton.also { it.layoutParams = ui.lp(0, ui.px(48), weight = 1f) }, gravity = Gravity.CENTER)
+        val note = ui.text(text, 11, color, 700)
         if (open != null && (handover == Handover.FAILED || handover == Handover.CHECK_PAPER)) {
+            val buttons = ui.row(printButton.also { it.layoutParams = ui.lp(0, ui.px(48), weight = 1f) }, gravity = Gravity.CENTER)
             buttons.addView(ui.button("Disampaikan manual", 12, R.color.paper, R.color.leaf, radius = 12, padH = 12, padV = 10) { manualDialog(open.id, g.name) }
                 .apply { minimumHeight = ui.px(48) }.also { it.layoutParams = ui.lp(0, ui.px(48), start = 8, weight = 1f) })
+            return ui.column(note.also { it.layoutParams = ui.lp(-1, -2) }, buttons.also { it.layoutParams = ui.lp(-1, -2, top = 6) })
         }
-        if (blocked?.bluetoothFix == true) buttons.addView(ui.button("Pengaturan Bluetooth", 12, R.color.paper, R.color.leaf, radius = 12, padH = 12, padV = 10) { actions.openBluetoothSettings() }
-            .apply { minimumHeight = ui.px(48) }.also { it.layoutParams = ui.lp(0, ui.px(48), start = 8, weight = 1f) })
-        return ui.column(ui.text(text, 11, color, 700).also { it.layoutParams = ui.lp(-1, -2) }, buttons.also { it.layoutParams = ui.lp(-1, -2, top = 6) })
+        // One row: status text left, print button right; saves a line of height in the short detail panel.
+        return ui.row(note.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, printButton.also { it.layoutParams = ui.lp(-2, ui.px(48), start = 8) })
     }
 
     private fun clock(millis: Long) = java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneId.of("Asia/Jakarta")).format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
@@ -581,5 +588,5 @@ class QueuePanel(
     @Suppress("FunctionName")
     private fun Spacer(dp: Int) = View(activity).apply { layoutParams = ui.lp(ui.px(dp), 1) }
 
-    private companion object { const val POLL_MS = 5000L; const val MIN_TOP_DP = 434 }
+    private companion object { const val POLL_MS = 5000L }
 }

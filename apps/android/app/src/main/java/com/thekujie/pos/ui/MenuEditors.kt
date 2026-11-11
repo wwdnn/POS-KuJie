@@ -66,6 +66,11 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
     private fun section(title: String, vararg body: View): View = ui.column(ui.text(title, 13, R.color.ink, 900), *body.onEach { (it.layoutParams as? LinearLayout.LayoutParams)?.topMargin = ui.px(8) })
         .apply { background = ui.shape(R.color.soft, radius = 14); setPadding(ui.px(14), ui.px(12), ui.px(14), ui.px(14)) }
 
+    private fun wide() = activity.resources.displayMetrics.let { minOf(700f, it.widthPixels / it.density * 0.94f) } >= 560f
+
+    /** Title-less soft card: keeps the form fields at the very top of the scroll body. */
+    private fun plain(body: View): View = ui.column(body).apply { background = ui.shape(R.color.soft, radius = 14); setPadding(ui.px(14), ui.px(12), ui.px(14), ui.px(14)) }
+
     private fun chipRow(options: List<Pair<String, String>>, selected: () -> Set<String>, single: Boolean, onChange: (Set<String>) -> Unit): View {
         val flow = FlowLayout(activity, ui.px(8))
         fun draw() {
@@ -97,14 +102,16 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
         return row
     }
 
-    /** Footer: error on top, secondary left, primary right. */
+    /** One-row footer (error text takes the free width, so it never adds height): secondary left, primary right; [end] puts both right. */
     private fun footer(secondary: View?, primary: View, error: String, state: MenuState, end: Boolean = false): View {
-        val actions = ui.row(*listOfNotNull(secondary.takeIf { !end }, ui.spacer(), secondary.takeIf { end }, primary.also { if (end) it.layoutParams = ui.lp(-2, -2, start = 8) }).toTypedArray())
-        return ui.column(errorLine(error), actions.also { it.layoutParams = ui.lp(-1, -2, top = 8) })
-            .apply { setPadding(ui.px(20), ui.px(10), ui.px(20), ui.px(14)); background = ui.shape(R.color.paper, radius = 0) }.also { if (state.busy) primary.alpha = 0.5f }
+        val message = errorLine(error).also { it.layoutParams = ui.lp(0, -2, weight = 1f).apply { marginStart = ui.px(8); marginEnd = ui.px(8) } }
+        secondary?.layoutParams = ui.lp(-2, ui.px(48))
+        primary.layoutParams = ui.lp(-2, ui.px(48), start = if (end) 8 else 0)
+        val views = if (end) listOfNotNull(message, secondary, primary) else listOfNotNull(secondary, message, primary)
+        return ui.row(*views.toTypedArray()).apply { setPadding(ui.px(20), ui.px(8), ui.px(20), ui.px(8)); background = ui.shape(R.color.paper, radius = 0) }.also { if (state.busy) primary.alpha = 0.5f }
     }
 
-    private fun body(vararg views: View) = ui.column(*views).apply { setPadding(ui.px(20), ui.px(20), ui.px(20), ui.px(8)) }
+    private fun body(vararg views: View) = ui.column(*views).apply { setPadding(ui.px(20), ui.px(14), ui.px(20), ui.px(8)) }
 
     // ---------- menu editor
 
@@ -126,13 +133,19 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
         val content = ui.column()
         if (tab == "info") {
             val photoRow = ui.row(ui.column(ui.text("Foto menu", 13, R.color.ink, 900), ui.text(if (d.mediaId.isEmpty()) "Gambar utama pada daftar menu" else "Foto terpilih · tersimpan saat Simpan menu", 11, R.color.muted)).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
-                btn(if (d.mediaId.isEmpty() && d.imageUrl.isEmpty()) "Pilih foto" else "Ganti foto", false) { capture(); controller.gallery() })
+                btn(if (d.mediaId.isEmpty() && d.imageUrl.isEmpty()) "Pilih foto" else "Ganti foto", false) { capture(); controller.gallery() }.also { it.layoutParams = ui.lp(-2, ui.px(48)) })
             val cats = state.catalog.categories.map { it.id to it.name }
             val works = state.workChoices.map { it.id to it.name }
-            content.addView(section("Foto", photoRow))
-            content.addView(section("Nama & harga", label("Nama menu", "Wajib"), name, label("Harga dasar"), priceBox, label("Deskripsi"), desc, label("Urutan tampil"), order), ui.lp(-1, -2, top = 10))
+            fun stack(vararg v: View) = ui.column(*v.onEachIndexed { i, view -> (view.layoutParams as? LinearLayout.LayoutParams ?: ui.lp(-1, -2)).also { lp -> lp.topMargin = ui.px(if (i % 2 == 0 && i > 0) 10 else if (i > 0) 6 else 0); view.layoutParams = lp } })
+            val left = stack(label("Nama menu", "Wajib"), name, label("Harga dasar"), priceBox)
+            val right = stack(label("Deskripsi"), desc, label("Urutan tampil"), order)
+            price.minHeight = ui.px(44)
+            val fields = if (wide()) ui.row(left.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, right.also { it.layoutParams = ui.lp(0, -2, start = 12, weight = 1f) }, gravity = Gravity.TOP)
+                else ui.column(left, right.also { it.layoutParams = ui.lp(-1, -2, top = 10) })
+            content.addView(plain(fields))
             content.addView(section("Pengelompokan", label("Kategori", "Pilih 1"), chipRow(cats, { setOf(d.categoryId) }, true) { d = d.copy(categoryId = it.first()) },
                 label("Dikerjakan oleh", "Pilih 1"), chipRow(works, { setOf(d.workGroupId) }, true) { d = d.copy(workGroupId = it.first()) }), ui.lp(-1, -2, top = 10))
+            content.addView(section("Foto", photoRow), ui.lp(-1, -2, top = 10))
         } else {
             content.addView(ui.row(ui.text("Pilih grup untuk menu ini", 12, R.color.ink, 800).also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, btn("Kelola grup", false) { capture(); controller.library(true) }))
             if (state.catalog.groups.isEmpty()) content.addView(ui.text("Belum ada grup pilihan.", 11, R.color.muted), ui.lp(-1, -2, top = 10))
@@ -146,10 +159,10 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
         val preview = ui.row(ui.column(ui.text(d.categoryId.let { id -> state.catalog.categories.find { it.id == id }?.name } ?: "Pratinjau pelanggan", 10, R.color.menu_eyebrow, 800), ui.text(d.name.ifBlank { "Nama menu" }, 14, R.color.ink, 900),
             ui.text(ui.rupiah(d.priceRp), 14, R.color.menu_price, 700)).also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, ui.text(status, 10, R.color.menu_pill_text, 800).apply { background = ui.shape(R.color.menu_pill_bg, radius = 8); setPadding(ui.px(8), ui.px(5), ui.px(8), ui.px(5)) })
             .apply { background = ui.shape(R.color.paper, R.color.line, 14); setPadding(ui.px(12), ui.px(10), ui.px(12), ui.px(10)) }
-        val col = body(title(if (d.isNew) "Buat menu baru" else d.name.ifBlank { "Ubah menu" }) { controller.closeEditor() }, segment.also { it.layoutParams = ui.lp(-1, -2, top = 4) }, content.also { it.layoutParams = ui.lp(-1, -2, top = 12) }, preview.also { it.layoutParams = ui.lp(-1, -2, top = 12) })
+        val col = body(title(if (d.isNew) "Buat menu baru" else d.name.ifBlank { "Ubah menu" }) { controller.closeEditor() }, segment.also { it.layoutParams = ui.lp(-1, -2, top = 2) }, content.also { it.layoutParams = ui.lp(-1, -2, top = 10) }, preview.also { it.layoutParams = ui.lp(-1, -2, top = 12) })
         val toggle = if (d.isNew) null else btn(if (d.active) "Nonaktifkan menu" else "Aktifkan menu", false, danger = d.active) { capture(); state.catalog.items.find { it.id == d.id }?.let(controller::askActive) }
         val save = btn("Simpan menu", true, R.drawable.ic_check) { capture(); controller.saveMenu(controller.menuDraft ?: d) }
-        return ui.dialog(col, 640, pinned = footer(toggle, save, state.formError, state))
+        return ui.dialog(col, 700, pinned = footer(toggle, save, state.formError, state))
     }
 
     private fun segmentButton(text: String, on: Boolean, click: () -> Unit) = ui.tall(ui.text(text, 12, if (on) R.color.leaf else R.color.ink, 800, Gravity.CENTER).apply {
@@ -171,15 +184,14 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
             ui.text("Satu grup, beberapa menu. Salin grup bila pilihan atau harganya berbeda.", 12, R.color.muted).also { it.layoutParams = ui.lp(-1, -2, top = 2) })
         if (state.catalog.groups.isEmpty()) col.addView(ui.text("Belum ada grup pilihan.", 12, R.color.muted), ui.lp(-1, -2, top = 12))
         state.catalog.groups.forEach { g ->
-            val head = ui.row(ui.column(ui.text(g.name, 14, R.color.ink, 900), ui.text("${controller.usedBy(g.id)} menu memakai grup ini", 10, R.color.muted)).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
-                ui.text(if (g.required) "Wajib" else "Opsional", 10, if (g.required) R.color.pos_amber_text else R.color.pos_blue, 800))
-            val foot = ui.row(ui.text(MenuAdminRules.ruleHint(g.min, g.max), 11, R.color.muted).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
-                btn("Salin", false, R.drawable.ic_square_pen) { controller.cloneGroup(g.id) }.also { it.contentDescription = "Salin untuk aturan berbeda: ${g.name}"; it.layoutParams = ui.lp(-2, -2) },
-                btn("Ubah", false, R.drawable.ic_square_pen) { controller.editGroup(g.id) }.also { it.layoutParams = ui.lp(-2, -2, start = 8) })
-            col.addView(ui.column(head, chips(g).also { it.layoutParams = ui.lp(-1, -2, top = 8) }, foot.also { it.layoutParams = ui.lp(-1, -2, top = 8) }).apply { background = ui.shape(R.color.soft, radius = 14); setPadding(ui.px(14), ui.px(12), ui.px(14), ui.px(12)) }, ui.lp(-1, -2, top = 10))
+            val meta = "${controller.usedBy(g.id)} menu · ${if (g.required) "Wajib" else "Opsional"} · ${MenuAdminRules.ruleHint(g.min, g.max)}"
+            val head = ui.row(ui.column(ui.text(g.name, 14, R.color.ink, 900), ui.text(meta, 10, R.color.muted).also { it.layoutParams = ui.lp(-1, -2, top = 2) }).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
+                btn("Salin", false, R.drawable.ic_square_pen) { controller.cloneGroup(g.id) }.also { it.contentDescription = "Salin untuk aturan berbeda: ${g.name}"; it.layoutParams = ui.lp(-2, ui.px(48), start = 8) },
+                btn("Ubah", false, R.drawable.ic_square_pen) { controller.editGroup(g.id) }.also { it.contentDescription = "Ubah grup ${g.name}"; it.layoutParams = ui.lp(-2, ui.px(48), start = 8) })
+            col.addView(ui.column(head, chips(g).also { it.layoutParams = ui.lp(-1, -2, top = 6) }).apply { background = ui.shape(R.color.soft, radius = 14); setPadding(ui.px(14), ui.px(8), ui.px(10), ui.px(12)) }, ui.lp(-1, -2, top = 8))
         }
         val back = if (state.fromMenu) btn("Kembali ke menu", false) { controller.backToMenu() } else null
-        return ui.dialog(col, 640, pinned = footer(back, btn("Grup baru", true, R.drawable.ic_plus) { controller.newGroup() }, state.formError, state))
+        return ui.dialog(col, 700, pinned = footer(back, btn("Grup baru", true, R.drawable.ic_plus) { controller.newGroup() }, state.formError, state))
     }
 
     // ---------- group editor
@@ -201,7 +213,7 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
         }
         val rows = ui.column()
         g.options.forEachIndexed { i, _ ->
-            rows.addView(ui.row(ui.text("${i + 1}", 11, R.color.muted, 800).also { it.layoutParams = ui.lp(ui.px(18), -2) }, names[i].also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, prices[i].first.also { it.layoutParams = ui.lp(ui.px(130), -2, start = 8) }), ui.lp(-1, -2, top = 8))
+            rows.addView(ui.row(ui.text("${i + 1}", 11, R.color.muted, 800).also { it.layoutParams = ui.lp(ui.px(18), -2) }, names[i].also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, prices[i].first.also { it.layoutParams = ui.lp(ui.px(120), -2, start = 8) }), ui.lp(-1, -2, top = 8))
         }
         val uses = controller.usedBy(g.id)
         val col = body(title(if (g.isNew) "Grup pilihan baru" else "Ubah grup pilihan") { controller.closeEditor() })
@@ -211,14 +223,17 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
         val hint = ui.text("Opsional: minimal 0. Wajib: minimal 1. Maksimal ${MenuAdminRules.MAX_OPTIONS} pilihan.", 10, R.color.muted)
         val heads = ui.row(
             ui.text("Nama pilihan", 10, R.color.muted, 800).apply { layoutParams = ui.lp(0, -2, start = 26, weight = 1f) },
-            ui.text("Tambahan harga", 10, R.color.muted, 800).apply { layoutParams = ui.lp(ui.px(130), -2, start = 8) })
-        val add = btn("Tambah pilihan", false, R.drawable.ic_plus) { capture(); controller.addOption() }.apply { layoutParams = ui.lp(-2, -2, top = 8) }
-        col.addView(section("Identitas grup", label("Nama grup"), name), ui.lp(-1, -2, top = 4))
-        col.addView(section("Aturan pilihan", required, minMax, hint), ui.lp(-1, -2, top = 10))
-        col.addView(section("Pilihan & tambahan harga", heads, rows, add), ui.lp(-1, -2, top = 10))
+            ui.text("Tambahan harga", 10, R.color.muted, 800).apply { layoutParams = ui.lp(ui.px(120), -2, start = 8) })
+        val add = btn("Tambah pilihan", false, R.drawable.ic_plus) { capture(); controller.addOption() }.apply { layoutParams = ui.lp(-2, ui.px(48), top = 8) }
+        val identity = section("Identitas grup", label("Nama grup"), name)
+        val rules = section("Aturan pilihan", required, minMax, hint)
+        val choices = section("Pilihan & tambahan harga", heads, rows, add)
+        if (wide()) col.addView(ui.row(ui.column(identity, rules.also { it.layoutParams = ui.lp(-1, -2, top = 10) }).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
+            choices.also { it.layoutParams = ui.lp(0, -2, start = 12, weight = 1f) }, gravity = Gravity.TOP), ui.lp(-1, -2, top = 2))
+        else { col.addView(identity, ui.lp(-1, -2, top = 2)); col.addView(rules, ui.lp(-1, -2, top = 10)); col.addView(choices, ui.lp(-1, -2, top = 10)) }
         if (uses > 1) col.addView(ui.text("Dipakai $uses menu. Salin untuk aturan berbeda.", 11, R.color.menu_amber_text, 700).apply { background = ui.shape(R.color.kq_amber_icon_bg, radius = 12); setPadding(ui.px(12), ui.px(10), ui.px(12), ui.px(10)) }, ui.lp(-1, -2, top = 10))
         val save = btn(if (uses > 1) "Simpan untuk $uses menu" else "Simpan grup", true) { capture(); controller.saveGroup(controller.groupDraft ?: g) }
-        return ui.dialog(col, 640, pinned = footer(btn("Kembali", false) { controller.backToLibrary() }, save, state.formError, state))
+        return ui.dialog(col, 700, pinned = footer(btn("Kembali", false) { controller.backToLibrary() }, save, state.formError, state))
     }
 
     // ---------- photo + confirm

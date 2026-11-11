@@ -13,6 +13,9 @@ import com.thekujie.pos.domain.WorkOrder
 /** One honest line for the cashier: [text], and [done] once nothing more will change it. */
 data class PrintNotice(val text: String, val done: Boolean, val bluetoothFix: Boolean = false)
 
+/** Print button as the cashier sees it: [pair] means the tap opens Bluetooth settings instead of printing. */
+data class PrintButton(val label: String, val enabled: Boolean, val pair: Boolean)
+
 /** Print status wording. Never says "sent" unless a stored job really reached the printer. */
 object PrintStatus {
     /** Why nothing can print right now, or null when the printer is ready. */
@@ -22,6 +25,13 @@ object PrintStatus {
         PrinterStatus.BLUETOOTH_OFF -> PrintNotice("Bluetooth mati. Nyalakan di pengaturan Bluetooth.", true, true)
         PrinterStatus.NO_PERMISSION -> PrintNotice("Izin Bluetooth belum diberikan. Izinkan di Setting > Printer.", true)
         PrinterStatus.NO_BLUETOOTH -> PrintNotice("Perangkat ini tidak memiliki Bluetooth.", true)
+    }
+
+    /** Honest print button: no printer paired/Bluetooth off -> "Pasangkan printer" (opens Bluetooth); other blocks -> disabled; busy -> disabled. */
+    fun button(label: String, blocked: PrintNotice?, busy: Boolean) = when {
+        blocked?.bluetoothFix == true -> PrintButton("Pasangkan printer", true, true)
+        blocked != null -> PrintButton(label, false, false)
+        else -> PrintButton(label, !busy, false)
     }
 
     /** Status of the tickets of [groupIds] from the stored jobs only. */

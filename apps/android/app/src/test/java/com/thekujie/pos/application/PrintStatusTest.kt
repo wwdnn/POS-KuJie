@@ -26,6 +26,16 @@ class PrintStatusTest {
         assertNull(PrintStatus.blocked(PrinterSnapshot(PrinterStatus.READY, "P", "AA")))
     }
 
+    @Test fun printButtonIsHonest() {
+        val pair = PrintStatus.button("Cetak tiket Bar", PrintStatus.blocked(PrinterSnapshot(PrinterStatus.NOT_PAIRED)), false)
+        assertEquals("Pasangkan printer", pair.label); assertTrue(pair.enabled); assertTrue(pair.pair)
+        val perm = PrintStatus.button("Cetak tiket Bar", PrintStatus.blocked(PrinterSnapshot(PrinterStatus.NO_PERMISSION)), false)
+        assertFalse(perm.enabled); assertFalse(perm.pair)
+        val ready = PrintStatus.button("Cetak tiket Bar", null, false)
+        assertTrue(ready.enabled); assertEquals("Cetak tiket Bar", ready.label)
+        assertFalse(PrintStatus.button("x", null, true).enabled)
+    }
+
     @Test fun noJobsMeansNotSent() {
         val n = PrintStatus.tickets(emptyList(), "o1", listOf("bar"))
         assertFalse(n.done); assertFalse(n.text.contains("Terkirim"))

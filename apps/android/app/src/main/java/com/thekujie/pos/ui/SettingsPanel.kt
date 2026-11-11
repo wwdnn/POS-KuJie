@@ -60,20 +60,28 @@ class SettingsPanel(
         if (dialog != null && state.done != doneAtOpen) dismiss()
         formError?.text = state.formError
         primary?.apply { isEnabled = !state.saving; alpha = if (state.saving) .6f else 1f }
-        dynamic.removeAllViews()
-        dynamic.addView(header(), ui.lp(-1, -2))
-        dynamic.addView(ui.row(sectionRail(state), content(state).also { it.layoutParams = ui.lp(0, -2, start = 14, weight = 1f) }, gravity = Gravity.TOP), ui.lp(-1, -2, top = 15))
+        if (shownSection != state.section) { shownSection = state.section; contentScroll.scrollTo(0, 0) }
+        railScroll.removeAllViews(); railScroll.addView(sectionRail(state))
+        contentScroll.removeAllViews(); contentScroll.addView(content(state), FrameLayout.LayoutParams(-1, -2))
     }
 
+    private var shownSection: SettingsSection? = null
+    private val short get() = activity.resources.displayMetrics.let { it.heightPixels / it.density < 480f }
+    private val railScroll = ScrollView(activity).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER }
+    private val contentScroll = ScrollView(activity).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER }
+
+    /** Mockup `.ks-page`: header fixed, rail and panel each scroll on their own, so every submenu is one tap away. */
     private fun build() {
         built = true; host.removeAllViews()
-        host.addView(ScrollView(activity).apply {
-            isFillViewport = true; isVerticalScrollBarEnabled = false
-            addView(dynamic.apply { setPadding(ui.px(18), ui.px(18), ui.px(18), ui.px(18)) })
-        }, FrameLayout.LayoutParams(-1, -1))
+        val pad = if (short) 12 else 18
+        dynamic.setPadding(ui.px(pad), ui.px(pad), ui.px(pad), ui.px(pad))
+        dynamic.addView(header(), ui.lp(-1, -2))
+        dynamic.addView(ui.row(railScroll.also { it.layoutParams = ui.lp(ui.px(if (short) 168 else 188), -1) }, contentScroll.also { it.layoutParams = ui.lp(0, -1, start = 14, weight = 1f) }, gravity = Gravity.TOP),
+            ui.lp(-1, 0, top = if (short) 10 else 15, weight = 1f))
+        host.addView(dynamic, FrameLayout.LayoutParams(-1, -1))
     }
 
-    private fun header() = ui.row(
+    private fun header() = if (short) ui.row(ui.text("Setting", 22, R.color.ink, 900, lh = 1.2f)) else ui.row(
         ui.icon(R.drawable.ic_settings, R.color.leaf, 21).apply { background = ui.shape(R.color.ks_icon_bg, radius = 13); setPadding(ui.px(11), ui.px(11), ui.px(11), ui.px(11)); layoutParams = ui.lp(ui.px(43), ui.px(43)) },
         ui.column(ui.text("Setting", 24, R.color.ink, 900), ui.text("Atur operasional kasir dari satu tempat", 11, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 3) }).also { it.layoutParams = ui.lp(0, -2, start = 11, weight = 1f) },
     )
@@ -96,14 +104,14 @@ class SettingsPanel(
                 ui.icon(section.icon, if (on) R.color.leaf else R.color.ks_nav_text, 18),
                 ui.text(section.label, 12, if (on) R.color.ink else R.color.ks_nav_text, if (on) 800 else 600).also { it.layoutParams = ui.lp(0, -2, start = 10, weight = 1f) },
             ).apply {
-                minimumHeight = ui.px(52); setPadding(ui.px(13), 0, ui.px(13), 0)
+                minimumHeight = ui.px(48); setPadding(ui.px(13), 0, ui.px(13), 0)
                 background = ui.shape(if (on) R.color.ks_nav_on else R.color.ks_nav_bg, radius = 11)
                 isClickable = true; isFocusable = true; contentDescription = "Buka ${section.label}"
                 setOnClickListener { controller.section(section.value) }
             }
-            column.addView(item, ui.lp(-1, ui.px(52), top = if (index == 0) 0 else 5))
+            column.addView(item, ui.lp(-1, ui.px(if (short) 48 else 52), top = if (index == 0) 0 else if (short) 2 else 5))
         }
-        return column.apply { background = ui.shape(R.color.ks_nav_bg, R.color.ks_panel_line, 15); setPadding(ui.px(8), ui.px(8), ui.px(8), ui.px(8)); layoutParams = ui.lp(ui.px(188), -2) }
+        return column.apply { background = ui.shape(R.color.ks_nav_bg, R.color.ks_panel_line, 15); setPadding(ui.px(8), ui.px(8), ui.px(8), ui.px(8)); layoutParams = FrameLayout.LayoutParams(-1, -2) }
     }
 
     private fun content(state: SettingsState): View {
@@ -384,10 +392,10 @@ class SettingsPanel(
             it.layoutParams = ui.lp(-1, -2, top = 6)
         }
         var method = "Tunai"
+        fun half(label: String, view: View, start: Int) = ui.column(caption(label), view).also { it.layoutParams = ui.lp(0, -2, start = start, weight = 1f) }
         open("Catatan transaksi kertas", "", listOf(
             caption("Nomor unik kertas"), code,
-            caption("Waktu kejadian"), time,
-            caption("Metode"), choices(listOf("Tunai" to "Tunai", "QRIS belum sah" to "QRIS belum sah"), method) { method = it },
+            ui.row(half("Waktu kejadian", time, 0), half("Metode", choices(listOf("Tunai" to "Tunai", "QRIS belum sah" to "QRIS belum sah"), method) { method = it }, 12), gravity = Gravity.TOP).also { it.layoutParams = ui.lp(-1, -2) },
             caption("Nominal (Rp)"), amount,
             caption("Rincian item & nomor pesanan asli"), note,
         ), "Simpan untuk pencocokan") { controller.savePaper(code.text.toString(), amount.text.toString(), method, time.text.toString(), note.text.toString()) }
