@@ -663,6 +663,34 @@ Down migration tidak menghapus fakta transaksi. Rollback binary hanya jika schem
 
 Wajib online karena deadline, harga, konfigurasi QRIS, serta deduplikasi berasal dari server. Saat offline Android hanya menyimpan draf. Verifikasi tetap manual tanpa payment gateway.
 
+### 7.5 Setting admin, notifikasi, identitas pesanan kasir (FR120 sampai FR124)
+
+Keputusan Wildan, 11 November 2026: notifikasi lokal tanpa FCM, satu field identitas, QRIS via media server, template struk terstruktur, QR meja admin kelola.
+
+**QR meja (FR120)**
+- Migration `0010`: `cafe_tables` tambah `qr_token text` (token URL, bukan credential order sesuai 3.4) agar QR aktif dapat ditampilkan ulang untuk cetak. `qr_token_hash` tetap dipakai lookup. Rekomendasi; menunggu persetujuan karena token tersimpan terbaca (alternatif: token tampil sekali saat regenerasi, daftar tidak bisa cetak ulang).
+- `GET /staff/tables` (admin dan kasir): `id, name, active, qr_url, version`. Mutasi lewat action admin `table.set_active {table_id, active, expected_version}` dan `table.regenerate_qr {table_id, expected_version}`; kasir 403. Regenerasi mengganti token, QR lama ditolak. Keduanya masuk audit dan change log.
+- Kompleksitas O(T) untuk daftar, T = jumlah meja (puluhan), tanpa paging. Lookup web tetap indeks unik `qr_token_hash`.
+- QR image dirender klien dari `qr_url`; server tidak menyimpan gambar.
+
+**Notifikasi (FR121)**
+- Tanpa endpoint baru. Android memakai SSE signal-only yang ada, lalu sync pull. Notifikasi dipicu saat pull membawa order `source=table` baru atau klaim bayar baru; dedup per `order_id` + jenis di Room agar sinyal/pull berulang tidak menggandakan.
+- Foreground service dengan notification channel `new_orders`. Izin `POST_NOTIFICATIONS` (API 33+) diminta saat login. Tanpa FCM, jadi tidak ada push saat aplikasi mati; batas ini ditampilkan di Setting.
+
+**Identitas pesanan kasir (FR122)**
+- Migration `0010`: `orders` tambah `customer_label text NOT NULL DEFAULT ''`, batas 60 karakter. Dipakai untuk `source=counter`; pesanan meja tetap memakai `table_name_snapshot`.
+- `order.create_cash_sale` dan `order.create_qris_sale` menambah `customer_label` wajib non-kosong setelah trim; server menolak kosong atau lebih dari 60. Field masuk payload order, list antrean, receipt, dan search riwayat (haystack). Order offline lama di outbox tanpa field memakai fallback `''` dan ditandai perlu dilengkapi, tidak ditolak.
+
+**Gambar QRIS (FR123)**
+- `qris_settings` (satu baris): `media_id` FK `media_objects`, `merchant_name`, `revision`, `updated_by`, `updated_at`. Env `QRIS_IMAGE_FILE` jadi fallback bila tabel kosong, lalu dihapus saat T094 selesai.
+- `POST /staff/settings/qris` multipart (admin saja) memakai validasi bagian 8: MIME, dimensi, pixel bomb, metadata dibuang, content-addressed. Gambar lama menjadi orphan, transaksi lama tidak berubah. `GET /staff/settings/qris` untuk pratinjau (admin dan kasir lihat). Checkout web dan POS membaca gambar aktif lewat konfigurasi QRIS yang ada. Audit pelaku dan waktu.
+
+**Template struk (FR124)**
+- `receipt_template` (satu baris, JSON tervalidasi): `show_logo, logo_media_id, cafe_name, address, footer, show_table_or_name, show_queue, show_cashier, paper_mm in (58,80)`, `revision`. Batas teks 40 karakter per baris header dan 200 untuk footer; logo memakai jalur media bagian 8 dengan batas 200 KiB agar cetak ESC/POS cepat.
+- `GET /staff/settings/receipt-template` (admin dan kasir baca; Android mengambil lewat sync), `PUT` admin saja dengan `expected_revision`. Render struk tetap di Android (ESC/POS, bagian 10.5); pratinjau memakai renderer yang sama dengan printer agar tidak ada dua implementasi. Struk dicetak ulang memakai template aktif saat itu.
+
+**Akses:** semua mutasi bagian ini admin saja, ditegakkan server (403 untuk kasir), bukan hanya disembunyikan di UI.
+
 ## 8. Media menu
 
 - Admin mengunggah multipart JPEG, PNG, atau WebP. Batas awal 2 MiB, keputusan final dicatat pada tasks sebelum implementasi.
@@ -1041,5 +1069,6 @@ Setelah tech spec disetujui, `tasks.md` ditulis ulang menjadi task implementasi 
 
 ## Riwayat perubahan
 
+- 11 November 2026: tambah 7.5 untuk FR120 sampai FR124 (QR meja, notifikasi lokal, identitas pesanan kasir, gambar QRIS, template struk).
 - 6 November 2026: arsitektur backend, web, dan Android diperjelas dengan diagram alur, struktur folder target, tanggung jawab layer, ownership state, alur use case, batas dependensi, pengujian, serta aturan review.
 - 6 November 2026: draf pertama dari product spec, features, keputusan system design/database/API vault, audit kode backend, web, Android, serta operasi aktual.

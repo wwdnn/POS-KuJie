@@ -176,6 +176,7 @@ Dokumen ini menetapkan perilaku pengguna dan acceptance criteria. Mockup mengatu
 - Kasir memilih Tunai atau QRIS pada alur yang sama.
 - Tunai baru lunas setelah uang diterima. QRIS baru lunas setelah penerimaan resmi diverifikasi.
 - Hasil transaksi menampilkan nomor antrean dan receipt; cetak adalah state terpisah.
+- Pesanan kasir wajib mengisi satu field: nomor meja (dine in) atau nama pelanggan (takeaway) (FR122); tampil di antrean, struk, dan riwayat.
 
 ### Acceptance criteria
 
@@ -187,12 +188,14 @@ Dokumen ini menetapkan perilaku pengguna dan acceptance criteria. Mockup mengatu
 6. Keranjang hanya dibersihkan setelah penyimpanan server atau antrean lokal benar-benar berhasil.
 7. Offline menampilkan tersimpan lokal, bukan diterima server atau lunas.
 8. Item habis atau harga berubah meminta tinjau ulang sebelum final.
+9. Pesanan kasir tanpa nomor meja/nama ditolak validasi di klien dan server.
 
 ## F10. Verifikasi pembayaran dan pengecualian
 
 ### Perilaku
 
 - Antrean verifikasi menampilkan klaim pelanggan dan transaksi QRIS kasir yang memerlukan pemeriksaan.
+- Android menampilkan notifikasi lokal saat pesanan web masuk atau klaim bayar menunggu verifikasi (FR121), dari sinyal SSE lalu sync pull, tanpa FCM; satu pesanan satu notifikasi.
 - Kasir mencocokkan kode, nominal, waktu, dan referensi penerimaan.
 - Sistem menangani pembayaran kurang, lebih, tidak ditemukan, terlambat, dan ganda tanpa menghapus catatan asal.
 - Kasir mencatat masalah. Admin membuat koreksi atau tindak lanjut sesuai hak.
@@ -284,7 +287,10 @@ Dokumen ini menetapkan perilaku pengguna dan acceptance criteria. Mockup mengatu
 
 ### Perilaku
 
-- Setting memiliki bagian User, Kategori, Grup pengerjaan, Pembulatan, Printer, dan Sinkronisasi.
+- Setting memiliki bagian User, Kategori, Grup pengerjaan, Pembulatan, QR meja, QRIS, Template struk, Printer, dan Sinkronisasi.
+- QR meja (FR120): daftar meja dan QR aktif; admin nonaktif/aktifkan/regenerasi, kasir hanya lihat; QR dapat dicetak atau diunduh.
+- QRIS (FR123): hanya admin mengunggah dan mengganti gambar QRIS; disimpan di media server, rujukan di setting berversi dan beraudit.
+- Template struk (FR124): hanya admin; blok terstruktur (logo, nama kafe, alamat, footer, tampil meja/nama, antrean, kasir, lebar 58/80 mm) dengan pratinjau, bukan editor bebas.
 - Admin mengelola user, role, status aktif, master, dan konfigurasi. Kasir melihat atau mengubah hanya bagian yang diizinkan.
 - Printer memiliki pilih perangkat, status koneksi, test print, queue, retry, dan hasil terakhir.
 - Sinkronisasi menampilkan cursor, pending, diterima, konflik, ditolak, dependency terhalang, retry, dan waktu terakhir.
@@ -297,6 +303,8 @@ Dokumen ini menetapkan perilaku pengguna dan acceptance criteria. Mockup mengatu
 4. Test print tidak mengubah transaksi atau status produksi.
 5. Konflik sync memerlukan tinjauan dan tidak diarsipkan otomatis sampai diselesaikan.
 6. Status lokal, diterima server, lunas, dibuat, diserahkan, dan tercetak selalu dibedakan.
+7. Kasir menerima 403 saat mengubah QR meja, gambar QRIS, atau template struk; admin berhasil dan tercatat di audit.
+8. QR meja nonaktif ditolak web; regenerasi membuat QR baru dan menolak yang lama.
 
 ## F16. Stop orders dan closing
 

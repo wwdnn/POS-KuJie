@@ -197,7 +197,7 @@ Keputusan terbuka tidak menghalangi persetujuan tujuan dan cakupan product spec 
 
 ## 12. Sumber dan tahap berikutnya
 
-Sumber bisnis dan teknis utama berada di vault `Proyek/The Kujie/`: FR01–FR119, NFR01–NFR31, aturan lintas jalur, opening/kas/penutupan, pengecualian/refund, pedoman UI/UX/performa, dan keputusan system design. Detail kasir pada [cashier-product-brief](cashier-product-brief.md) menjadi penjelas product spec ini, bukan product spec kedua.
+Sumber bisnis dan teknis utama berada di vault `Proyek/The Kujie/`: FR01–FR124, NFR01–NFR31, aturan lintas jalur, opening/kas/penutupan, pengecualian/refund, pedoman UI/UX/performa, dan keputusan system design. Detail kasir pada [cashier-product-brief](cashier-product-brief.md) menjadi penjelas product spec ini, bukan product spec kedua.
 
 Urutan persetujuan tetap: product-spec → features → tech-spec → tasks → implementasi. Setelah dokumen ini disetujui, `features.md` disusun untuk skenario dan acceptance lintas platform. Kode baru untuk penyelarasan mockup belum dimulai sebelum seluruh gerbang disetujui.
 

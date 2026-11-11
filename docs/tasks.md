@@ -524,6 +524,64 @@ Bukti frontend (WebKit 26, mesin Safari, 375x635 / 320x568 / 390x844, dine-in da
 - Verifikasi: repo search, clean builds, E2E, restart/restore.
 - Rollback: hanya dilakukan setelah artifact sebelumnya dan data compatibility diverifikasi.
 
+## 10b. Milestone M8, Setting admin dan notifikasi (FR120 sampai FR124)
+
+Acuan: tech-spec 7.5. Dependensi bersama: T020, T023, T057, T059. Urutan: T090, T091, T092, T093, T094, T095.
+
+### T090. Identitas pesanan kasir
+
+- Area/layer: server order/httpapi/postgres, Android POS.
+- Dependensi: T052.
+- Pekerjaan: migration `0010` kolom `customer_label`; validasi wajib 1 sampai 60 karakter pada `order.create_cash_sale` dan `order.create_qris_sale`; tampil di antrean, riwayat, search, receipt; field wajib di POS dengan label meja (dine in) atau nama (takeaway); outbox lama tanpa field tidak ditolak.
+- Selesai: pesanan kasir tanpa label ditolak server dan klien; label tampil di semua daftar.
+- Verifikasi: DB test validasi, search riwayat, parser Android, test outbox lama.
+- Rollback: kolom additive dengan default kosong; validasi wajib dapat dimatikan lewat flag server.
+
+### T091. Daftar dan kelola QR meja
+
+- Area/layer: server tables/httpapi/postgres, Android Setting.
+- Dependensi: T057.
+- Pekerjaan: `qr_token` pada `cafe_tables`; `GET /staff/tables`; action `table.set_active` dan `table.regenerate_qr` admin saja dengan audit; bagian QR meja di Setting dengan daftar, status, cetak/unduh; web menolak QR nonaktif atau lama.
+- Selesai: kasir hanya melihat; regenerasi membuat QR lama tidak berlaku.
+- Verifikasi: role matrix 403, regenerasi, web lookup QR lama, optimistic version, audit.
+- Rollback: kolom additive; bagian UI dapat disembunyikan, QR lama tetap berlaku.
+
+### T092. Gambar QRIS oleh admin
+
+- Area/layer: server settings/media/httpapi, Android Setting, web checkout.
+- Dependensi: T020, T057.
+- Pekerjaan: `qris_settings`; upload multipart admin saja lewat validasi media; checkout web dan POS memakai gambar aktif; fallback env sampai migrasi selesai; hubungi kasir bila kosong.
+- Selesai: admin ganti gambar, order baru memakai gambar baru, kasir 403.
+- Verifikasi: media security (MIME palsu, pixel bomb), role matrix, audit, checkout membaca gambar aktif.
+- Rollback: fallback ke env; gambar lama orphan dengan retensi.
+
+### T093. Template struk oleh admin
+
+- Area/layer: server settings/httpapi, Android Setting dan print renderer.
+- Dependensi: T059, T057.
+- Pekerjaan: `receipt_template` tervalidasi; GET/PUT dengan `expected_revision` admin saja; form terstruktur dan pratinjau memakai renderer printer yang sama; 58/80 mm; logo dibatasi.
+- Selesai: admin ubah template, struk berikutnya mengikuti, kasir tidak dapat mengubah.
+- Verifikasi: validasi batas, konflik revision, test renderer dua lebar, cetak ECO80BT nyata.
+- Rollback: template default bawaan dipakai bila baris dihapus atau tidak valid.
+
+### T094. Notifikasi lokal pesanan masuk
+
+- Area/layer: Android service/sync/UI.
+- Dependensi: T026, T053.
+- Pekerjaan: foreground service dengan channel `new_orders`; pemicu dari sync pull untuk order meja baru dan klaim bayar; dedup per order di Room; izin `POST_NOTIFICATIONS`; ketuk membuka Antrean/Verifikasi; catatan batas tanpa push saat aplikasi mati.
+- Selesai: pesanan web baru memunculkan satu notifikasi di HP kasir saat aplikasi hidup.
+- Verifikasi: JVM test dedup dan pemicu; HP fisik dengan pesanan web nyata; izin ditolak tidak crash.
+- Rollback: service dapat dimatikan lewat Setting; sync tidak terpengaruh.
+
+### T095. Pembersihan dan acceptance FR120 sampai FR124
+
+- Area/layer: server ops, docs.
+- Dependensi: T090 sampai T094.
+- Pekerjaan: hapus fallback env QRIS dari `ops/ubuntu/thekujie.env.example` dan `ops/DEPLOY.md`; E2E lima alur; sinkronkan docs dan graph.
+- Selesai: satu jalur produksi tiap fitur; gate penuh lulus.
+- Verifikasi: `make test`, `make lint`, E2E admin vs kasir.
+- Rollback: kembalikan fallback env bila gambar QRIS belum diunggah di produksi.
+
 ## 11. Dependency paralel
 
 Setelah M2 kontrak terkait tersedia:
@@ -546,4 +604,5 @@ Implementasi dimulai setelah Wildan menyetujui dokumen ini. Task pertama adalah 
 
 ## Riwayat perubahan
 
+- 11 November 2026: tambah milestone M8 (T090 sampai T095) untuk FR120 sampai FR124; menunggu persetujuan Wildan.
 - 6 November 2026: daftar lama diganti dengan task implementasi berdasarkan product spec, features, dan tech spec yang disetujui; task diurutkan dari arsitektur/data/security menuju kontrak, web, Android, operasi, QA, dan rollout.
