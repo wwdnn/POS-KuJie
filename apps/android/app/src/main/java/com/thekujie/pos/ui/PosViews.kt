@@ -144,7 +144,7 @@ class PosUi(val context: Context) {
         }
         val body = if (scroll) ScrollView(context).apply { isVerticalScrollBarEnabled = true; scrollBarStyle = View.SCROLLBARS_OUTSIDE_OVERLAY; isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(px(28)); addView(content) } else content
         val footer = pinned?.let { column(View(context).apply { setBackgroundColor(color(R.color.pos_cart_line)) }.also { v -> v.layoutParams = lp(-1, 1) }, it) }
-        setContentView(DialogFrame(context, header, body, footer, px(12), px(84)).apply {
+        setContentView(DialogFrame(context, header, body, footer, px(12), px(64)).apply {
             background = shape(R.color.paper, radius = 25); outlineProvider = roundOutline(25); clipToOutline = true
         })
         window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))

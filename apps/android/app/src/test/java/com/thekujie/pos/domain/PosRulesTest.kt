@@ -34,4 +34,11 @@ class PosRulesTest {
         assertTrue(PosRules.barrierText(0).contains("Closing bisa"))
         assertTrue(PosRules.barrierText(2).contains("2 pesanan"))
     }
+
+    @Test fun quickAmountsDedupeAndCeil() {
+        assertEquals(listOf(12000L, 20000L, 50000L, 100000L), PosRules.quickAmounts(12000L))
+        assertEquals(listOf(40000L, 50000L, 100000L), PosRules.quickAmounts(40000L))
+        assertEquals(listOf(100000L), PosRules.quickAmounts(100000L))
+        assertEquals(listOf(0L), PosRules.quickAmounts(0L))
+    }
 }

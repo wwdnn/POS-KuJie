@@ -30,6 +30,7 @@ class HistoryPanel(
     private val dynamic = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     private val search = EditText(activity)
     private var built = false
+    private var rows: ScrollView? = null
     private var compact = false
     private var dialog: Dialog? = null
     private var refundDialog: Dialog? = null
@@ -57,10 +58,12 @@ class HistoryPanel(
         error?.text = state.error
         if (state.message.isNotEmpty() && state.message != lastMessage) { Toast.makeText(activity, state.message, Toast.LENGTH_SHORT).show(); controller.clearMessage() }
         lastMessage = state.message
+        val keepY = rows?.scrollY ?: 0
         search.keepFocusAcross {
             dynamic.removeAllViews()
             dynamic.addView(heading(), ui.lp(-1, -2))
-            dynamic.addView(table(state), ui.lp(-1, -2, top = 14))
+            dynamic.addView(table(state), ui.lp(-1, 0, top = 14, weight = 1f))
+            rows?.post { rows?.scrollY = keepY }
         }
         val detail = state.detail
         if (detail == null) { if (shown != null) dismiss() } else if (detail !== shown) { shown = detail; showDetail(detail) }
@@ -70,10 +73,8 @@ class HistoryPanel(
         built = true
         val side = if (activity.resources.displayMetrics.let { it.widthPixels / it.density } <= 900f) 15 else 22
         host.removeAllViews()
-        host.addView(ScrollView(activity).apply {
-            isFillViewport = true; isVerticalScrollBarEnabled = false
-            addView(dynamic.apply { setPadding(ui.px(side), ui.px(18), ui.px(side + 16), ui.px(side)) })
-        }, FrameLayout.LayoutParams(-1, -1))
+        // Heading + toolbar stay fixed; only the rows scroll (see table()).
+        host.addView(dynamic.apply { setPadding(ui.px(side), ui.px(18), ui.px(side + 16), ui.px(side)) }, FrameLayout.LayoutParams(-1, -1))
     }
 
     // ---------- page
@@ -105,7 +106,7 @@ class HistoryPanel(
             val row = ui.row(*listOfNotNull(
                 if (refund) ui.icon(R.drawable.ic_undo, fg, 15) else null,
                 ui.text(label, 12, fg, 600).also { it.layoutParams = ui.lp(-2, -2, start = if (refund) 6 else 0) },
-                badge?.let { ui.text("$it", 11, R.color.kh_refund_tab, 600, Gravity.CENTER).apply { background = ui.shape(R.color.kh_badge_bg, radius = 6); minWidth = ui.px(21); minHeight = ui.px(21) }.also { v -> v.layoutParams = ui.lp(-2, -2, start = 6) } },
+                badge?.takeIf { it > 0 }?.let { ui.text("$it", 11, R.color.kh_refund_tab, 600, Gravity.CENTER).apply { background = ui.shape(R.color.kh_badge_bg, radius = 6); minWidth = ui.px(21); minHeight = ui.px(21) }.also { v -> v.layoutParams = ui.lp(-2, -2, start = 6) } },
             ).toTypedArray(), gravity = Gravity.CENTER)
             return row.apply {
                 background = ui.shape(if (on) (if (refund) R.color.kh_refund_tab_on else R.color.kh_tab_on) else R.color.paper, radius = 10)
@@ -117,10 +118,12 @@ class HistoryPanel(
             tab("Refund menunggu", state.refundOnly, true, state.pending) { controller.filter(true) }.also { it.layoutParams = ui.lp(-2, ui.px(48), start = 6) },
             ui.spacer(), ui.text("${state.rows.size} transaksi", 11, R.color.muted),
         ).apply { setPadding(ui.px(15), ui.px(7), ui.px(15), ui.px(7)) }
-        val list = ui.column(headerRow()).apply { background = ui.shape(R.color.paper) }
+        val list = ui.column().apply { background = ui.shape(R.color.paper) }
         if (state.rows.isEmpty() && state.loaded) list.addView(empty(state)) else state.rows.forEach { list.addView(row(it), ui.lp(-1, -2)) }
         if (state.nextCursor != null) list.addView(ui.tall(ui.text(if (state.loadingMore) "Memuat…" else "Muat lagi", 12, R.color.leaf, 800, Gravity.CENTER).apply { setOnClickListener { controller.more() }; layoutParams = ui.lp(-1, ui.px(48)) }, fillWidth = true), ui.lp(-1, -2))
-        return ui.column(toolbar, list).apply {
+        val scroll = ScrollView(activity).apply { isVerticalScrollBarEnabled = false; addView(list) }
+        rows = scroll
+        return ui.column(toolbar, headerRow(), scroll.also { it.layoutParams = LinearLayout.LayoutParams(-1, 0, 1f) }).apply {
             background = ui.shape(R.color.paper, R.color.kh_box_line, 17); clipChildren = true; outlineProvider = ui.roundOutline(17); clipToOutline = true
         }
     }
@@ -148,7 +151,8 @@ class HistoryPanel(
 
     private fun row(t: Transaction): View {
         val pad = if (compact) 10 else 14
-        fun td(vararg v: View) = ui.column(*v).apply { setPadding(ui.px(pad), ui.px(17), ui.px(pad), ui.px(17)); gravity = Gravity.CENTER_VERTICAL }
+        val vpad = if (activity.resources.displayMetrics.let { it.heightPixels / it.density } <= 420f) 11 else 17
+        fun td(vararg v: View) = ui.column(*v).apply { setPadding(ui.px(pad), ui.px(vpad), ui.px(pad), ui.px(vpad)); gravity = Gravity.CENTER_VERTICAL }
         fun small(text: String) = ui.text(text, 11, R.color.kh_small).also { it.layoutParams = ui.lp(-2, -2, top = 6) }
         val open = ui.icon(R.drawable.ic_chevron_right, R.color.kh_open_icon, 16).apply { background = ui.shape(R.color.kh_open_bg, radius = 9); setPadding(ui.px(8), ui.px(13), ui.px(8), ui.px(13)); layoutParams = ui.lp(ui.px(32), ui.px(42)) }
         val line = ui.row(
@@ -158,7 +162,7 @@ class HistoryPanel(
             cell(td(*listOfNotNull(statusChip(t).also { it.layoutParams = ui.lp(-2, -2) }, if (HistoryRules.refundWaiting(t)) ui.text(ui.rupiah(t.refundPendingRp), 11, R.color.kh_att_text, 600).also { it.layoutParams = ui.lp(-2, -2, top = 5) } else null).toTypedArray()), 23f),
             cell(td(ui.text(ui.rupiah(t.totalRp), if (compact) 15 else 17, R.color.ink, 800, Gravity.END).also { it.layoutParams = ui.lp(-1, -2) }), 22f),
             cell(ui.column(open).apply { gravity = Gravity.CENTER; setPadding(0, 0, ui.px(7), 0) }, 0f, 40),
-        ).apply { minimumHeight = ui.px(81); isClickable = true; setOnClickListener { controller.open(t) }; contentDescription = "Lihat transaksi ${t.code}, ${ui.rupiah(t.totalRp)}" }
+        ).apply { minimumHeight = ui.px(if (vpad < 17) 64 else 81); isClickable = true; setOnClickListener { controller.open(t) }; contentDescription = "Lihat transaksi ${t.code}, ${ui.rupiah(t.totalRp)}" }
         return ui.column(line, View(activity).apply { setBackgroundColor(ui.color(R.color.kh_td_line)); layoutParams = ui.lp(-1, 1) })
     }
 
@@ -250,13 +254,19 @@ class HistoryPanel(
         val problem = ui.tall(ui.row(ui.icon(R.drawable.ic_flag, R.color.kh_problem, 14), ui.text("Catat masalah", 11, R.color.kh_problem).also { it.layoutParams = ui.lp(-2, -2, start = 6) }, gravity = Gravity.CENTER).apply {
             setPadding(ui.px(6), ui.px(6), ui.px(6), ui.px(6)); setOnClickListener { openIssue() }; contentDescription = "Catat masalah"
         }, min = 48, minWidth = 48)
-        val actions = ui.row(
-            foot(if (order == null) "Memuat pesanan…" else "Cetak ulang struk", !waiting) {
-                if (order == null) soon("Pesanan masih dimuat.") else actions.reprintReceipt(t.orderId, order, "${HistoryRules.date(t)} ${HistoryRules.time(t)} WIB")
-            },
+        val blocked = com.thekujie.pos.application.PrintStatus.blocked(actions.printer())
+        val reprint = com.thekujie.pos.application.PrintStatus.button("Cetak ulang struk", blocked, order == null)
+        val reprintBtn = foot(if (order == null) "Memuat pesanan…" else reprint.label, !waiting) {
+            if (order == null) soon("Pesanan masih dimuat.")
+            else if (reprint.pair) actions.openBluetoothSettings()
+            else actions.reprintReceipt(t.orderId, order, "${HistoryRules.date(t)} ${HistoryRules.time(t)} WIB")
+        }.apply { isEnabled = order != null && reprint.enabled; alpha = if (isEnabled) 1f else .6f; contentDescription = if (reprint.pair) "Pasangkan printer di pengaturan Bluetooth" else "Cetak ulang struk ${t.code}" }
+        val actionRow = ui.row(
+            reprintBtn,
             *(if (waiting) arrayOf(foot("Catat pengembalian", true) { openRefund(d) }) else emptyArray()),
         )
-        val footer = pad(ui.row(ui.spacer(), problem, actions), 22, 15, 22, 15)
+        val note: View = if (blocked == null) ui.spacer() else ui.text(blocked.text, 10, R.color.pos_red_text, 700, Gravity.END or Gravity.CENTER_VERTICAL).apply { maxLines = 3; layoutParams = ui.lp(0, -2, start = 8, weight = 1f) }
+        val footer = pad(ui.row(problem, note, actionRow), 22, 15, 22, 15)
         show(ui.column(header, divider(R.color.kh_head_div), identity, divider(R.color.kh_td_line), grid, ui.column().apply { layoutParams = ui.lp(-1, ui.px(15)) }), 780,
             pinned = ui.column(divider(R.color.kh_foot_div), footer))
     }

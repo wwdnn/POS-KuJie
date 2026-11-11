@@ -46,6 +46,11 @@ object PosRules {
 
     fun tenderValid(afterRp: Long, tenderedRp: Long): Boolean = tenderedRp >= afterRp
 
+    /** Quick cash chips: exact, then next 20k/50k/100k ceilings, deduped. */
+    fun quickAmounts(dueRp: Long): List<Long> = listOf(dueRp, ceilTo(dueRp, 20000), ceilTo(dueRp, 50000), ceilTo(dueRp, 100000)).distinct()
+
+    fun ceilTo(value: Long, step: Long) = (value + step - 1) / step * step
+
     /** [unitPriceRp] already includes the picked options; [optionLabel] is the cashier-facing summary. */
     data class CartLine(
         val menuId: String, val name: String, val unitPriceRp: Long, val quantity: Int,

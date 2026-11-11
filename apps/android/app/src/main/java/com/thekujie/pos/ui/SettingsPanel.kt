@@ -109,11 +109,11 @@ class SettingsPanel(
     private val sections = listOf(
         Section(SettingsSection.USERS, "User", R.drawable.ic_user_round_cog),
         Section(SettingsSection.CATEGORIES, "Kategori", R.drawable.ic_menu),
-        Section(SettingsSection.WORK_GROUPS, "Group kerja", R.drawable.ic_cooking_pot),
+        Section(SettingsSection.WORK_GROUPS, "Grup kerja", R.drawable.ic_cooking_pot),
         Section(SettingsSection.ROUNDING, "Pembulatan", R.drawable.ic_scale),
         Section(SettingsSection.TABLE_QR, "QR meja", R.drawable.ic_scan_line),
         Section(SettingsSection.QRIS, "QRIS", R.drawable.ic_wallet),
-        Section(SettingsSection.RECEIPT, "Template struk", R.drawable.ic_receipt_text),
+        Section(SettingsSection.RECEIPT, "Struk", R.drawable.ic_receipt_text),
         Section(SettingsSection.PRINTER, "Printer", R.drawable.ic_printer),
         Section(SettingsSection.SYNC, "Sinkronisasi", R.drawable.ic_refresh_cw),
     )
@@ -123,10 +123,10 @@ class SettingsPanel(
         sections.filter { it.value in state.sections }.forEachIndexed { index, section ->
             val on = state.section == section.value
             val item = ui.row(
-                ui.icon(section.icon, if (on) R.color.leaf else R.color.ks_nav_text, 18),
-                ui.text(section.label, 12, if (on) R.color.ink else R.color.ks_nav_text, if (on) 800 else 600).also { it.layoutParams = if (short) ui.lp(-2, -2, start = 8) else ui.lp(0, -2, start = 10, weight = 1f) },
+                *listOfNotNull(ui.icon(section.icon, if (on) R.color.leaf else R.color.ks_nav_text, 18).takeIf { !short || on }).toTypedArray(),
+                ui.text(section.label, 12, if (on) R.color.ink else R.color.ks_nav_text, if (on) 800 else 600).also { it.layoutParams = if (short) ui.lp(-2, -2, start = if (on) 6 else 0) else ui.lp(0, -2, start = 10, weight = 1f) },
             ).apply {
-                minimumHeight = ui.px(48); setPadding(ui.px(if (short) 12 else 13), 0, ui.px(if (short) 14 else 13), 0)
+                minimumHeight = ui.px(48); minimumWidth = ui.px(56); setPadding(ui.px(if (short) 10 else 13), 0, ui.px(if (short) 10 else 13), 0)
                 background = ui.shape(if (on) R.color.ks_nav_on else R.color.ks_nav_bg, radius = 11)
                 isClickable = true; isFocusable = true; contentDescription = "Buka ${section.label}"
                 setOnClickListener { controller.section(section.value) }
@@ -146,7 +146,7 @@ class SettingsPanel(
         return when (state.section) {
             SettingsSection.USERS -> users(state)
             SettingsSection.CATEGORIES -> masters(state, SettingsSection.CATEGORIES, "Kategori menu", "kategori", state.categories, "Kategori mengelompokkan menu di kasir.")
-            SettingsSection.WORK_GROUPS -> masters(state, SettingsSection.WORK_GROUPS, "Group kerja", "group", state.workGroups, "Group menentukan pembagian tiket produksi.")
+            SettingsSection.WORK_GROUPS -> masters(state, SettingsSection.WORK_GROUPS, "Grup kerja", "grup", state.workGroups, "Grup menentukan pembagian tiket produksi.")
             SettingsSection.ROUNDING -> rounding(state)
             SettingsSection.TABLE_QR -> tableQr()
             SettingsSection.QRIS -> qris()
@@ -365,6 +365,7 @@ class SettingsPanel(
         }
         col.addView(ui.button("Periksa ulang", 12, R.color.pos_outline_text, R.color.paper, R.color.pos_outline_line, radius = 11, padH = 18, padV = 10) { refreshPrinter() }
             .also { it.layoutParams = ui.lp(-2, ui.px(48), top = 10) })
+        for (i in 0 until col.childCount) (col.getChildAt(i) as? TextView)?.takeIf { it.isClickable }?.apply { minimumHeight = ui.px(48); minimumWidth = ui.px(48) }
         return panel("Printer", col, "Status perangkat cetak")
     }
 
@@ -543,7 +544,7 @@ class SettingsPanel(
         }
     }
 
-    private fun receipt(): View = brandingGate("Template struk", "Isi struk yang dicetak ke pelanggan") { b ->
+    private fun receipt(): View = brandingGate("Struk", "Isi struk yang dicetak ke pelanggan") { b ->
         val t = b.template ?: return@brandingGate ui.text("Template belum termuat.", 12, R.color.muted)
         val col = ui.column(previewBox(t))
         col.addView(rowValue("Lebar kertas", "${t.paperMm} mm · ${t.width} karakter"), ui.lp(-1, -2, top = 10))

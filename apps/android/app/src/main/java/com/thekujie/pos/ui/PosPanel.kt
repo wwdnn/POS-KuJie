@@ -668,7 +668,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         private val dialog: android.app.Dialog
         private val money = EditText(activity)
         private val labelField = EditText(activity)
-        private val labelTitle = ui.text("Nomor meja", 12, R.color.pos_qty_text, 800)
+        private val labelTitle = ui.text("Nomor meja", 12, R.color.pos_pay_label, 800)
         private val labelError = ui.text("", 12, R.color.error)
         private val reference = EditText(activity)
         private val qrisMoney = EditText(activity)
@@ -679,6 +679,15 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         private val footerTotal = ui.text("", 12, R.color.muted, 800, lh = 1.2f)
         private val footerTitle = ui.text("Pembayaran", 14, R.color.ink, 900, lh = 1.2f)
         private var shortScreen = false
+        private val cashTotal = ui.text("", 24, R.color.ink, 900)
+        private val cashChangeLabel = ui.text("Kembalian", 11, R.color.pos_change_text)
+        private val cashChange = ui.text("—", 24, R.color.pos_change_text, 900)
+        private val cashChangeBox = ui.column(cashChangeLabel, cashChange)
+        private fun statBox(label: Any, value: View): View {
+            val l = if (label is View) label else ui.text(label.toString(), 11, R.color.muted)
+            return if (l === cashChangeLabel) cashChangeBox.apply { removeAllViews(); addView(cashChangeLabel); addView(value); background = ui.shape(R.color.pos_change_bg, R.color.pos_change_line, 14); setPadding(ui.px(12), ui.px(8), ui.px(12), ui.px(8)) }
+            else ui.column(l, value).apply { background = ui.shape(R.color.soft, R.color.line, 14); setPadding(ui.px(12), ui.px(8), ui.px(12), ui.px(8)) }
+        }
         private val total = ui.text("", 32, R.color.paper, 900)
         private lateinit var changeBox: View
         private lateinit var sidePane: View
@@ -697,7 +706,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         private var formatting = false
 
         private val qrisImage = ImageView(activity).apply { scaleType = ImageView.ScaleType.FIT_CENTER; layoutParams = ui.lp(ui.px(200), ui.px(200)) }
-        private val qrisMerchant = ui.text("", 12, R.color.pos_qty_text, 800)
+        private val qrisMerchant = ui.text("", 12, R.color.pos_pay_label, 800)
         private val qrisHint = ui.text("", 12, R.color.muted)
         private val qrisImageBox = ui.column(qrisImage, qrisMerchant.also { it.layoutParams = ui.lp(-2, -2, top = 6) }, qrisHint).apply {
             gravity = Gravity.CENTER_HORIZONTAL; background = ui.shape(R.color.paper, R.color.line, 15); setPadding(ui.px(12), ui.px(10), ui.px(12), ui.px(10))
@@ -727,7 +736,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
             val tint = R.color.ink
             return ui.column(
                 ui.row(icon(iconRes, tint, 18), ui.text(label, 13, tint, 900).also { it.layoutParams = ui.lp(-2, -2, start = 9) }, gravity = Gravity.CENTER).also { it.gravity = Gravity.CENTER_HORIZONTAL },
-                ui.text(if (method == "Tunai") "Hitung kembalian di laci" else "Pindai ShopeePay", 11, R.color.muted).also { it.gravity = Gravity.CENTER_HORIZONTAL; it.layoutParams = ui.lp(-2, -2, top = 2) },
+                ui.text(if (method == "Tunai") "Hitung kembalian" else "Pindai kode QR", 11, R.color.muted).also { it.gravity = Gravity.CENTER_HORIZONTAL; it.layoutParams = ui.lp(-2, -2, top = 2) },
             ).apply {
                 gravity = Gravity.CENTER
                 isClickable = true; isFocusable = true; contentDescription = label
@@ -741,12 +750,12 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         private fun moneyBox(field: EditText, size: Int, onDigits: (String) -> Unit): View {
             field.apply {
                 setSingleLine(); inputType = InputType.TYPE_CLASS_NUMBER; background = null; hint = "0"
-                textSize = ui.sp(size); setTextColor(ui.color(R.color.pos_qty_text)); setHintTextColor(ui.color(R.color.pos_hint))
+                textSize = ui.sp(size); setTextColor(ui.color(R.color.pos_pay_label)); setHintTextColor(ui.color(R.color.pos_hint))
                 typeface = ui.font(900)
                 addTextChangedListener(afterChange { raw -> if (!formatting) { formatting = true; val digits = raw.filter(Char::isDigit).take(12); setText(group(digits)); setSelection(text.length); formatting = false; onDigits(digits) } })
             }
-            return ui.row(ui.text("Rp", 18, R.color.pos_qty_text, 800), field.also { it.layoutParams = ui.lp(0, -2, start = 6, weight = 1f) }).apply {
-                background = ui.shape(R.color.paper, R.color.pos_money_line, 13); setPadding(ui.px(13), 0, ui.px(13), 0); ui.focusOnTap(this, field)
+            return ui.row(ui.text("Rp", 18, R.color.pos_pay_label, 800), field.also { it.layoutParams = ui.lp(0, -2, start = 6, weight = 1f) }).apply {
+                background = ui.shape(R.color.paper, R.color.pos_pay_line, 13); setPadding(ui.px(13), 0, ui.px(13), 0); ui.focusOnTap(this, field)
             }
         }
 
@@ -760,17 +769,21 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
             money.contentDescription = "Uang tunai diterima"
             cashFields = if (shortScreen) ui.column(
                 ui.row(
+                    statBox("Total tagihan", cashTotal).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
+                    statBox(cashChangeLabel, cashChange).also { it.layoutParams = ui.lp(0, -2, start = 8, weight = 1f) },
+                ),
+                ui.row(
                     field.also { it.layoutParams = ui.lp(0, ui.px(48), weight = 1f) },
                     presets.also { it.layoutParams = ui.lp(-2, -2, start = 8) },
-                ),
+                ).also { it.layoutParams = ui.lp(-1, -2, top = 8) },
                 error.also { it.layoutParams = ui.lp(-1, -2, top = 4); it.textSize = 11f },
-            ).apply { background = ui.shape(R.color.pos_input_bg, R.color.pos_blue_line, 15); setPadding(ui.px(10), ui.px(8), ui.px(10), ui.px(8)) }
+            ).apply { background = ui.shape(R.color.pos_pay_box_bg, R.color.pos_pay_box_line, 15); setPadding(ui.px(10), ui.px(8), ui.px(10), ui.px(8)) }
             else ui.column(
-                ui.text("Uang tunai diterima", 13, R.color.pos_qty_text, 800),
+                ui.text("Uang tunai diterima", 13, R.color.pos_pay_label, 800),
                 field.also { it.layoutParams = ui.lp(-1, ui.px(60), top = 8) },
                 presets.also { it.layoutParams = ui.lp(-1, -2, top = 10) },
                 error.also { it.layoutParams = ui.lp(-1, -2, top = 9) },
-            ).apply { background = ui.shape(R.color.pos_input_bg, R.color.pos_blue_line, 15); setPadding(ui.px(14), ui.px(14), ui.px(14), ui.px(14)) }
+            ).apply { background = ui.shape(R.color.pos_pay_box_bg, R.color.pos_pay_box_line, 15); setPadding(ui.px(14), ui.px(14), ui.px(14), ui.px(14)) }
 
             val note = ui.row(icon(R.drawable.ic_shield_check, R.color.pos_attention_text, 16), ui.text("Cocokkan nominal, waktu, dan referensi di ShopeePay.", 12, R.color.pos_attention_text).also { it.layoutParams = ui.lp(0, -2, start = 7, weight = 1f) }, gravity = Gravity.TOP).apply {
                 background = ui.shape(R.color.pos_attention_bg, R.color.pos_amber_line, 13); setPadding(ui.px(13), ui.px(11), ui.px(13), ui.px(11))
@@ -778,12 +791,12 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
             reference.apply {
                 setSingleLine(); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS; background = null; hint = "SP-241026-001"
                 imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_NEXT
-                textSize = ui.sp(14); setTextColor(ui.color(R.color.pos_qty_text)); setHintTextColor(ui.color(R.color.pos_hint)); typeface = ui.font(800)
+                textSize = ui.sp(14); setTextColor(ui.color(R.color.pos_pay_label)); setHintTextColor(ui.color(R.color.pos_hint)); typeface = ui.font(800)
                 contentDescription = "Referensi penerimaan"
                 addTextChangedListener(afterChange { controller.setQrisRef(it) })
             }
             val refBox = ui.row(reference.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }).apply {
-                background = ui.shape(R.color.paper, R.color.pos_money_line, 13); setPadding(ui.px(13), 0, ui.px(13), 0); ui.focusOnTap(this, reference)
+                background = ui.shape(R.color.paper, R.color.pos_pay_line, 13); setPadding(ui.px(13), 0, ui.px(13), 0); ui.focusOnTap(this, reference)
             }
             val amountBox = moneyBox(qrisMoney, 22) { controller.setQrisAmount(it) }
             verified.apply {
@@ -793,11 +806,11 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
             }
             // Nominal + referensi side by side at the top so the amount shows without scrolling; the hint note sits below.
             val amountCol = ui.column(
-                ui.text("Nominal QRIS masuk", 12, R.color.pos_qty_text, 800),
+                ui.text("Nominal QRIS masuk", 12, R.color.pos_pay_label, 800),
                 amountBox.also { it.layoutParams = ui.lp(-1, ui.px(52), top = 6) },
             )
             val refCol = ui.column(
-                ui.text("Referensi penerimaan", 12, R.color.pos_qty_text, 800),
+                ui.text("Referensi penerimaan", 12, R.color.pos_pay_label, 800),
                 refBox.also { it.layoutParams = ui.lp(-1, ui.px(52), top = 6) },
             )
             qrisFields = ui.column(
@@ -805,7 +818,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
                 ui.column(
                     ui.row(amountCol.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, refCol.also { it.layoutParams = ui.lp(0, -2, start = 10, weight = 1f) }, gravity = Gravity.TOP),
                     qrisError.also { it.layoutParams = ui.lp(-1, -2, top = 6) },
-                ).apply { background = ui.shape(R.color.pos_input_bg, R.color.pos_blue_line, 15); setPadding(ui.px(12), ui.px(10), ui.px(12), ui.px(10)) },
+                ).apply { background = ui.shape(R.color.pos_pay_box_bg, R.color.pos_pay_box_line, 15); setPadding(ui.px(12), ui.px(10), ui.px(12), ui.px(10)) },
                 ui.row(verified).apply { background = ui.shape(R.color.pos_attention_bg, null, 12); setPadding(ui.px(9), 0, ui.px(12), 0) }.also { it.layoutParams = ui.lp(-1, -2, top = 8) },
                 note.also { it.layoutParams = ui.lp(-1, -2, top = 8) },
             )
@@ -813,15 +826,15 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
                 setSingleLine(); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS; background = null
                 filters = arrayOf(android.text.InputFilter { src, st, en, dest, ds, de -> com.thekujie.pos.domain.TextRules.clip(src, st, en, PosRules.LABEL_MAX - com.thekujie.pos.domain.TextRules.length(dest.subSequence(0, ds)) - com.thekujie.pos.domain.TextRules.length(dest.subSequence(de, dest.length))) })
                 imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_NEXT
-                textSize = ui.sp(15); setTextColor(ui.color(R.color.pos_qty_text)); setHintTextColor(ui.color(R.color.pos_hint)); typeface = ui.font(800)
+                textSize = ui.sp(15); setTextColor(ui.color(R.color.pos_pay_label)); setHintTextColor(ui.color(R.color.pos_hint)); typeface = ui.font(800)
                 contentDescription = "Identitas pesanan"
                 addTextChangedListener(afterChange { controller.setCustomerLabel(it) })
             }
             val labelBox = ui.row(labelField.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }).apply {
-                background = ui.shape(R.color.paper, R.color.pos_money_line, 13); setPadding(ui.px(13), 0, ui.px(13), 0); ui.focusOnTap(this, labelField)
+                background = ui.shape(R.color.paper, R.color.pos_pay_line, 13); setPadding(ui.px(13), 0, ui.px(13), 0); ui.focusOnTap(this, labelField)
             }
             val labelCol = ui.column(labelTitle, labelBox.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 6) }, labelError.also { it.layoutParams = ui.lp(-1, -2, top = 4) })
-            val leftSide = ui.column(labelCol, methods.also { it.layoutParams = ui.lp(-1, -2, top = 10) }, cashFields.also { it.layoutParams = ui.lp(-1, -2, top = 10) }, qrisFields.also { it.layoutParams = ui.lp(-1, -2, top = 10) })
+            val leftSide = ui.column(if (shortScreen) ui.row(labelCol.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, methods.also { it.layoutParams = ui.lp(0, -2, top = 26, start = 12, weight = 1.3f) }, gravity = Gravity.TOP) else labelCol, if (shortScreen) View(activity).also { it.layoutParams = ui.lp(0, 0) } else methods.also { it.layoutParams = ui.lp(-1, -2, top = 10) }, cashFields.also { it.layoutParams = ui.lp(-1, -2, top = 10) }, qrisFields.also { it.layoutParams = ui.lp(-1, -2, top = 10) })
 
             changeBox = ui.column(changeLabel, change).apply {
                 background = ui.shape(R.color.pos_change_bg, R.color.pos_change_line, 14); setPadding(ui.px(12), ui.px(12), ui.px(12), ui.px(12))
@@ -845,7 +858,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
             // Primary action pinned right under the scrolling body: always visible, right-aligned.
             // Title + total live in the footer line too: the header collapses under the keyboard, this one never does.
             val footer = ui.row(
-                ui.column(footerTitle.also { it.layoutParams = ui.lp(-2, -2) }, footerTotal.also { it.layoutParams = ui.lp(-2, -2) }).apply { visibility = if (shortScreen) View.VISIBLE else View.GONE }.also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
+                ui.column(footerTitle.also { it.layoutParams = ui.lp(-2, -2) }, footerTotal.also { it.layoutParams = ui.lp(-2, -2) }).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
                 confirm.also { it.layoutParams = ui.lp(-2, ui.px(48)) }, gravity = Gravity.END or Gravity.CENTER_VERTICAL,
             ).apply { setPadding(ui.px(22), ui.px(4), ui.px(22), ui.px(8)) }
             dialog = ui.dialog(content, 710, pinned = footer).apply { setOnCancelListener { controller.closePay() } }
@@ -890,29 +903,40 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
                 changeBox.background = ui.shape(if (short) R.color.pos_attention_bg else R.color.pos_change_bg, if (short) R.color.pos_amber_line else R.color.pos_change_line, 14)
                 val tone = ui.color(if (short) R.color.pos_attention_text else R.color.pos_change_text)
                 changeLabel.setTextColor(tone); change.setTextColor(tone)
-                footerTotal.text = summary.text.toString() + " · " + (if (short) "Kurang " else "Kembalian ") + (if (tendered == null || tendered <= 0) "—" else ui.rupiah(kotlin.math.abs(tendered - due)))
+                cashChangeLabel.text = changeLabel.text; cashChangeLabel.setTextColor(tone); cashChange.setTextColor(tone)
+                cashChangeBox.background = ui.shape(if (short) R.color.pos_attention_bg else R.color.pos_change_bg, if (short) R.color.pos_amber_line else R.color.pos_change_line, 14)
                 change.text = when { tendered == null || tendered <= 0 -> "—"; short -> ui.rupiah(due - tendered); else -> ui.rupiah(tendered - due) }
                 error.text = if (state.tenderedText.isNotEmpty() && tendered == 0L) "Nominal harus lebih dari Rp0." else if (short) "Kurang ${ui.rupiah(due - tendered!!)}." else if (state.busy) state.message else if (state.message.startsWith("Penjualan") || state.message.contains("gagal")) state.message else ""
+                cashChange.text = change.text; cashTotal.text = ui.rupiah(due)
                 confirm.text = "Konfirmasi pembayaran"
                 confirm.isEnabled = ok && state.labelOk && !state.busy
                 if (state.tenderedText.isEmpty() && money.text.isNotEmpty()) money.setText("")
             }
+            val reason = when {
+                state.busy -> ""
+                !state.labelOk -> "Isi ${PosRules.labelTitle(state.takeaway).lowercase()} dulu."
+                qris -> if (confirm.isEnabled) "" else (state.payError.ifEmpty { state.qris.error }.ifEmpty { "Isi nominal, referensi, lalu centang." })
+                state.tenderedRp == null || state.tenderedRp == 0L -> "Isi uang diterima."
+                state.tenderedRp!! < due -> "Uang kurang ${ui.rupiah(due - state.tenderedRp!!)}."
+                else -> ""
+            }
+            footerTotal.text = reason.ifEmpty { summary.text.toString() }
+            footerTotal.setTextColor(ui.color(if (reason.isEmpty()) R.color.muted else R.color.pos_attention_text))
             confirm.background = ui.shape(if (confirm.isEnabled) R.color.leaf else R.color.soft_disabled, radius = 13)
-            confirm.setTextColor(ui.color(if (confirm.isEnabled) R.color.paper else R.color.ink))
+            confirm.setTextColor(ui.color(if (confirm.isEnabled) R.color.paper else R.color.pos_pay_disabled_text))
             val key = "$due"
             if (key != presetKey) { presetKey = key; buildPresets(due) }
         }
 
         private fun buildPresets(due: Long) {
             presets.removeAllViews()
-            listOf(due, ceil(due, 50000), ceil(due, 100000)).distinct().forEachIndexed { i, amount ->
-                presets.addView(ui.button(if (i == 0) "Uang pas" else ui.rupiah(amount), 11, R.color.pos_qty_text, R.color.paper, R.color.pos_money_line, radius = 9, padH = 10, padV = 8) {
+            PosRules.quickAmounts(due).forEachIndexed { i, amount ->
+                presets.addView(ui.button(if (i == 0) "Uang pas" else ui.rupiah(amount), 12, R.color.pos_pay_label, R.color.paper, R.color.pos_pay_line, radius = 9, padH = 10, padV = 8) {
                     money.setText(group("$amount"))
                 }, ui.lp(-2, ui.px(48), start = if (i == 0) 0 else 6))
             }
         }
 
-        private fun ceil(value: Long, step: Long) = (value + step - 1) / step * step
         private fun group(digits: String) = if (digits.isEmpty()) "" else NumberFormat.getIntegerInstance(Locale.forLanguageTag("id-ID")).format(digits.toLong())
     }
 

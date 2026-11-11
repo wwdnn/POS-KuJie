@@ -320,7 +320,7 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
                 ui.column(amountBox, by.also { it.layoutParams = ui.lp(-1, -2, top = 12) }).also { it.layoutParams = ui.lp(0, -2, start = 18, weight = 1f) }, gravity = Gravity.TOP))
         else ui.column(amountBox, where.also { it.layoutParams = ui.lp(-1, -2, top = 12) }, referenceRow.also { it.layoutParams = ui.lp(-1, -2, top = 12) }, by.also { it.layoutParams = ui.lp(-1, -2, top = 12) })
         val card = ui.card(ui.modalHeader(titleOf("Catat pergerakan uang")) { dismiss() }, tabs.also { it.layoutParams = ui.lp(-1, -2, top = 0) }, body.also { it.layoutParams = ui.lp(-1, -2, top = 10) })
-        card.setPadding(ui.px(22), ui.px(14), ui.px(22), ui.px(6))
+        card.setPadding(ui.px(22), ui.px(14), ui.px(22), ui.px(20))
         show(card, 760, pinned(primary("Periksa catatan  →") { keep(); val problem = controller.check(type, source, target, CashRules.amount(amount), purpose); if (problem.isEmpty()) review() else controller.showError(problem) }))
     }
 

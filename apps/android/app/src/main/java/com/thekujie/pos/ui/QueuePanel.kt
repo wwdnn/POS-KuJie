@@ -140,9 +140,9 @@ class QueuePanel(
             ui.text(state.entries.size.toString(), 30, R.color.paper, 900, lh = 1f)).apply {
             background = ui.shape(R.color.leaf, radius = 18); setPadding(ui.px(if (compact) 12 else 16), ui.px(if (compact) 10 else 14), ui.px(if (compact) 12 else 16), ui.px(if (compact) 10 else 14)); minimumHeight = ui.px(if (compact) 68 else 78)
         }
-        val labels = ui.row(ui.text("Urutan", 10, R.color.kq_label).also { it.layoutParams = ui.lp(ui.px(43), -2) },
-            ui.text("Pesanan", 10, R.color.kq_label).also { it.layoutParams = ui.lp(0, -2, start = 8, weight = 1f) },
-            ui.text("Pengerjaan", 10, R.color.kq_label).also { it.layoutParams = ui.lp(0, -2, start = 8, weight = 1.2f) }).apply {
+        val labels = ui.row(ui.text("Urutan", 10, R.color.muted).also { it.layoutParams = ui.lp(ui.px(43), -2) },
+            ui.text("Pesanan", 10, R.color.muted).also { it.layoutParams = ui.lp(0, -2, start = 8, weight = 1f) },
+            ui.text("Pengerjaan", 10, R.color.muted).also { it.layoutParams = ui.lp(0, -2, start = 8, weight = 1.2f) }).apply {
             setPadding(ui.px(13), ui.px(8), ui.px(13), ui.px(8)); visibility = if (compact) View.GONE else View.VISIBLE
         }
         val list = ui.column().apply { setPadding(0, ui.px(12), ui.px(3), ui.px(10)) }
@@ -156,7 +156,7 @@ class QueuePanel(
     }
 
     private fun row(index: Int, entry: QueueEntry, selected: Boolean): View {
-        val rank = ui.text((index + 1).toString(), 12, if (selected) R.color.paper else R.color.kq_rank_text, 800, Gravity.CENTER).apply {
+        val rank = ui.text((index + 1).toString(), 12, if (selected) R.color.paper else R.color.muted, 800, Gravity.CENTER).apply {
             background = ui.shape(if (selected) R.color.leaf else R.color.kq_rank_bg, radius = 10)
         }
         val identity = ui.column(
@@ -188,7 +188,7 @@ class QueuePanel(
             background = ui.shape(R.color.paper, radius = 8); val p = ui.px(if (compact) 5 else 6); setPadding(ui.px(if (compact) 5 else 8), p, ui.px(if (compact) 5 else 8), p)
         }
         val title = ui.row(ui.text(entry.code, if (compact) 28 else 32, R.color.pos_blue, 900, lh = 1.12f).apply { letterSpacing = -0.022f }, place.also { it.layoutParams = ui.lp(-2, -2, start = if (compact) 4 else 8) })
-        val left = ui.column(ui.text(if (isFirst) "Urutan pertama" else "Pesanan dipilih", 10, R.color.kq_detail_small), title.also { it.layoutParams = ui.lp(-2, -2, top = 4) })
+        val left = ui.column(ui.text(if (isFirst) "Urutan pertama" else "Pesanan dipilih", 11, R.color.kq_place_text), title.also { it.layoutParams = ui.lp(-2, -2, top = 4) })
         val right: View = if (isFirst) pill("Lunas", R.color.kq_pill_bg, R.color.leaf, null, radius = 8, padH = 8)
         else ui.button("Ke urutan 1", 10, R.color.leaf, R.color.paper, radius = 10, padH = 12, padV = 10) { controller.select(first.order.id) }.apply { minimumHeight = ui.px(48); minimumWidth = ui.px(48) }
         val head = ui.row(left.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, right).apply {
