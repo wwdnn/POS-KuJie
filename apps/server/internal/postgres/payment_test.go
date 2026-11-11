@@ -158,3 +158,28 @@ func cleanPaymentTest(pool dbExecutor) {
 type dbExecutor interface {
 	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
 }
+
+// FR33: referensi bank unik lintas rekening, baik lewat cek aplikasi maupun indeks (dua verifikasi bersamaan).
+func TestPaymentReferenceUniqueAcrossAccounts(t *testing.T) {
+	runner, pool := openTransactionTest(t)
+	seedPaymentTest(t, pool)
+	defer cleanPaymentTest(pool)
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `insert into orders(id,code,operational_session_id,service_type,order_status,payment_status,subtotal_rp,total_rp,remaining_due_rp,version)
+		values('order-2','P-00002','session-1','dine_in','awaiting_verification','unpaid',10000,10000,10000,1)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `insert into payments(id,order_id,method,status,amount_rp,receiving_account_key,provider_reference,created_at,version)
+		values('existing','order-2','qris','verified',10000,'main-qris','dup',now(),1)`); err != nil {
+		t.Fatal(err)
+	}
+	service := application.NewPaymentService(runner, NewPaymentRepository(runner))
+	_, err := service.VerifyQRIS(ctx, application.VerifyQRISCommand{PaymentID: "p1", OrderID: "order-1", ActorID: "staff-1", ProviderReference: "dup", ReceivingAccountKey: "other-account", AmountRp: 18000, VerifiedAt: time.Now()})
+	if !errors.Is(err, application.ErrPaymentReferenceUsed) {
+		t.Fatalf("rekening beda lolos: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `insert into payments(id,order_id,method,status,amount_rp,receiving_account_key,provider_reference,created_at,version)
+		values('clash','order-1','qris','verified',1,'other-account','dup',now(),1)`); err == nil {
+		t.Fatal("indeks harus menolak referensi sama walau rekening beda")
+	}
+}

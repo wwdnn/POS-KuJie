@@ -78,7 +78,7 @@ func (s *PaymentService) VerifyQRIS(ctx context.Context, command VerifyQRISComma
 		if err != nil {
 			return err
 		}
-		if owner != "" && owner != command.OrderID {
+		if owner != "" { // referensi bank dipakai sekali, juga oleh order yang sama
 			return ErrPaymentReferenceUsed
 		}
 		queueNumber := int64(0)
@@ -167,7 +167,7 @@ func (s *PaymentService) HandleLatePayment(ctx context.Context, command LatePaym
 		if err != nil {
 			return err
 		}
-		if owner != "" && owner != command.OrderID {
+		if owner != "" { // referensi bank dipakai sekali, juga oleh order yang sama
 			return ErrPaymentReferenceUsed
 		}
 		payment := domain.Payment{
@@ -227,7 +227,7 @@ func (s *PaymentService) LinkDoublePayment(ctx context.Context, command DoublePa
 		if err != nil {
 			return err
 		}
-		if owner != "" && owner != command.OrderID {
+		if owner != "" { // referensi bank dipakai sekali, juga oleh order yang sama
 			return ErrPaymentReferenceUsed
 		}
 		payment := domain.Payment{

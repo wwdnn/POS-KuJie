@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/thekujie/server/internal/application"
 	"github.com/thekujie/server/internal/domain"
 )
@@ -105,6 +106,10 @@ func (r *PaymentRepository) SavePayment(ctx context.Context, payment domain.Paym
 		values($1,$2,$3,'verified',$4,$5,$6,$7,nullif($8,''),$9,$10,$11,now(),1)`,
 		payment.ID, payment.OrderID, payment.Method, payment.AmountRp, payment.CashTenderedRp, payment.CashChangeRp,
 		payment.ReceivingAccountKey, payment.ProviderReference, payment.ReceivedAt, payment.VerifiedAt, payment.VerifiedByID)
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) && pg.Code == "23505" && pg.ConstraintName == "payments_provider_reference_idx" {
+		return application.ErrPaymentReferenceUsed // verifikasi bersamaan dengan referensi sama
+	}
 	return err
 }
 
