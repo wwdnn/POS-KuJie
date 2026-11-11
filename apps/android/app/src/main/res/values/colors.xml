@@ -320,4 +320,6 @@
     <color name="pos_total_bg">#EAF3DF</color>
     <color name="pos_pay_total_sub">#E2ECD6</color>
     <color name="pos_pay_total_bg">#327A32</color>
+    <color name="menu_art_drink_bg">#E7EDDA</color>
+    <color name="menu_art_drink_icon">#63804A</color>
 </resources>

@@ -265,7 +265,7 @@ class PosUi(val context: Context) {
         val row = row()
         items.forEachIndexed { i, (id, label) ->
             val on = id == selected
-            row.addView(tall(button(label, 11, if (on) R.color.paper else R.color.pos_chip_text, if (on) R.color.leaf else R.color.pos_chip_bg, radius = 30) { onPick(id) }.also { it.layoutParams = lp(-2, px(36)) }), lp(-2, -2, start = if (i == 0) 0 else 2))
+            row.addView(tall(button(label, 11, if (on) R.color.paper else R.color.pos_chip_text, if (on) R.color.leaf else R.color.pos_chip_bg, radius = 30) { onPick(id) }.also { it.layoutParams = lp(-2, px(40)) }), lp(-2, -2, start = if (i == 0) 0 else 2))
         }
         return HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; addView(row) }
     }
