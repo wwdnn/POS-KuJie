@@ -64,6 +64,12 @@ class EscPosEncoderTest {
         assertFailsWith<IllegalArgumentException> { enc.encode(listOf("a"), mapOf(5 to EscPosEncoder.Style())) }
     }
 
+    @Test fun controlCharactersInTextNeverReachPrinter() {
+        val out = enc.encode(listOf("a\u001B@b\u001DVc\nd"))
+        // only the header ESC @ and the trailing GS V survive; user text is plain bytes
+        assertContentEquals("a@bVcd".toByteArray(), out.copyOfRange(2, 2 + 6))
+    }
+
     private fun ByteArray.containsAllBytes(needle: ByteArray): Boolean {
         var start = indexOf(needle[0])
         while (start >= 0) {

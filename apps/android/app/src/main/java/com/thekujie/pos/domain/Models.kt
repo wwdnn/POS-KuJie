@@ -91,21 +91,26 @@ sealed interface SaleOutcome {
 data class WorkItem(val name: String, val quantity: Int, val notes: String, val options: List<String>, val groupId: String)
 data class WorkOrder(val id: String, val code: String, val queueNumber: Int?, val tableName: String?, val items: List<WorkItem>, val serviceType: String = "", val customerLabel: String = "")
 
-/** Pure ECO80BT 58mm ticket text. */
+/**
+ * Pure ticket text. The same code renders the real print and the Setting preview, so what the admin sees is what prints.
+ * Every user-typed string loses its control characters (ESC, GS, LF...) before it can reach the printer, and wrapping counts code points.
+ */
 object TicketBuilder {
     const val WIDTH = 32
+
+    private fun clean(s: String) = TextRules.stripControl(s)
 
     fun kitchenTicket(order: WorkOrder, groupName: String, reprint: Boolean): List<String> {
         val lines = mutableListOf<String>()
         if (reprint) lines.add("*** CETAK ULANG ***")
-        lines.add(order.queueNumber?.let { "ANTREAN $it" } ?: order.code)
-        lines.addAll(placeLines(order.tableName, order.customerLabel, order.serviceType == "takeaway", "BAWA PULANG"))
-        lines.add("== $groupName ==")
+        lines.add(order.queueNumber?.let { "ANTREAN $it" } ?: clean(order.code))
+        lines.addAll(placeLines(order.tableName, order.customerLabel, order.serviceType == "takeaway", "BAWA PULANG", WIDTH))
+        lines.add("== ${clean(groupName)} ==")
         for (item in order.items) {
             if (item.groupId.ifBlank { "umum" } != groupName) continue
-            lines.add("${item.quantity}x ${item.name}")
-            if (item.notes.isNotBlank()) lines.add("   catatan: ${item.notes}")
-            item.options.forEach { lines.add("   + $it") }
+            lines.add("${item.quantity}x ${clean(item.name)}")
+            if (item.notes.isNotBlank()) lines.add("   catatan: ${clean(item.notes)}")
+            item.options.forEach { lines.add("   + ${clean(it)}") }
         }
         return lines
     }
@@ -115,39 +120,58 @@ object TicketBuilder {
         if (lines.any { it.contains("CETAK ULANG") }) lines else listOf("*** CETAK ULANG ***") + lines
 
     /** FR122: a counter order has no table, so its label names the table (dine in) or the customer (takeaway). */
-    private fun placeLines(table: String?, label: String, takeaway: Boolean, fallback: String): List<String> = when {
-        table != null -> listOf("MEJA $table")
-        label.isBlank() -> listOf(fallback)
-        takeaway -> listOf("BAWA PULANG", "A/N $label")
-        else -> listOf("MEJA $label")
-    }.flatMap { it.chunked(WIDTH) }
+    private fun placeLines(table: String?, label: String, takeaway: Boolean, fallback: String, width: Int): List<String> {
+        val name = clean(label)
+        return when {
+            table != null -> listOf("MEJA ${clean(table)}")
+            TextRules.trim(name).isEmpty() -> listOf(fallback)
+            takeaway -> listOf("BAWA PULANG", "A/N $name")
+            else -> listOf("MEJA $name")
+        }.flatMap { TextRules.chunk(it, width) }
+    }
 
     private fun rp(value: Long) = "Rp" + "%,d".format(value).replace(',', '.')
 
-    private fun pair(left: String, right: String): String {
-        val gap = WIDTH - right.length - left.length
-        return if (gap >= 1) left + " ".repeat(gap) + right else left + "\n" + right.padStart(WIDTH)
+    /** [left] wraps to [width]; [right] sticks to the right edge of the last piece, or gets its own line when it does not fit. */
+    private fun pair(left: String, right: String, width: Int): List<String> {
+        val parts = TextRules.chunk(clean(left), width).ifEmpty { listOf("") }
+        val last = parts.last()
+        val gap = width - TextRules.length(right) - TextRules.length(last)
+        return if (gap >= 1) parts.dropLast(1) + (last + " ".repeat(gap) + right) else parts + right.padStart(width)
     }
 
-    /** Customer receipt from a real order; [time] is already formatted by the caller. */
-    fun receipt(order: QrisOrder, time: String, reprint: Boolean): List<String> {
+    private fun center(text: String, width: Int): List<String> = TextRules.chunk(clean(text), width).map { row ->
+        " ".repeat(((width - TextRules.length(row)) / 2).coerceAtLeast(0)) + row
+    }
+
+    /** Customer receipt from a real order; [time] is already formatted by the caller. [template] decides header, footer, optional lines and width. */
+    fun receipt(order: QrisOrder, time: String, reprint: Boolean, template: ReceiptTemplate = ReceiptTemplate.LEGACY, cashier: String = ""): List<String> {
+        val w = template.width
         val lines = mutableListOf<String>()
         if (reprint) lines.add("*** CETAK ULANG ***")
-        lines.add("TheKujie")
-        lines.add(order.code + if (time.isBlank()) "" else "  $time")
-        order.queueNumber?.let { lines.add("ANTREAN $it") }
-        lines.addAll(placeLines(order.tableName, order.customerLabel, order.serviceType == "takeaway", if (order.serviceType == "takeaway") "BAWA PULANG" else "DINE IN"))
-        lines.add("-".repeat(WIDTH))
+        lines.addAll(center(template.cafeName, w))
+        template.address.split("\n").filter { it.isNotBlank() }.forEach { lines.addAll(center(it, w)) }
+        lines.add(clean(order.code) + if (time.isBlank()) "" else "  $time")
+        if (template.showQueue) order.queueNumber?.let { lines.add("ANTREAN $it") }
+        if (template.showTableOrName) lines.addAll(placeLines(order.tableName, order.customerLabel, order.serviceType == "takeaway", if (order.serviceType == "takeaway") "BAWA PULANG" else "DINE IN", w))
+        if (template.showCashier && cashier.isNotBlank()) lines.addAll(TextRules.chunk("Kasir: ${clean(cashier)}", w))
+        lines.add("-".repeat(w))
         for (item in order.items) {
-            lines.addAll(pair("${item.quantity}x ${item.name}", rp(item.lineTotalRp)).split("\n"))
-            item.options.forEach { lines.add("   + ${it.name}") }
-            if (item.notes.isNotBlank()) lines.add("   catatan: ${item.notes}")
+            lines.addAll(pair("${item.quantity}x ${item.name}", rp(item.lineTotalRp), w))
+            item.options.forEach { lines.addAll(TextRules.chunk("   + ${clean(it.name)}", w)) }
+            if (item.notes.isNotBlank()) lines.addAll(TextRules.chunk("   catatan: ${clean(item.notes)}", w))
         }
-        if (order.takeawayFeeRp > 0) lines.add(pair("Biaya bungkus", rp(order.takeawayFeeRp)))
-        lines.add("-".repeat(WIDTH))
-        lines.add(pair("TOTAL", rp(order.totalDueRp)))
-        if (order.paidRp > 0) lines.add(pair("Dibayar", rp(order.paidRp)))
-        lines.add("Terima kasih")
+        if (order.takeawayFeeRp > 0) lines.addAll(pair("Biaya bungkus", rp(order.takeawayFeeRp), w))
+        lines.add("-".repeat(w))
+        lines.addAll(pair("TOTAL", rp(order.totalDueRp), w))
+        if (order.paidRp > 0) lines.addAll(pair("Dibayar", rp(order.paidRp), w))
+        template.footer.split("\n").filter { it.isNotBlank() }.forEach { lines.addAll(center(it, w)) }
         return lines
     }
+
+    /** Fixed sample order for the Setting preview. */
+    fun previewReceipt(template: ReceiptTemplate, cashier: String = "Dinda"): List<String> = receipt(
+        QrisOrder("preview", "P-0042", "5", "dine_in",
+            listOf(QrisItem("Kopi susu", 2, "", listOf(QrisOption("Es", 0)), 18000, 36000), QrisItem("Roti bakar cokelat keju", 1, "kurang manis", emptyList(), 22000, 22000)),
+            0, 58000, 58000, 0, 12), "10.00", false, template, cashier)
 }

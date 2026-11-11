@@ -20,6 +20,9 @@ class JSONObject internal constructor(private val fields: MutableMap<String, Any
     fun getLong(key: String): Long = (fields.getValue(key) as Number).toLong()
     fun optLong(key: String): Long = (fields[key] as? Number)?.toLong() ?: 0
     fun isNull(key: String): Boolean = fields[key] == null
+    fun optBoolean(key: String, fallback: Boolean): Boolean = fields[key] as? Boolean ?: fallback
+    fun getBoolean(key: String): Boolean = fields.getValue(key) as Boolean
+    fun has(key: String): Boolean = fields.containsKey(key)
 }
 
 class JSONArray internal constructor(private val values: MutableList<Any?>) {
@@ -41,6 +44,8 @@ private class JsonFixture(private val text: String) {
             '[' -> arrayValue()
             '"' -> stringValue()
             'n' -> { index += 4; null }
+            't' -> { index += 4; true }
+            'f' -> { index += 5; false }
             else -> numberValue()
         }
     }
@@ -78,7 +83,7 @@ private class JsonFixture(private val text: String) {
         index++
         val result = StringBuilder()
         while (text[index] != '"') {
-            if (text[index] == '\\') index++
+            if (text[index] == '\\') { index++; result.append(if (text[index] == 'n') '\n'.also { index++ } else text[index++]); continue }
             result.append(text[index++])
         }
         index++

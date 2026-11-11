@@ -10,7 +10,7 @@ import com.thekujie.pos.domain.SyncJob
 import com.thekujie.pos.domain.VersionConflict
 
 enum class SettingsSection(val adminOnly: Boolean) {
-    USERS(true), CATEGORIES(true), WORK_GROUPS(true), ROUNDING(false), PRINTER(false), SYNC(false)
+    USERS(true), CATEGORIES(true), WORK_GROUPS(true), ROUNDING(false), TABLE_QR(false), QRIS(false), RECEIPT(false), PRINTER(false), SYNC(false)
 }
 
 data class SettingsState(

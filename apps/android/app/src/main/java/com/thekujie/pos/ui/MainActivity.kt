@@ -15,6 +15,7 @@ import com.thekujie.pos.application.PosCashController
 import com.thekujie.pos.application.CashController
 import com.thekujie.pos.application.HistoryController
 import com.thekujie.pos.application.SettingsController
+import com.thekujie.pos.application.BrandingController
 import com.thekujie.pos.application.SettingsSection
 import com.thekujie.pos.application.MenuController
 import com.thekujie.pos.application.WorkQueueController
@@ -55,6 +56,7 @@ class MainActivity : Activity() {
     private var historyController: HistoryController? = null
     private var settings: SettingsPanel? = null
     private var settingsController: SettingsController? = null
+    private var brandingController: BrandingController? = null
     private var printing: com.thekujie.pos.data.Printing? = null
     private var printActions: PrintActions? = null
     private var unsubscribePrint: () -> Unit = {}
@@ -78,7 +80,8 @@ class MainActivity : Activity() {
         val repositories = PosServices.repositories(this)
         // Print pipeline lives in PosServices (one per process); recoverInterrupted runs on its worker at creation.
         val services = PosServices.printing(this).also { printing = it }
-        printActions = PrintActions(services.controller, services.device, repositories.orders, executor.runner()).also { it.openBluetoothSettings = { startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)) } }
+        printActions = PrintActions(services.controller, services.device, repositories.orders, executor.runner(), { repositories.branding.cachedTemplate() }, { controller.state.staff?.name.orEmpty() }).also { it.openBluetoothSettings = { startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)) } }
+        executor.execute { runCatching { repositories.branding.receiptTemplate() } } // warm the printing template cache; offline keeps the last one
         printSeq = services.controller.state.value.outcomeSeq
         unsubscribePrint = services.controller.state.collect { next -> runOnUiThread { if (!isFinishing && !isDestroyed) onPrint(next) } }
         controller = ShellController(repositories.auth, repositories.sync, start ?: Destination.POS, executor.runner())
@@ -131,6 +134,8 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == MenuEditors.PICK_PHOTO && resultCode == RESULT_OK) menu?.onPhoto(data?.data)
+        if (requestCode == SettingsPanel.PICK_QRIS || requestCode == SettingsPanel.PICK_LOGO) { if (resultCode == RESULT_OK) settings?.onPicked(requestCode, data?.data) }
+        if (requestCode == SettingsPanel.SAVE_QR) settings?.onSaveTarget(if (resultCode == RESULT_OK) data?.data else null)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -266,16 +271,19 @@ class MainActivity : Activity() {
             lastOutcome = { printState.lastOutcome },
             busy = { printState.busy },
         )
-        val panel = SettingsPanel(this, settingsController, findViewById<FrameLayout>(R.id.settings_host), hooks)
+        val brandingController = BrandingController(repositories.branding, controller.state.staff?.role == StaffRole.ADMIN, executor.runner())
+        val panel = SettingsPanel(this, settingsController, findViewById<FrameLayout>(R.id.settings_host), hooks, brandingController)
+        this.brandingController = brandingController
         this.settingsController = settingsController; settings = panel
         settingsController.online(controller.state.online)
         if (openSync) { openSync = false; settingsController.section(SettingsSection.SYNC) }
         bind(settingsController, panel::render)
+        bind(brandingController, panel::renderBranding)
         panel.start()
     }
 
     private fun stopSettings() {
-        settingsController?.onState = {}
+        settingsController?.onState = {}; brandingController?.onState = {}; brandingController = null
         settings?.dismiss(); settings = null; settingsController = null
     }
 

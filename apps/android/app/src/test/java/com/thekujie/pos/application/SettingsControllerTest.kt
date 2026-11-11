@@ -66,7 +66,7 @@ class SettingsControllerTest {
     @Test fun cashierSeesOnlyPermittedSectionsAndNeverCallsAdminEndpoints() {
         val repo = FakeAdmin().also { it.failure = IllegalStateException("403") }
         val c = controller(false, repo)
-        assertEquals(listOf(SettingsSection.ROUNDING, SettingsSection.PRINTER, SettingsSection.SYNC), c.state.sections)
+        assertEquals(listOf(SettingsSection.ROUNDING, SettingsSection.TABLE_QR, SettingsSection.QRIS, SettingsSection.RECEIPT, SettingsSection.PRINTER, SettingsSection.SYNC), c.state.sections)
         assertEquals(SettingsSection.ROUNDING, c.state.section)
         assertTrue(c.state.loaded); assertEquals("", c.state.error)
         assertTrue(c.state.users.isEmpty() && c.state.categories.isEmpty())

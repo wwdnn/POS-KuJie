@@ -38,6 +38,7 @@ class SettingsPanel(
     private val controller: SettingsController,
     private val host: FrameLayout,
     private val printer: PrinterHooks,
+    private val branding: com.thekujie.pos.application.BrandingController,
 ) {
     private val ui = PosUi(activity)
     private val dynamic = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
@@ -47,8 +48,14 @@ class SettingsPanel(
     private var doneAtOpen = 0
     private var formError: TextView? = null
     private var primary: TextView? = null
+    private var brandingForm = false
+    private var brandingDoneAtOpen = 0
+    private val qrCache = HashMap<String, com.thekujie.pos.domain.QrCode.Matrix?>()
+    private var qrisPhoto: com.thekujie.pos.domain.PickedPhoto? = null
+    private var qrisPhotoLabel: TextView? = null
+    private var logoLabel: TextView? = null
 
-    fun start() = controller.load()
+    fun start() { controller.load(); branding.load() }
     fun dismiss() { dialog?.dismiss(); dialog = null }
 
     fun render(state: SettingsState) {
@@ -58,9 +65,11 @@ class SettingsPanel(
             controller.clearMessage()
         }
         lastMessage = state.message
-        if (dialog != null && state.done != doneAtOpen) dismiss()
-        formError?.apply { text = state.formError; visibility = if (state.formError.isEmpty()) View.GONE else View.VISIBLE }
-        primary?.apply { isEnabled = !state.saving; alpha = if (state.saving) .6f else 1f }
+        if (!brandingForm) {
+            if (dialog != null && state.done != doneAtOpen) dismiss()
+            formError?.apply { text = state.formError; visibility = if (state.formError.isEmpty()) View.GONE else View.VISIBLE }
+            primary?.apply { isEnabled = !state.saving; alpha = if (state.saving) .6f else 1f }
+        }
         if (shownSection != state.section) { shownSection = state.section; contentScroll.scrollTo(0, 0) }
         (if (short) railH else railScroll).let { it.removeAllViews(); it.addView(sectionRail(state)) }
         contentScroll.removeAllViews(); contentScroll.addView(content(state), FrameLayout.LayoutParams(-1, -2))
@@ -100,6 +109,9 @@ class SettingsPanel(
         Section(SettingsSection.CATEGORIES, "Kategori", R.drawable.ic_menu),
         Section(SettingsSection.WORK_GROUPS, "Group kerja", R.drawable.ic_cooking_pot),
         Section(SettingsSection.ROUNDING, "Pembulatan", R.drawable.ic_scale),
+        Section(SettingsSection.TABLE_QR, "QR meja", R.drawable.ic_scan_line),
+        Section(SettingsSection.QRIS, "QRIS", R.drawable.ic_wallet),
+        Section(SettingsSection.RECEIPT, "Template struk", R.drawable.ic_receipt_text),
         Section(SettingsSection.PRINTER, "Printer", R.drawable.ic_printer),
         Section(SettingsSection.SYNC, "Sinkronisasi", R.drawable.ic_refresh_cw),
     )
@@ -134,6 +146,9 @@ class SettingsPanel(
             SettingsSection.CATEGORIES -> masters(state, SettingsSection.CATEGORIES, "Kategori menu", "kategori", state.categories, "Kategori mengelompokkan menu di kasir.")
             SettingsSection.WORK_GROUPS -> masters(state, SettingsSection.WORK_GROUPS, "Group kerja", "group", state.workGroups, "Group menentukan pembagian tiket produksi.")
             SettingsSection.ROUNDING -> rounding(state)
+            SettingsSection.TABLE_QR -> tableQr()
+            SettingsSection.QRIS -> qris()
+            SettingsSection.RECEIPT -> receipt()
             SettingsSection.PRINTER -> printer()
             SettingsSection.SYNC -> sync(state)
         }
@@ -226,7 +241,7 @@ class SettingsPanel(
         addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun afterTextChanged(s: android.text.Editable?) { if (controller.state.formError.isNotEmpty()) controller.clearFormError() }
+            override fun afterTextChanged(s: android.text.Editable?) { if (controller.state.formError.isNotEmpty()) controller.clearFormError(); if (branding.state.formError.isNotEmpty()) branding.clearFormError() }
         })
     }
 
@@ -250,10 +265,10 @@ class SettingsPanel(
     }
 
     /** Popup with pinned footer: secondary left, main action right, error line above it. */
-    private fun open(title: String, subtitle: String, body: List<View>, action: String, widthDp: Int = 520, onSave: () -> Unit) {
+    private fun open(title: String, subtitle: String, body: List<View>, action: String, widthDp: Int = 520, brand: Boolean = false, onSave: () -> Unit) {
         dismiss()
-        val state = controller.state
-        doneAtOpen = state.done; controller.clearFormError()
+        brandingForm = brand
+        if (brand) { brandingDoneAtOpen = branding.state.done; branding.clearFormError() } else { doneAtOpen = controller.state.done; controller.clearFormError() }
         val error = ui.text("", 11, R.color.pos_red_text, 700).also { formError = it; it.visibility = View.GONE; it.layoutParams = ui.lp(-1, -2) }
         val save = solid(action) { onSave() }.also { primary = it }
         val footer = ui.column(
@@ -266,7 +281,7 @@ class SettingsPanel(
             *body.toTypedArray(),
         ).apply { setPadding(ui.px(22), ui.px(18), ui.px(22), ui.px(8)) }
         dialog = ui.dialog(content, widthDp, pinned = footer).also {
-            it.setOnDismissListener { d -> if (d === dialog) { dialog = null; formError = null; primary = null } }
+            it.setOnDismissListener { d -> if (d === dialog) { dialog = null; formError = null; primary = null; brandingForm = false } }
             it.show()
         }
     }
@@ -448,4 +463,174 @@ class SettingsPanel(
         ui.icon(if (good) R.drawable.ic_check_circle else R.drawable.ic_alert, if (good) R.color.success else R.color.attention, 21),
         ui.column(ui.text(title, 13, R.color.ink, 800), ui.text(description, 11, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 3) }).also { it.layoutParams = ui.lp(0, -2, start = 11, weight = 1f) },
     ).apply { background = ui.shape(if (good) R.color.ks_online_bg else R.color.ks_warn_bg, radius = 13); setPadding(ui.px(15), ui.px(14), ui.px(15), ui.px(14)) }
+
+    // ---------- M8: QR meja, QRIS, template struk
+
+    fun renderBranding(state: com.thekujie.pos.application.BrandingState) {
+        if (!built) return
+        if (state.message.isNotEmpty()) { PosToast.show(activity, state.message); branding.clearMessage() }
+        if (brandingForm) {
+            if (dialog != null && state.done != brandingDoneAtOpen) dismiss()
+            formError?.apply { text = state.formError; visibility = if (state.formError.isEmpty()) View.GONE else View.VISIBLE }
+            primary?.apply { val busy = state.saving || state.uploading; isEnabled = !busy; alpha = if (busy) .6f else 1f }
+        }
+        qrisPhotoLabel?.text = state.uploadingLabel()
+        if (controller.state.section in setOf(SettingsSection.TABLE_QR, SettingsSection.QRIS, SettingsSection.RECEIPT)) render(controller.state)
+    }
+
+    private fun com.thekujie.pos.application.BrandingState.uploadingLabel() = if (uploading) "Mengunggah…" else qrisPhoto?.let { "Dipilih: ${it.bytes.size / 1024} KB" } ?: "Belum ada gambar dipilih"
+
+    private fun brandingGate(title: String, subtitle: String, body: (com.thekujie.pos.application.BrandingState) -> View): View {
+        val b = branding.state
+        if (!b.loaded) return panel(title, ui.text("Memuat…", 12, R.color.muted), subtitle)
+        if (b.error.isNotEmpty() && b.tables.isEmpty() && b.qris == null && b.template == null) return panel(title, ui.column(
+            ui.text(b.error, 12, R.color.error),
+            ui.button("Coba lagi", 12, R.color.paper, R.color.leaf, radius = 11, padH = 17, padV = 10) { branding.load() }.also { it.layoutParams = ui.lp(-2, ui.px(48), top = 16) },
+        ), subtitle)
+        return panel(title, body(b), subtitle)
+    }
+
+    private fun tableQr(): View = brandingGate("QR meja", "Pelanggan memindai QR di meja untuk memesan") { b ->
+        val rows = b.tables.map { t ->
+            val matrix = t.qrUrl?.let { url -> qrCache.getOrPut(url) { runCatching { com.thekujie.pos.domain.QrCode.encode(url) }.getOrNull() } }
+            val badge = ui.row(ui.icon(if (t.active) R.drawable.ic_check_circle else R.drawable.ic_eye_off, if (t.active) R.color.leaf else R.color.attention, 12),
+                ui.text(if (t.active) "Aktif" else "Nonaktif", 10, if (t.active) R.color.leaf else R.color.attention, 800).also { it.layoutParams = ui.lp(-2, -2, start = 4) }
+            ).apply { background = ui.shape(if (t.active) R.color.ks_online_bg else R.color.ks_warn_bg, radius = 8); setPadding(ui.px(8), ui.px(4), ui.px(8), ui.px(4)) }
+            val qr: View = if (matrix != null) QrView(activity, matrix).apply {
+                contentDescription = "QR meja ${t.name}"; layoutParams = ui.lp(ui.px(132), ui.px(132))
+            } else ui.text("QR belum ada, admin harus Buat ulang", 11, R.color.attention, 700).also { it.layoutParams = ui.lp(-1, -2) }
+            val actions = mutableListOf<View>()
+            if (b.admin) {
+                if (matrix != null) actions += outline("Simpan QR", "Simpan QR meja ${t.name}") { saveQr(t.name, matrix) }
+                actions += outline(if (t.active) "Nonaktifkan" else "Aktifkan", (if (t.active) "Nonaktifkan " else "Aktifkan ") + "meja ${t.name}", danger = t.active) {
+                    if (t.active) confirm("Nonaktifkan meja ${t.name}?", "Pelanggan tidak bisa memesan dari meja ini sampai diaktifkan lagi.", "Nonaktifkan") { branding.setTableActive(t, false) } else branding.setTableActive(t, true)
+                }
+                actions += outline("Buat ulang QR", "Buat ulang QR meja ${t.name}") {
+                    confirm("Buat ulang QR meja ${t.name}?", "QR lama tidak berlaku lagi. Cetak dan pasang QR baru di meja.", "Buat ulang") { branding.regenerateQr(t) }
+                }
+            }
+            ui.column(listRow("Meja ${t.name}", if (t.qrUrl == null) "Belum punya QR" else "Pindai dengan kamera ponsel", badge, actions), ui.row(qr).apply { gravity = Gravity.CENTER; setPadding(0, ui.px(8), 0, 0) })
+        }
+        list(rows, "Belum ada meja.")
+    }
+
+    private fun qris(): View = brandingGate("QRIS", "Gambar QRIS aktif untuk pembayaran") { b ->
+        val q = b.qris
+        val col = ui.column()
+        if (q == null || !q.configured) col.addView(status("QRIS belum diatur", if (b.admin) "Pilih gambar QRIS lalu isi nama merchant." else "Admin harus mengatur QRIS.", false))
+        else {
+            val image = android.widget.ImageView(activity).apply { scaleType = android.widget.ImageView.ScaleType.FIT_CENTER; contentDescription = "Gambar QRIS ${q.merchantName}"; layoutParams = ui.lp(ui.px(220), ui.px(220)) }
+            q.imagePath?.let { ui.loadImage(it, image) }
+            col.addView(ui.row(image).apply { gravity = Gravity.CENTER; background = ui.shape(R.color.paper, R.color.line, 12); setPadding(ui.px(10), ui.px(10), ui.px(10), ui.px(10)) }, ui.lp(-1, -2))
+            col.addView(rowValue("Merchant", q.merchantName), ui.lp(-1, -2, top = 10))
+            col.addView(rowValue("Revisi", q.revision.toString()), ui.lp(-1, -2, top = 8))
+        }
+        if (b.admin) col.addView(ui.row(ui.spacer(), solid(if (q?.configured == true) "Ganti QRIS" else "Atur QRIS") { qrisForm(q) }).also { it.layoutParams = ui.lp(-1, -2, top = 14) })
+        col
+    }
+
+    private fun qrisForm(q: com.thekujie.pos.domain.QrisSetting?) {
+        qrisPhoto = null
+        val merchant = field("Nama merchant", "Nama merchant QRIS", q?.merchantName.orEmpty())
+        val label = ui.text("Belum ada gambar dipilih", 11, R.color.muted).also { it.layoutParams = ui.lp(-1, -2, top = 6) }
+        qrisPhotoLabel = label
+        val pick = outline("Pilih gambar", "Pilih gambar QRIS") { pickImage(PICK_QRIS) }
+        open("Atur QRIS", "JPG, PNG, WebP · maksimal 2 MB", listOf(caption("Gambar QRIS"), ui.row(pick.also { it.layoutParams = ui.lp(-2, ui.px(48)) }, label.also { it.layoutParams = ui.lp(0, -2, start = 10, weight = 1f) }), caption("Nama merchant"), merchant), "Unggah", brand = true) {
+            branding.uploadQris(qrisPhoto, merchant.text.toString())
+        }
+    }
+
+    private fun receipt(): View = brandingGate("Template struk", "Isi struk yang dicetak ke pelanggan") { b ->
+        val t = b.template ?: return@brandingGate ui.text("Template belum termuat.", 12, R.color.muted)
+        val col = ui.column(previewBox(t))
+        col.addView(rowValue("Lebar kertas", "${t.paperMm} mm · ${t.width} karakter"), ui.lp(-1, -2, top = 10))
+        col.addView(rowValue("Revisi", t.revision.toString()), ui.lp(-1, -2, top = 8))
+        if (b.admin) col.addView(ui.row(ui.spacer(), solid("Ubah template") { receiptForm(t) }).also { it.layoutParams = ui.lp(-1, -2, top = 14) })
+        col
+    }
+
+    /** Same renderer as the printer: [TicketBuilder.previewReceipt]. */
+    private fun previewBox(t: com.thekujie.pos.domain.ReceiptTemplate): TextView =
+        ui.text(com.thekujie.pos.domain.TicketBuilder.previewReceipt(t).joinToString("\n"), 11, R.color.ink, 400, lh = 1.2f).apply {
+            typeface = android.graphics.Typeface.MONOSPACE; contentDescription = "Pratinjau struk"
+            background = ui.shape(R.color.ks_value_bg, R.color.line, 10); setPadding(ui.px(12), ui.px(12), ui.px(12), ui.px(12))
+        }
+
+    private fun receiptForm(t: com.thekujie.pos.domain.ReceiptTemplate) {
+        val cafe = field("Contoh: The Kujie", "Nama kafe", t.cafeName)
+        fun multi(hint: String, desc: String, initial: String, rows: Int) = field(hint, desc, initial).apply {
+            setSingleLine(false); minLines = rows; maxLines = rows + 2; gravity = Gravity.TOP
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            layoutParams = ui.lp(-1, -2, top = 6)
+        }
+        val address = multi("Satu baris per alamat, maksimal 4", "Alamat", t.address, 3)
+        val footer = multi("Contoh: Terima kasih", "Footer", t.footer, 2)
+        var showTable = t.showTableOrName; var showQueue = t.showQueue; var showCashier = t.showCashier; var showLogo = t.showLogo; var paper = t.paperMm
+        val preview = previewBox(t)
+        fun draft() = t.copy(cafeName = com.thekujie.pos.domain.TextRules.trim(cafe.text.toString()), address = com.thekujie.pos.domain.BrandingRules.cleanAddress(address.text.toString()),
+            footer = com.thekujie.pos.domain.TextRules.trim(footer.text.toString()), showTableOrName = showTable, showQueue = showQueue, showCashier = showCashier, showLogo = showLogo, paperMm = paper)
+        fun refresh() { preview.text = com.thekujie.pos.domain.TicketBuilder.previewReceipt(draft()).joinToString("\n") }
+        val watcher = object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) = refresh()
+        }
+        listOf(cafe, address, footer).forEach { it.addTextChangedListener(watcher) }
+        fun toggle(label: String, on: Boolean, set: (Boolean) -> Unit): List<View> = listOf(caption(label), choices(listOf("1" to "Tampil", "0" to "Sembunyi"), if (on) "1" else "0") { set(it == "1"); refresh() })
+        val logo = ui.text(if (t.logoMediaId.isNotEmpty()) "Logo tersimpan" else "Belum ada logo", 11, R.color.muted).also { logoLabel = it; it.layoutParams = ui.lp(0, -2, start = 10, weight = 1f) }
+        val body = mutableListOf<View>(caption("Nama kafe (maks 40)"), cafe, caption("Alamat (maks 4 baris × 40)"), address, caption("Footer (maks 200)"), footer)
+        body += toggle("Meja / nama pelanggan", showTable) { showTable = it }
+        body += toggle("Nomor antrean", showQueue) { showQueue = it }
+        body += toggle("Nama kasir", showCashier) { showCashier = it }
+        body += toggle("Logo", showLogo) { showLogo = it }
+        body += ui.row(outline("Pilih logo", "Pilih logo struk") { pickImage(PICK_LOGO) }.also { it.layoutParams = ui.lp(-2, ui.px(48), top = 6) }, logo)
+        body += caption("Lebar kertas"); body += choices(listOf("58" to "58 mm (32)", "80" to "80 mm (48)"), paper.toString()) { paper = it.toInt(); refresh() }
+        body += caption("Pratinjau"); body += preview.also { it.layoutParams = ui.lp(-1, -2, top = 6) }
+        open("Ubah template struk", "Pratinjau memakai mesin cetak yang sama", body, "Simpan", 560, brand = true) { branding.saveTemplate(draft()) }
+    }
+
+    private fun pickImage(code: Int) = activity.startActivityForResult(
+        android.content.Intent(android.content.Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(android.content.Intent.CATEGORY_OPENABLE)
+            .putExtra(android.content.Intent.EXTRA_MIME_TYPES, com.thekujie.pos.domain.MenuAdminRules.PHOTO_TYPES.toTypedArray()), code)
+
+    /** Picker result: bytes are read on the network executor, capped so a huge file never fills memory. */
+    fun onPicked(code: Int, uri: android.net.Uri?) {
+        uri ?: return
+        val max = if (code == PICK_LOGO) com.thekujie.pos.domain.BrandingRules.LOGO_MAX_BYTES else com.thekujie.pos.domain.BrandingRules.QRIS_MAX_BYTES
+        com.thekujie.pos.data.PosServices.network.execute {
+            val mime = activity.contentResolver.getType(uri).orEmpty()
+            val bytes = runCatching { activity.contentResolver.openInputStream(uri)?.use { it.readBytes().let { all -> if (all.size > max) all.copyOf(max + 1) else all } } }.getOrNull() ?: ByteArray(0)
+            val photo = com.thekujie.pos.domain.PickedPhoto(bytes, mime)
+            activity.runOnUiThread {
+                if (code == PICK_LOGO) { branding.pickLogo(photo); logoLabel?.text = "Mengunggah logo…" }
+                else { qrisPhoto = photo; qrisPhotoLabel?.text = com.thekujie.pos.domain.BrandingRules.imageError(photo, max) ?: "Dipilih: ${bytes.size / 1024} KB" }
+            }
+        }
+    }
+
+    private var pendingQr: Pair<String, com.thekujie.pos.domain.QrCode.Matrix>? = null
+
+    /** Storage Access Framework: no storage permission on any API level; the admin picks where the PNG goes. */
+    private fun saveQr(name: String, matrix: com.thekujie.pos.domain.QrCode.Matrix) {
+        pendingQr = name to matrix
+        activity.startActivityForResult(android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT).setType("image/png").addCategory(android.content.Intent.CATEGORY_OPENABLE)
+            .putExtra(android.content.Intent.EXTRA_TITLE, "qr-meja-" + name.replace(Regex("[^A-Za-z0-9_-]"), "_") + ".png"), SAVE_QR)
+    }
+
+    fun onSaveTarget(uri: android.net.Uri?) {
+        val matrix = pendingQr?.second ?: return
+        pendingQr = null
+        uri ?: return
+        com.thekujie.pos.data.PosServices.network.execute {
+            val ok = runCatching {
+                val scale = 12
+                val side = matrix.side(scale)
+                val bmp = android.graphics.Bitmap.createBitmap(matrix.pixels(scale), side, side, android.graphics.Bitmap.Config.ARGB_8888)
+                activity.contentResolver.openOutputStream(uri)!!.use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            }.getOrDefault(false)
+            activity.runOnUiThread { PosToast.show(activity, if (ok) "QR disimpan sebagai PNG." else "Gagal menyimpan QR.") }
+        }
+    }
+
+    companion object { const val PICK_QRIS = 4721; const val PICK_LOGO = 4722; const val SAVE_QR = 4723 }
 }

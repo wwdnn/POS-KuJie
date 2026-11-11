@@ -56,6 +56,9 @@ class PrintActions(
     private val locator: PrinterLocator,
     private val orders: OrderRepository,
     private val runner: (() -> Unit) -> Unit,
+    /** Active receipt template (cached, never blocks on the network) and the signed-in cashier's name. */
+    private val template: () -> com.thekujie.pos.domain.ReceiptTemplate = { com.thekujie.pos.domain.ReceiptTemplate.LEGACY },
+    private val cashier: () -> String = { "" },
 ) {
     /** Opens Android Bluetooth settings (wired by the shell); a no-op in tests. */
     var openBluetoothSettings: () -> Unit = {}
@@ -98,14 +101,14 @@ class PrintActions(
     fun receipt(orderId: String, code: String, time: String) = runner {
         withPrinter { address ->
             val order = runCatching { orders.get(code) }.getOrNull() ?: return@withPrinter print.say("Gagal memuat pesanan untuk struk. Cek koneksi.")
-            print.printFor(orderId, null, PrintJobKind.RECEIPT, TicketBuilder.receipt(order, time, false), order.queueNumber, address)
+            print.printFor(orderId, null, PrintJobKind.RECEIPT, TicketBuilder.receipt(order, time, false, template(), cashier()), order.queueNumber, address)
         }
     }
 
     /** Riwayat: always a labeled CETAK ULANG, the sale was long since handed over. */
     fun reprintReceipt(orderId: String, order: QrisOrder, time: String) = runner {
         withPrinter { address ->
-            print.printFor(orderId, null, PrintJobKind.RECEIPT, TicketBuilder.receipt(order, time, true), order.queueNumber, address, forceReprint = true)
+            print.printFor(orderId, null, PrintJobKind.RECEIPT, TicketBuilder.receipt(order, time, true, template(), cashier()), order.queueNumber, address, forceReprint = true)
         }
     }
 
@@ -117,7 +120,7 @@ class PrintActions(
     /** Receipt built locally from the sale just made, no fetch. */
     fun receiptOf(order: QrisOrder, time: String = "") = runner {
         withPrinter { address ->
-            print.printFor(order.id, null, PrintJobKind.RECEIPT, TicketBuilder.receipt(order, time, false), order.queueNumber, address)
+            print.printFor(order.id, null, PrintJobKind.RECEIPT, TicketBuilder.receipt(order, time, false, template(), cashier()), order.queueNumber, address)
         }
     }
 }

@@ -40,7 +40,7 @@ object PosRules {
     const val LABEL_MAX = 60
 
     /** FR122: one required field, trimmed, 1..60 characters. Null when the cashier must still fill it. */
-    fun customerLabel(raw: String): String? = raw.trim().takeIf { it.isNotEmpty() && it.length <= LABEL_MAX }
+    fun customerLabel(raw: String): String? = TextRules.trim(raw).takeIf { it.isNotEmpty() && TextRules.length(it) <= LABEL_MAX }
 
     fun labelTitle(takeaway: Boolean) = if (takeaway) "Nama pelanggan" else "Nomor meja"
 

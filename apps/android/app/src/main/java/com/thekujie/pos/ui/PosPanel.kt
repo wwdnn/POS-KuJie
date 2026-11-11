@@ -782,7 +782,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
             )
             labelField.apply {
                 setSingleLine(); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS; background = null
-                filters = arrayOf(android.text.InputFilter.LengthFilter(PosRules.LABEL_MAX))
+                filters = arrayOf(android.text.InputFilter { src, st, en, dest, ds, de -> com.thekujie.pos.domain.TextRules.clip(src, st, en, PosRules.LABEL_MAX - com.thekujie.pos.domain.TextRules.length(dest.subSequence(0, ds)) - com.thekujie.pos.domain.TextRules.length(dest.subSequence(de, dest.length))) })
                 imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_NEXT
                 textSize = ui.sp(15); setTextColor(ui.color(R.color.pos_qty_text)); setHintTextColor(ui.color(R.color.pos_hint)); typeface = ui.font(800)
                 contentDescription = "Identitas pesanan"

@@ -1,5 +1,6 @@
 package com.thekujie.pos.data.printer
 
+import com.thekujie.pos.domain.TextRules
 import java.io.ByteArrayOutputStream
 import java.nio.charset.Charset
 
@@ -25,7 +26,8 @@ class EscPosEncoder(
             if (s.center != center) { out.write(ALIGN); out.write(if (s.center) 1 else 0); center = s.center }
             if (s.bold != bold) { out.write(EMPHASIS); out.write(if (s.bold) 1 else 0); bold = s.bold }
             if (s.big != big) { out.write(SIZE); out.write(if (s.big) 0x11 else 0x00); big = s.big }
-            out.write(line.toByteArray(charset))
+            // A user-typed label must never inject ESC/GS/LF commands: control characters are dropped before encoding.
+            out.write(TextRules.stripControl(line).toByteArray(charset))
             out.write(LF)
         }
         out.write(LF); out.write(LF); out.write(LF)

@@ -38,7 +38,7 @@ import com.thekujie.pos.data.repository.SessionRepositoryImpl
 import com.thekujie.pos.data.repository.SettingsAdminRepositoryImpl
 import com.thekujie.pos.data.repository.SyncRepositoryImpl
 
-class Repositories(val remote: StaffRemoteDataSource, database: PosDatabase, alerts: com.thekujie.pos.domain.OrderAlertPipeline? = null) {
+class Repositories(val remote: StaffRemoteDataSource, database: PosDatabase, alerts: com.thekujie.pos.domain.OrderAlertPipeline? = null, templateCache: TemplateCache = object : TemplateCache { var v: String? = null; override fun get() = v; override fun put(json: String) { v = json } }) {
     private val engine = SyncEngine(remote, database, alerts)
     val auth: AuthRepository = AuthRepositoryImpl(remote, database)
     val session: SessionRepository = SessionRepositoryImpl(remote, database)
@@ -52,6 +52,7 @@ class Repositories(val remote: StaffRemoteDataSource, database: PosDatabase, ale
     val print: PrintRepository = PrintRepositoryImpl(database)
     val settingsAdmin: SettingsAdminRepository = SettingsAdminRepositoryImpl(remote)
     val sync: SyncRepository = SyncRepositoryImpl(engine)
+    val branding: com.thekujie.pos.application.BrandingRepository = BrandingRepositoryImpl(remote, com.thekujie.pos.data.MenuAdminRemote(remote), templateCache)
     val menuAdmin: com.thekujie.pos.application.MenuAdminRepository = com.thekujie.pos.data.repository.MenuAdminRepositoryImpl(remote)
 }
 
@@ -88,6 +89,7 @@ object PosServices {
             Room.databaseBuilder(context.applicationContext, PosDatabase::class.java, "the-kujie-pos.db")
                 .addMigrations(PosDatabase.MIGRATION_3_4, PosDatabase.MIGRATION_4_5, PosDatabase.MIGRATION_5_6).build(),
             com.thekujie.pos.domain.OrderAlertPipeline(com.thekujie.pos.alerts.OrderNotifier(context.applicationContext)) { com.thekujie.pos.alerts.AlertPrefs(context).enabled },
+            PrefsTemplateCache(context),
         ).also { repositories = it }
     }
 }

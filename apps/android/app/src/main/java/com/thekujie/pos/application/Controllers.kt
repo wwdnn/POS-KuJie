@@ -272,7 +272,7 @@ class PosCashController(
     fun closeResult() = update { it.copy(result = null) }
 
     fun toggleTakeaway(takeaway: Boolean) = update { it.copy(takeaway = takeaway) }
-    fun setCustomerLabel(text: String) = update { it.copy(customerLabel = text.take(PosRules.LABEL_MAX), message = "", payError = "") }
+    fun setCustomerLabel(text: String) = update { it.copy(customerLabel = com.thekujie.pos.domain.TextRules.take(text, PosRules.LABEL_MAX), message = "", payError = "") }
     fun setTendered(text: String) = update { it.copy(tenderedText = text) }
     /** Re-reads the catalog first: a sold-out or removed menu in the cart blocks payment until reviewed. */
     fun openPay() {
@@ -304,7 +304,7 @@ class PosCashController(
         }
         if (!claim({ it.busy }, { it.copy(busy = true, message = "Menyimpan penjualan tunai…") })) return
         val fresh = CashSaleDraft("", "", if (s.takeaway) "takeaway" else "dine_in",
-            s.cart.map { SaleLine(it.menuId, it.quantity, it.optionIds, it.notes) }, s.beforeRp, tendered, s.customerLabel.trim())
+            s.cart.map { SaleLine(it.menuId, it.quantity, it.optionIds, it.notes) }, s.beforeRp, tendered, com.thekujie.pos.domain.TextRules.trim(s.customerLabel))
         // Same content on retry keeps the IDs, so a lost response can never become a second sale.
         val draft = pending?.takeIf { it.sameContent(fresh.copy(actionId = it.actionId, orderId = it.orderId)) }
             ?: fresh.copy(actionId = ids.next(), orderId = "cash-" + ids.next()).also { pending = it }
@@ -331,7 +331,7 @@ class PosCashController(
         val amount = s.qrisAmountRp ?: return
         if (!claim({ it.busy }, { it.copy(busy = true, payError = "") })) return
         val fresh = CashSaleDraft("", "", if (s.takeaway) "takeaway" else "dine_in",
-            s.cart.map { SaleLine(it.menuId, it.quantity, it.optionIds, it.notes) }, s.beforeRp, amount, s.customerLabel.trim())
+            s.cart.map { SaleLine(it.menuId, it.quantity, it.optionIds, it.notes) }, s.beforeRp, amount, com.thekujie.pos.domain.TextRules.trim(s.customerLabel))
         val draft = pendingQris?.takeIf { it.sameContent(fresh.copy(actionId = it.actionId, orderId = it.orderId)) }
             ?: fresh.copy(actionId = ids.next(), orderId = "qris-" + ids.next()).also { pendingQris = it }
         val reference = s.qrisRef.trim()
@@ -356,7 +356,7 @@ class PosCashController(
         val picked = { l: PosRules.CartLine -> l.optionIds.mapNotNull { choices[it] } }
         val work = WorkOrder(orderId, code, queueNumber, null,
             s.cart.map { l -> WorkItem(l.name, l.quantity, l.notes, picked(l).map { it.name }, menu[l.menuId]?.workGroupId.orEmpty()) },
-            if (s.takeaway) "takeaway" else "dine_in", s.customerLabel.trim())
+            if (s.takeaway) "takeaway" else "dine_in", com.thekujie.pos.domain.TextRules.trim(s.customerLabel))
         val fee = if (s.takeaway) s.settings.takeawayFeeRp else 0L
         val receipt = QrisOrder(orderId, code, null, work.serviceType,
             s.cart.map { l -> QrisItem(l.name, l.quantity, l.notes, picked(l).map { QrisOption(it.name, it.priceRp) }, l.unitPriceRp, l.lineTotalRp) },
