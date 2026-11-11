@@ -207,3 +207,28 @@ func TestCloseNeedsOwnFinalCountAndNoUnsettledOrders(t *testing.T) {
 		t.Fatalf("order lewat batas masih menahan closing: %v", err)
 	}
 }
+
+// Sesi tidak boleh ditutup selagi ada pesanan antre yang masih punya selisih koreksi (FR52).
+func TestClosingBlocksQueuedOrderWithUnpaidDifference(t *testing.T) {
+	runner, pool := openTransactionTest(t)
+	truncateAllTest(t, pool)
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `insert into cash_accounts(id,name,kind) values('drawer','Drawer','drawer');
+	insert into operational_sessions(id,status,cash_account_id,opened_at,version) values('s1','active_accepting','drawer',now(),1);
+		insert into orders(id,code,operational_session_id,service_type,order_status,payment_status,subtotal_rp,total_rp,paid_rp,remaining_due_rp,version)
+		values('o1','P-1','s1','dine_in','queued','partial',36000,40000,36000,4000,1)`); err != nil {
+		t.Fatal(err)
+	}
+	repo := NewOperationalSessionRepository(runner)
+	var n int
+	if err := runner.WithinTransaction(ctx, func(ctx context.Context) error {
+		var err error
+		n, err = repo.UnsettledCount(ctx, "s1")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("selisih koreksi lolos dari closing: %d", n)
+	}
+}

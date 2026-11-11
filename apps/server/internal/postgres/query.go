@@ -190,7 +190,7 @@ func (r *QueryRepository) OrdersByStatus(ctx context.Context, status domain.Orde
 
 func (r *QueryRepository) UnsettledOrders(ctx context.Context, sessionID string) ([]*domain.Order, error) {
 	return r.scanOrders(ctx, `select `+orderColumns+` from orders
-		where operational_session_id=$1 and order_status in ('awaiting_payment','awaiting_verification')
+		where operational_session_id=$1 and (order_status in ('awaiting_payment','awaiting_verification') or (order_status='queued' and payment_status='partial'))
 		order by code`, sessionID)
 }
 
@@ -306,7 +306,7 @@ func (r *QueryRepository) Transactions(ctx context.Context, filter application.T
 		coalesce((select p.method from payments p where p.order_id=o.id and p.status='verified' order by p.created_at,p.id limit 1),''),
 		o.total_rp,
 		coalesce((select sum(f.amount_rp) from refunds f where f.order_id=o.id and f.status='pending_return'),0),
-		coalesce((select sum(f.amount_rp) from refunds f where f.order_id=o.id and f.status='done'),0),
+		coalesce((select sum(f.amount_rp) from refunds f where f.order_id=o.id and f.status in ('done','allocated')),0),
 		o.created_at
 		from orders o where o.paid_rp>0 and ($1='' or position(lower($1) in lower(concat_ws(' ',o.code,o.table_name_snapshot,'A-'||lpad(coalesce(o.queue_number,0)::text,2,'0'))))>0)
 		and (not $2 or exists(select 1 from refunds f where f.order_id=o.id and f.status='pending_return'))`

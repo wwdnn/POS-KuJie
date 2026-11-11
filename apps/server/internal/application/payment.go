@@ -111,7 +111,7 @@ func (s *PaymentService) VerifyQRIS(ctx context.Context, command VerifyQRISComma
 		}
 		result.Refunds = []domain.Refund{}
 		if refundRp > 0 {
-			refund := domain.Refund{ID: command.RefundID, OrderID: order.ID, AmountRp: refundRp, Reason: "kelebihan pembayaran QRIS", Status: "pending_return", CreatedBy: command.ActorID}
+			refund := domain.Refund{ID: command.RefundID, OrderID: order.ID, AmountRp: refundRp, Reason: "kelebihan pembayaran QRIS", Status: "pending_return", CreatedBy: command.ActorID, SourcePaymentID: payment.ID}
 			if err := s.repository.SaveRefund(ctx, refund); err != nil {
 				return err
 			}
@@ -124,7 +124,7 @@ func (s *PaymentService) VerifyQRIS(ctx context.Context, command VerifyQRISComma
 			if done, err := s.repository.CompleteIfDelivered(ctx, order.ID, command.VerifiedAt); err != nil {
 				return err
 			} else if done {
-				order.Status = domain.OrderCompleted
+				order.Status, order.Version = domain.OrderCompleted, order.Version+1
 			}
 		}
 		result.Order = *order
@@ -181,9 +181,10 @@ func (s *PaymentService) HandleLatePayment(ctx context.Context, command LatePaym
 		order.PaidRp += command.AmountRp
 		order.Payment = domain.PaymentLateArrival
 		result.Refunds = []domain.Refund{}
-		if order.PaidRp > 0 {
+		{
+			// Hanya uang yang baru datang; PaidRp kumulatif sudah dikembalikan lewat refund sebelumnya.
 			refund := domain.Refund{
-				ID: command.RefundID, OrderID: order.ID, AmountRp: order.PaidRp,
+				ID: command.RefundID, OrderID: order.ID, AmountRp: command.AmountRp,
 				Reason: "pembayaran diterima setelah pesanan berakhir", Status: "pending_return",
 				CreatedBy: command.ActorID, SourcePaymentID: payment.ID,
 			}

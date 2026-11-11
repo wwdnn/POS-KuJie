@@ -249,7 +249,7 @@ func (s *CashSaleService) RecordPayment(ctx context.Context, command CashPayment
 			if done, err := s.repository.CompleteIfDelivered(ctx, order.ID, now); err != nil {
 				return err
 			} else if done {
-				order.Status = domain.OrderCompleted
+				order.Status, order.Version = domain.OrderCompleted, order.Version+1
 			}
 		}
 		movement, err := s.recordDrawerIn(ctx, command.MovementID, order.OperationalSessionID, payment.ID, settled, command.ActorID, command.ActorRole, now)

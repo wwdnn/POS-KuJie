@@ -137,7 +137,7 @@ func seedPaymentTest(t *testing.T, pool dbExecutor) {
 	_, err := pool.Exec(context.Background(), `
 		insert into staff_users(id,username,name,role,password_hash) values('staff-1','staff','Staff','cashier','hash');
 		insert into cash_accounts(id,name,kind) values('drawer','Drawer','drawer');
-		insert into operational_sessions(id,status,cash_account_id,opened_at,version) values('session-1','active_accepting','drawer',now(),1);
+	insert into operational_sessions(id,status,cash_account_id,opened_at,version) values('session-1','active_accepting','drawer',now(),1);
 		insert into work_groups(id,name,version) values('bar','Bar',1);
 		insert into menu_categories(id,name,version) values('drinks','Drinks',1);
 		insert into menu_items(id,category_id,work_group_id,name,price_rp,version) values('coffee','drinks','bar','Coffee',9000,1);
@@ -181,5 +181,39 @@ func TestPaymentReferenceUniqueAcrossAccounts(t *testing.T) {
 	if _, err := pool.Exec(ctx, `insert into payments(id,order_id,method,status,amount_rp,receiving_account_key,provider_reference,created_at,version)
 		values('clash','order-1','qris','verified',1,'other-account','dup',now(),1)`); err == nil {
 		t.Fatal("indeks harus menolak referensi sama walau rekening beda")
+	}
+}
+
+// Pembayaran terlambat kedua hanya mengembalikan uang yang baru datang, bukan total kumulatif.
+func TestLatePaymentSecondRefundCoversNewMoneyOnly(t *testing.T) {
+	runner, pool := openTransactionTest(t)
+	truncateAllTest(t, pool)
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `insert into cash_accounts(id,name,kind) values('drawer','Drawer','drawer');
+	insert into staff_users(id,username,name,role,password_hash) values('staff-1','kasir','Kasir','cashier','hash');
+	insert into operational_sessions(id,status,cash_account_id,opened_at,version) values('session-1','active_accepting','drawer',now(),1);
+	insert into orders(id,code,operational_session_id,service_type,order_status,payment_status,subtotal_rp,total_rp,remaining_due_rp,version)
+		values('old','P-1','session-1','dine_in','expired','verified',18000,18000,0,1)`,
+	); err != nil {
+		t.Fatal(err)
+	}
+	service := application.NewPaymentService(runner, NewPaymentRepository(runner))
+	at := time.Now()
+	if _, err := service.HandleLatePayment(ctx, application.LatePaymentCommand{
+		OrderID: "old", PaymentID: "pay-1", RefundID: "ref-1", ProviderReference: "L1", AmountRp: 100000, ActorID: "staff-1", At: at,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.HandleLatePayment(ctx, application.LatePaymentCommand{
+		OrderID: "old", PaymentID: "pay-2", RefundID: "ref-2", ProviderReference: "L2", AmountRp: 50000, ActorID: "staff-1", At: at,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var total int64
+	if err := pool.QueryRow(ctx, `select sum(amount_rp) from refunds where order_id='old' and status='pending_return'`).Scan(&total); err != nil {
+		t.Fatal(err)
+	}
+	if total != 150000 {
+		t.Fatalf("refund melebihi uang masuk: %d", total)
 	}
 }
