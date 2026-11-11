@@ -47,7 +47,7 @@ func (r *OperationalSessionRepository) one(ctx context.Context, sql string, args
 
 func (r *OperationalSessionRepository) UnsettledCount(ctx context.Context, sessionID string) (n int, err error) {
 	err = r.transactions.QueryRow(ctx, `select count(*) from orders where operational_session_id=$1
-		and order_status in ('awaiting_payment','awaiting_verification')`, sessionID).Scan(&n)
+		and (order_status='awaiting_verification' or (order_status='awaiting_payment' and (checkout_deadline_at is null or checkout_deadline_at>=now())))`, sessionID).Scan(&n)
 	return n, err
 }
 

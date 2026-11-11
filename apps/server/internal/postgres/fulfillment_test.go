@@ -43,6 +43,13 @@ func TestFulfillmentRepositoryCompletesOrderAfterAllGroupsDelivered(t *testing.T
 	if status != "completed" || records != 4 {
 		t.Fatalf("status=%s records=%d", status, records)
 	}
+	var accessUntil time.Time
+	if err := pool.QueryRow(context.Background(), `select access_until from orders where id='order-1'`).Scan(&accessUntil); err != nil {
+		t.Fatal(err)
+	}
+	if accessUntil.Before(time.Now().Add(4 * time.Hour)) { // FR100: akses 5 jam dihitung dari selesai
+		t.Fatalf("access_until=%v tidak diperpanjang saat selesai", accessUntil)
+	}
 }
 
 func TestFulfillmentRepositoryCompletesOrderWhenFinalGroupsDeliveredConcurrently(t *testing.T) {

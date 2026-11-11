@@ -59,8 +59,8 @@ func (r *FulfillmentRepository) AllRequirementsDelivered(ctx context.Context, or
 
 func (r *FulfillmentRepository) CompleteOrder(ctx context.Context, orderID string, at time.Time) (domain.Order, error) {
 	var order domain.Order
-	err := r.transactions.QueryRow(ctx, `update orders set order_status='completed',updated_at=$2,version=version+1
-		where id=$1 and order_status='queued' returning id,code,order_status,payment_status,version`, orderID, at).Scan(
+	err := r.transactions.QueryRow(ctx, `update orders set order_status='completed',updated_at=$2,access_until=$3,version=version+1
+		where id=$1 and order_status='queued' returning id,code,order_status,payment_status,version`, orderID, at, at.Add(application.AccessDuration)).Scan(
 		&order.ID, &order.Code, &order.Status, &order.Payment, &order.Version)
 	if err != nil {
 		return order, err

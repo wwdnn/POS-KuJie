@@ -22,7 +22,7 @@ func (f *paymentRepositoryFake) LockOrder(context.Context, string) (*domain.Orde
 	copy := f.order
 	return &copy, nil
 }
-func (f *paymentRepositoryFake) ReferenceOwner(context.Context, string, string) (string, error) {
+func (f *paymentRepositoryFake) ReferenceOwner(context.Context, string) (string, error) {
 	return "", nil
 }
 func (f *paymentRepositoryFake) NextQueueNumber(context.Context, string) (int64, error) {
@@ -98,6 +98,6 @@ func TestVerifyQRISRejectsReferenceOwnedByAnotherOrder(t *testing.T) {
 
 type referenceConflictRepositoryFake struct{ paymentRepositoryFake }
 
-func (f *referenceConflictRepositoryFake) ReferenceOwner(context.Context, string, string) (string, error) {
+func (f *referenceConflictRepositoryFake) ReferenceOwner(context.Context, string) (string, error) {
 	return "order-2", nil
 }

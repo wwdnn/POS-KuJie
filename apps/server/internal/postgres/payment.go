@@ -80,9 +80,9 @@ func (r *PaymentRepository) LockOrder(ctx context.Context, orderID string) (*dom
 	return &order, nil
 }
 
-func (r *PaymentRepository) ReferenceOwner(ctx context.Context, accountKey, reference string) (string, error) {
+func (r *PaymentRepository) ReferenceOwner(ctx context.Context, reference string) (string, error) {
 	var orderID string
-	err := r.transactions.QueryRow(ctx, `select order_id from payments where receiving_account_key=$1 and provider_reference=$2`, accountKey, reference).Scan(&orderID)
+	err := r.transactions.QueryRow(ctx, `select order_id from payments where provider_reference=$1 limit 1`, reference).Scan(&orderID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}

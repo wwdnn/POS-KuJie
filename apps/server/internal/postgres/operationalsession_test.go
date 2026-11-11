@@ -199,4 +199,11 @@ func TestCloseNeedsOwnFinalCountAndNoUnsettledOrders(t *testing.T) {
 	if _, err := sessions.Close(ctx, "session-1", stopped.Version, "count-1", time.Now()); !errors.Is(err, application.ErrClosingBlocked) {
 		t.Fatalf("close with unsettled order: %v", err)
 	}
+	// Order yang lewat batas bayar bukan lagi pekerjaan terbuka (FR30/FR73).
+	if _, err := pool.Exec(ctx, `update orders set checkout_deadline_at=now()-interval '1 minute' where id='o-open'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sessions.Close(ctx, "session-1", stopped.Version, "count-1", time.Now()); errors.Is(err, application.ErrClosingBlocked) {
+		t.Fatalf("order lewat batas masih menahan closing: %v", err)
+	}
 }

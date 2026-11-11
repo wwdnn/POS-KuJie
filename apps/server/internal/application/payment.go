@@ -17,7 +17,7 @@ var (
 
 type PaymentRepository interface {
 	LockOrder(context.Context, string) (*domain.Order, error)
-	ReferenceOwner(context.Context, string, string) (string, error)
+	ReferenceOwner(context.Context, string) (string, error)
 	NextQueueNumber(context.Context, string) (int64, error)
 	SavePayment(context.Context, domain.Payment) error
 	SaveRefund(context.Context, domain.Refund) error
@@ -74,7 +74,7 @@ func (s *PaymentService) VerifyQRIS(ctx context.Context, command VerifyQRISComma
 			}
 			order.Status = domain.OrderAwaitingVerification
 		}
-		owner, err := s.repository.ReferenceOwner(ctx, command.ReceivingAccountKey, command.ProviderReference)
+		owner, err := s.repository.ReferenceOwner(ctx, command.ProviderReference)
 		if err != nil {
 			return err
 		}
@@ -163,7 +163,7 @@ func (s *PaymentService) HandleLatePayment(ctx context.Context, command LatePaym
 		if order.Status != domain.OrderExpired && order.Payment != domain.PaymentNotFound {
 			return ErrNotLatePayment
 		}
-		owner, err := s.repository.ReferenceOwner(ctx, "", command.ProviderReference)
+		owner, err := s.repository.ReferenceOwner(ctx, command.ProviderReference)
 		if err != nil {
 			return err
 		}
@@ -223,7 +223,7 @@ func (s *PaymentService) LinkDoublePayment(ctx context.Context, command DoublePa
 		if err != nil {
 			return err
 		}
-		owner, err := s.repository.ReferenceOwner(ctx, "", command.ProviderReference)
+		owner, err := s.repository.ReferenceOwner(ctx, command.ProviderReference)
 		if err != nil {
 			return err
 		}
