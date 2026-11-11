@@ -5,7 +5,23 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-data class CashPlace(val id: String, val name: String, val balanceRp: Long)
+data class CashPlace(val id: String, val name: String, val balanceRp: Long, val kind: String = "")
+
+/** One row of GET cash-recap `accounts`; [countedRp] is null when the place was never counted in the period. */
+data class CashRecapAccount(
+    val id: String, val name: String, val kind: String, val openingRp: Long, val inRp: Long, val outRp: Long,
+    val expectedRp: Long, val countedRp: Long?, val differenceRp: Long,
+)
+
+data class CashRecap(
+    val from: String, val to: String, val openingRp: Long, val inRp: Long, val outRp: Long, val expectedRp: Long, val differenceRp: Long,
+    val accounts: List<CashRecapAccount>,
+)
+
+data class CashHour(val hour: Int, val incomingRp: Long, val outgoingRp: Long)
+
+/** Mockup `financeSummary`: money in, money out, money moved between places, and the per-hour flow. */
+data class CashSummary(val incomingRp: Long, val outgoingRp: Long, val transferRp: Long, val hours: List<CashHour>)
 
 data class CashMove(
     val id: String, val accountId: String, val sessionId: String, val direction: String, val amountRp: Long,
@@ -26,11 +42,38 @@ object CashRules {
     fun cardName(id: String) = if (id == "drawer") "Kas kasir" else "Kas kafe"
     fun placeName(id: String) = if (id == "drawer") "Laci kasir" else "Kas kafe"
 
-    fun kindOf(m: CashMove) = when { m.kind == "transfer" -> CashKind.TRANSFER; m.incoming -> CashKind.IN; else -> CashKind.OUT }
-    fun chip(m: CashMove) = if (m.kind == "refund_cash") "Refund" else kindOf(m).label
-    fun heading(m: CashMove) = when (m.kind) { "transfer" -> "Pindah uang"; "refund_cash" -> "Refund"; else -> if (m.incoming) "Uang masuk" else "Uang keluar" }
+    /** Built-in places keep their mockup names; places an admin added use the name they were given. */
+    fun placeName(id: String, places: List<CashPlace>) = if (id == "drawer" || id == "cafe") placeName(id) else places.firstOrNull { it.id == id }?.name ?: placeName(id)
+    fun cardName(place: CashPlace) = if (place.id == "drawer" || place.id == "cafe") cardName(place.id) else place.name
 
-    fun title(m: CashMove) = m.reason.ifBlank { when (m.kind) { "payment_cash" -> "Penjualan tunai"; "refund_cash" -> "Refund tunai"; else -> heading(m) } }
+    /** The "QRIS" card shows the first digital wallet; null means nothing to match against yet. */
+    fun qrisPlace(places: List<CashPlace>) = places.firstOrNull { it.kind == "wallet" }
+    fun extraPlaces(places: List<CashPlace>) = places.filter { it.id != "drawer" && it.id != "cafe" && it.id != qrisPlace(places)?.id }
+
+    private fun isFlow(m: CashMove) = m.kind != "transfer" && m.kind != "opening"
+
+    fun summary(moves: List<CashMove>): CashSummary {
+        val byHour = moves.filter(::isFlow).groupBy { it.occurredAt.atZoneSameInstant(zone).hour }.toSortedMap()
+        return CashSummary(
+            moves.filter { isFlow(it) && it.incoming }.sumOf { it.amountRp },
+            moves.filter { isFlow(it) && !it.incoming }.sumOf { it.amountRp },
+            moves.filter { it.kind == "transfer" && it.incoming }.sumOf { it.amountRp },
+            byHour.map { (h, list) -> CashHour(h, list.filter { it.incoming }.sumOf { it.amountRp }, list.filter { !it.incoming }.sumOf { it.amountRp }) },
+        )
+    }
+
+    /** Recap totals for one place, or the whole recap when [placeId] is "all". Returns in, out. */
+    fun recapTotals(recap: CashRecap, placeId: String): Pair<Long, Long> =
+        if (placeId == "all") recap.inRp to recap.outRp else recap.accounts.filter { it.id == placeId }.let { a -> a.sumOf { it.inRp } to a.sumOf { it.outRp } }
+
+    /** Digits only, zero allowed (an opening balance may be Rp0); null when the field is empty. */
+    fun amountOrZero(text: String) = text.filter(Char::isDigit).toLongOrNull()
+
+    fun kindOf(m: CashMove) = when { m.kind == "transfer" -> CashKind.TRANSFER; m.incoming -> CashKind.IN; else -> CashKind.OUT }
+    fun chip(m: CashMove) = when (m.kind) { "refund_cash" -> "Refund"; "opening" -> "Saldo awal"; else -> kindOf(m).label }
+    fun heading(m: CashMove) = when (m.kind) { "transfer" -> "Pindah uang"; "refund_cash" -> "Refund"; "opening" -> "Saldo awal"; else -> if (m.incoming) "Uang masuk" else "Uang keluar" }
+
+    fun title(m: CashMove) = m.reason.ifBlank { when (m.kind) { "payment_cash" -> "Penjualan tunai"; "refund_cash" -> "Refund tunai"; "opening" -> "Saldo awal tempat uang"; else -> heading(m) } }
     fun role(role: String) = if (role.equals("admin", true)) "Admin" else "Kasir"
     fun time(m: CashMove) = m.occurredAt.atZoneSameInstant(zone).format(clock)
     fun date(m: CashMove) = m.occurredAt.atZoneSameInstant(zone).format(day)

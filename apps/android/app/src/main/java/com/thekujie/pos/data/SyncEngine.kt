@@ -48,7 +48,7 @@ class SyncEngine(
     }
 
     /** Push up to [max] pending actions; returns outcomes keyed by action id. */
-    fun push(max: Int = 25): Map<String, PushOutcome> {
+    @Synchronized fun push(max: Int = 25): Map<String, PushOutcome> {
         val batch = database.outboxDao().pending(max)
         if (batch.isEmpty()) return emptyMap()
         val actions = JSONArray()
@@ -88,7 +88,7 @@ class SyncEngine(
     }
 
     /** Pull server changes since the stored cursor; applies orders locally. */
-    fun pull(limit: Int = 100): Int {
+    @Synchronized fun pull(limit: Int = 100): Int {
         var applied = 0
         val saved = database.syncStateDao().get()
         var cursor = saved?.cursor ?: ""

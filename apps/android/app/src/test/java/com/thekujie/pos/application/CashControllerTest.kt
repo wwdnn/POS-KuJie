@@ -22,6 +22,8 @@ private class Book : CashBookRepository {
     override fun record(accountId: String, direction: String, amountRp: Long, reason: String): Boolean { calls += "rec:$accountId:$direction:$amountRp"; return sent }
     override fun transfer(sourceId: String, destId: String, amountRp: Long, reason: String) { if (fail) error("offline"); calls += "tr:$sourceId:$destId:$amountRp" }
     override fun count(accountId: String, physicalRp: Long, note: String) { calls += "count:$accountId:$physicalRp" }
+    override fun recap(from: String?, to: String?): CashRecap { calls += "recap:$from:$to"; return CashRecap("2026-11-09", "2026-11-09", 0, 10000, 10000, 0, 0, listOf(CashRecapAccount("drawer", "Laci", "drawer", 0, 10000, 10000, 0, null, 0))) }
+    override fun createPlace(id: String, name: String, kind: String, openingRp: Long) { if (fail) error("offline"); calls += "place:$name:$kind:$openingRp" }
 }
 
 private class NoSync : SyncRepository { override fun pull() = 0; override fun push() {}; override fun pendingCount() = 0 }
@@ -59,4 +61,27 @@ class CashControllerTest {
     }
 
     @Test fun amountParsesGroupedDigits() { assertEquals(25000L, CashRules.amount("25.000")); assertEquals(null, CashRules.amount("0")) }
+
+    @Test fun recapCashierSendsNoDatesAdminValidatesRange() {
+        val b = Book(); val c = controller(b)
+        c.loadRecap(false, "", ""); assertEquals("recap:null:null", b.calls.last()); assertEquals(10000, c.state.recap?.inRp)
+        c.loadRecap(true, "2026-11-10", "2026-11-09"); assertEquals("Tanggal akhir harus sama atau setelah tanggal mulai.", c.state.recapError)
+        c.loadRecap(true, "2026-11-01", "2026-11-09"); assertEquals("recap:2026-11-01:2026-11-09", b.calls.last())
+    }
+
+    @Test fun createPlaceAllowsZeroOpeningRejectsBlankAndDuplicate() {
+        val b = Book(); val c = controller(b)
+        c.createPlace("", "bank", "0"); assertEquals("Isi nama dan saldo awal (boleh 0).", c.state.error)
+        c.createPlace("kas kafe", "bank", "0"); assertEquals("Tempat uang sudah ada.", c.state.error)
+        c.createPlace("BCA", "bank", "0"); assertTrue("place:BCA:bank:0" in b.calls)
+    }
+
+    @Test fun summarySplitsFlowFromTransfersAndOpening() {
+        val s = CashRules.summary(controller().state.moves)
+        assertEquals(10000, s.incomingRp); assertEquals(10000, s.outgoingRp); assertEquals(10000, s.transferRp); assertEquals(listOf(8, 9), s.hours.map { it.hour })
+    }
+
+    @Test fun ledgerPagesInChunks() {
+        val c = controller(); assertEquals(CashController.PAGE, c.state.shown); c.more(); assertEquals(CashController.PAGE * 2, c.state.shown)
+    }
 }

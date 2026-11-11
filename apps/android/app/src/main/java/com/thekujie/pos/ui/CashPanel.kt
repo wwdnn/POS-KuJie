@@ -18,12 +18,17 @@ import com.thekujie.pos.domain.CashKind
 import com.thekujie.pos.domain.CashMove
 import com.thekujie.pos.domain.CashPlace
 import com.thekujie.pos.domain.CashRules
+import com.thekujie.pos.domain.CashRecap
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /**
  * Kas page, 1:1 with mockup `.fn-*`: three place cards, ledger with search/period/type filters,
- * entry / review / detail / count dialogs. QRIS card, period report and place admin wait for server support.
+ * entry / review / detail / count dialogs, plus period recap, money summary and place admin on the new server contract.
  */
-class CashPanel(private val activity: Activity, private val controller: CashController, private val host: FrameLayout, private val who: () -> Pair<String, String>) {
+class CashPanel(private val activity: Activity, private val controller: CashController, private val host: FrameLayout, private val who: () -> Pair<String, String>, private val admin: () -> Boolean = { false }) {
     private val ui = PosUi(activity)
     private val dynamic = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     private val search = EditText(activity)
@@ -33,6 +38,13 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
     private var error: TextView? = null
     private var lastDone = 0
     private var lastMessage = ""
+    private var recapBody: LinearLayout? = null
+    private var recapError: TextView? = null
+    private var recapDialog: Dialog? = null
+    private var recapFrom = ""
+    private var recapTo = ""
+    private var recapPlace = "all"
+    private var placeKind = "bank"
 
     // Draft of the entry dialog, kept while the review step is open ("Ubah" returns to it).
     private var type = "out"
@@ -43,7 +55,7 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
     private var reference = ""
 
     fun start() = controller.load()
-    fun dismiss() { dialog?.dismiss(); dialog = null }
+    fun dismiss() { dialog?.dismiss(); dialog = null; recapDialog = null; recapBody = null }
     fun stop() { cancelSearch(); dismiss() }
     private var cancelSearch = {}
 
@@ -52,6 +64,8 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
         compact = activity.resources.displayMetrics.let { it.widthPixels / it.density } <= 900f
         if (state.done != lastDone) { lastDone = state.done; dismiss() }
         error?.text = state.error
+        recapError?.text = state.recapError
+        if (recapBody != null) fillRecap(state)
         if (state.message.isNotEmpty() && state.message != lastMessage) { Toast.makeText(activity, state.message, Toast.LENGTH_SHORT).show(); controller.clearMessage() }
         lastMessage = state.message
         search.keepFocusAcross {
@@ -74,6 +88,7 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
     }
 
     private fun soon(text: String) = Toast.makeText(activity, text, Toast.LENGTH_SHORT).show()
+    private fun names() = controller.state.places
 
     // ---------- page
 
@@ -101,8 +116,16 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
         val drawer = state.places.firstOrNull { it.id == "drawer" }
         cards.addView(placeCard(state, cafe, "cafe", R.drawable.ic_vault, R.color.cash_cafe_bg, R.color.cash_cafe_line, R.color.cash_cafe_icon, R.color.cash_cafe_sub, "Saldo kas tercatat"), cardLp(0))
         cards.addView(placeCard(state, drawer, "drawer", R.drawable.ic_banknote, R.color.cash_laci_bg, R.color.cash_laci_line, R.color.cash_laci_icon, R.color.cash_laci_sub, "Saldo seharusnya di laci"), cardLp(10))
-        cards.addView(placeCard(state, null, "qris", R.drawable.ic_scan_line, R.color.paper, R.color.cash_qris_line, R.color.cash_row_label, R.color.cash_amber, "Belum ada sumber pencocokan"), cardLp(10))
-        return ui.column(label, cards.also { it.layoutParams = ui.lp(-1, -2, top = 7) }).apply {
+        val wallet = CashRules.qrisPlace(state.places)
+        cards.addView(placeCard(state, wallet, "qris", R.drawable.ic_scan_line, R.color.paper, R.color.cash_qris_line, R.color.cash_row_label, R.color.cash_amber, if (wallet == null) "Belum ada sumber pencocokan" else "Saldo dompet tercatat"), cardLp(10))
+        val extra = CashRules.extraPlaces(state.places)
+        val rows = ui.column(label, cards.also { it.layoutParams = ui.lp(-1, -2, top = 7) })
+        extra.chunked(3).forEach { chunk ->
+            val line = ui.row(gravity = Gravity.TOP).apply { weightSum = 3f; isBaselineAligned = false }
+            chunk.forEachIndexed { i, p -> line.addView(placeCard(state, p, p.id, if (p.kind == "bank") R.drawable.ic_landmark else if (p.kind == "wallet") R.drawable.ic_smartphone else R.drawable.ic_wallet, R.color.paper, R.color.cash_laci_line, R.color.cash_laci_icon, R.color.cash_laci_sub, "Saldo tercatat"), cardLp(if (i == 0) 0 else 10)) }
+            rows.addView(line, ui.lp(-1, -2, top = 10))
+        }
+        return rows.apply {
             background = ui.shape(R.color.cash_area_bg, R.color.cash_area_line, 18); setPadding(ui.px(12), ui.px(10), ui.px(12), ui.px(10))
         }
     }
@@ -112,7 +135,7 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
     private fun placeCard(state: CashState, place: CashPlace?, id: String, icon: Int, bg: Int, line: Int, iconColor: Int, subColor: Int, sub: String): View {
         val on = state.account == id
         val ink = if (on) R.color.cash_sel_text else R.color.ink
-        val name = if (id == "qris") "QRIS" else CashRules.cardName(id)
+        val name = if (id == "qris") "QRIS" else place?.let(CashRules::cardName) ?: CashRules.cardName(id)
         val value = if (place == null) "Rp\u2014" else ui.rupiah(place.balanceRp)
         return ui.column(
             ui.row(ui.icon(icon, if (on) R.color.cash_sel_sub else iconColor, 17), ui.text(name, 13, ink, 700).also { it.layoutParams = ui.lp(0, -2, start = 7, weight = 1f) },
@@ -123,7 +146,7 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
             background = ui.shape(if (on) R.color.cash_sel_bg else bg, if (on) R.color.cash_sel_line else line, 13)
             setPadding(ui.px(13), ui.px(10), ui.px(13), ui.px(10)); minimumHeight = ui.px(87)
             isClickable = true; contentDescription = "$name $value"
-            setOnClickListener { if (place == null) soon("Pencocokan saldo QRIS menyusul.") else controller.account(id) }
+            setOnClickListener { if (id == "qris") { if (place == null) noWallet() else controller.account(place.id) } else controller.account(id) }
         }
     }
 
@@ -131,7 +154,7 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
         val rows = state.visible
         val count = ui.text("${rows.size}", 10, R.color.leaf, 900, Gravity.CENTER).apply { background = ui.shape(R.color.soft, radius = 7); minWidth = ui.px(22); minHeight = ui.px(22) }
         val title = ui.row(ui.text("Jejak uang", if (compact) 14 else 17, R.color.ink, 900), count.also { it.layoutParams = ui.lp(-2, -2, start = 5) })
-        if (state.account.isNotEmpty()) title.addView(ui.row(ui.text(CashRules.placeName(state.account), 10, R.color.leaf, 800), ui.icon(R.drawable.ic_close, R.color.leaf, 12).also { it.layoutParams = ui.lp(ui.px(12), ui.px(12), start = 4) }).apply {
+        if (state.account.isNotEmpty()) title.addView(ui.row(ui.text(CashRules.placeName(state.account, state.places), 10, R.color.leaf, 800), ui.icon(R.drawable.ic_close, R.color.leaf, 12).also { it.layoutParams = ui.lp(ui.px(12), ui.px(12), start = 4) }).apply {
             background = ui.shape(R.color.soft, radius = 20); setPadding(ui.px(9), ui.px(5), ui.px(9), ui.px(5)); isClickable = true; contentDescription = "Tampilkan semua tempat uang"
             setOnClickListener { controller.account(state.account) }
         }, ui.lp(-2, -2, start = 8))
@@ -145,10 +168,11 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
         }.toTypedArray(), ui.spacer(),
             ui.tall(ui.row(ui.icon(R.drawable.ic_calendar_range, R.color.cash_blue, 14), ui.text("Rekap periode", 10, R.color.cash_blue, 700).also { it.layoutParams = ui.lp(-2, -2, start = 6) }, gravity = Gravity.CENTER).apply {
                 background = ui.shape(R.color.cash_blue_bg, R.color.cash_report_line, 9); setPadding(ui.px(12), ui.px(8), ui.px(12), ui.px(8)); contentDescription = "Rekap periode"
-                setOnClickListener { soon("Rekap periode menyusul.") }
+                setOnClickListener { openRecap() }
             }))
         val ledger = ui.column(headerRow()).apply { background = ui.shape(R.color.paper, radius = 0) }
-        if (rows.isEmpty()) ledger.addView(empty(state)) else rows.forEach { ledger.addView(ledgerRow(it), ui.lp(-1, -2)) }
+        if (rows.isEmpty()) ledger.addView(empty(state)) else rows.take(state.shown).forEach { ledger.addView(ledgerRow(it), ui.lp(-1, -2)) }
+        if (rows.size > state.shown) ledger.addView(ui.tall(ui.text("Muat lagi · ${rows.size - state.shown} tersisa", 12, R.color.leaf, 800, Gravity.CENTER).apply { setOnClickListener { controller.more() }; layoutParams = ui.lp(-1, ui.px(48)) }, fillWidth = true), ui.lp(-1, -2))
         val top = ui.column(head.also { it.layoutParams = ui.lp(-1, -2) }, filters.also { it.layoutParams = ui.lp(-1, -2, top = 6) }).apply { setPadding(ui.px(13), 0, ui.px(13), 0) }
         return ui.column(top, ledger.also { it.layoutParams = ui.lp(-1, -2, top = 7) }).apply {
             background = ui.shape(R.color.paper, R.color.cash_history_line, 18); setPadding(0, ui.px(10), 0, 0)
@@ -171,7 +195,7 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
         }
     }
 
-    private fun periodToggle(state: CashState): View = ui.row(*listOf(true to "Sesi ini", false to "Semua").map { (session, label) ->
+    private fun periodToggle(state: CashState): View = ui.row(*listOf(true to "Sesi ini", false to "Semua sesi").map { (session, label) ->
         val on = state.thisSession == session
         ui.text(label, 9, if (on) R.color.leaf else R.color.ink, if (on) 800 else 400, Gravity.CENTER).apply {
             background = if (on) ui.shape(R.color.paper, radius = 7) else null; setPadding(ui.px(10), ui.px(6), ui.px(10), ui.px(6)); minimumHeight = ui.px(48); minimumWidth = ui.px(48)
@@ -197,7 +221,7 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
         val open = ui.icon(R.drawable.ic_chevron_right, R.color.cash_open_icon, 14).apply { background = ui.shape(R.color.cash_open_bg, radius = 8); setPadding(ui.px(6), ui.px(8), ui.px(6), ui.px(8)); layoutParams = ui.lp(ui.px(27), ui.px(30)) }
         val line = ui.row(
             cell(td(ui.text(CashRules.time(m), 11, R.color.td_text), ui.text(CashRules.date(m), 10, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 5) }), 0f, 96),
-            cell(td(ui.text(CashRules.title(m), 11, R.color.ink, 800), ui.text(CashRules.placeName(m.accountId), 9, R.color.cash_sub, 800).also { it.layoutParams = ui.lp(-2, -2, top = 4) }), 1f),
+            cell(td(ui.text(CashRules.title(m), 11, R.color.ink, 800), ui.text(CashRules.placeName(m.accountId, names()), 9, R.color.cash_sub, 800).also { it.layoutParams = ui.lp(-2, -2, top = 4) }), 1f),
             cell(td(ui.text(CashRules.chip(m), 9, chipText, 800, Gravity.CENTER).apply { background = ui.shape(chipBg, radius = 7); setPadding(ui.px(6), ui.px(4), ui.px(6), ui.px(4)) }.also { it.layoutParams = ui.lp(-2, -2) }), 0f, if (compact) 80 else 92),
             cell(td(ui.text(m.actor, 11, R.color.td_text, 700).also { it.maxLines = 1; it.ellipsize = android.text.TextUtils.TruncateAt.END }, ui.text(CashRules.role(m.role), 10, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 3) }), 0f, if (compact) 82 else 95),
             cell(td(ui.text(CashRules.signed(m, ui::rupiah), 14, amountColor, 800, Gravity.END).also { it.layoutParams = ui.lp(-1, -2) }), 0f, 118),
@@ -237,7 +261,7 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
     private fun choices(options: List<Pair<String, String>>, selected: String, onPick: (String) -> Unit) =
         ui.row(*options.mapIndexed { i, (id, name) -> choice(name, id == selected) { onPick(id) }.also { it.layoutParams = ui.lp(-2, ui.px(48), start = if (i == 0) 0 else 6) } }.toTypedArray())
 
-    private fun placeOptions() = controller.state.places.map { it.id to CashRules.placeName(it.id) }
+    private fun placeOptions() = controller.state.places.map { it.id to CashRules.placeName(it.id, controller.state.places) }
 
     private fun openEntry() {
         controller.resetDialog()
@@ -291,13 +315,13 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
     private fun review() {
         controller.resetDialog()
         val value = CashRules.amount(amount)
-        val destination = if (type == "transfer") " → ${CashRules.placeName(target)}" else ""
+        val destination = if (type == "transfer") " → ${CashRules.placeName(target, names())}" else ""
         val reason = purpose.trim() + reference.trim().let { if (it.isEmpty()) "" else " · $it" }
         val (name, role) = who()
         val kindLabel = when (type) { "transfer" -> "Pindah uang"; "in" -> "Uang masuk"; else -> "Uang keluar" }
         val content = ui.card(
             ui.modalHeader(titleOf("Periksa catatan")) { dismiss() },
-            hero(kindLabel, value?.let { ui.rupiah(it) } ?: "Rp0", CashRules.placeName(source) + destination),
+            hero(kindLabel, value?.let { ui.rupiah(it) } ?: "Rp0", CashRules.placeName(source, names()) + destination),
             reviewRow("Keperluan", purpose.trim()), reviewRow("Petugas", "$name · $role"), reviewRow("Waktu", java.time.LocalTime.now(java.time.ZoneId.of("Asia/Jakarta")).format(java.time.format.DateTimeFormatter.ofPattern("HH.mm")) + " WIB"),
             *(if (reference.isBlank()) emptyArray() else arrayOf(reviewRow("Referensi", reference.trim()))),
             err(),
@@ -322,7 +346,7 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
     private fun openDetail(m: CashMove) {
         val content = ui.card(
             ui.modalHeader(titleOf("Detail pergerakan")) { dismiss() },
-            hero(CashRules.heading(m), ui.rupiah(m.amountRp), CashRules.placeName(m.accountId)),
+            hero(CashRules.heading(m), ui.rupiah(m.amountRp), CashRules.placeName(m.accountId, names())),
             reviewRow("Keperluan", CashRules.title(m)), reviewRow("Petugas", "${m.actor} · ${CashRules.role(m.role)}"),
             reviewRow("Waktu", "${CashRules.date(m)} · ${CashRules.time(m)} WIB"),
             ui.row(ui.spacer(), ui.button("Tutup", 12, R.color.paper, R.color.leaf, radius = 13, padH = 14, padV = 10) { dismiss() }.also { it.layoutParams = ui.lp(-2, ui.px(48)) }).also { it.layoutParams = ui.lp(-1, -2, top = 20) },
@@ -336,12 +360,12 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
             setOnClickListener { onClick() }
         }.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 9) }
         val box = ui.column(ui.modalHeader(titleOf("Pilihan kas")) { dismiss() },
-            item("Ringkasan uang") { dismiss(); soon("Ringkasan uang menyusul.") },
-            item("Tambah tempat uang") { dismiss(); soon("Tambah tempat uang menyusul.") },
+            item("Ringkasan uang") { dismiss(); openOverview() },
+            *(if (admin()) arrayOf(item("Tambah tempat uang") { dismiss(); openAddPlace() }) else emptyArray()),
             item("Kelola sesi kasir") { dismiss(); soon("Kelola sesi dibuka dari menu akun.") },
             item("Hitung Kas kafe") { openCount("cafe") },
             item("Hitung Laci kasir") { openCount("drawer") },
-            item("Cocokkan saldo QRIS / ShopeePay") { dismiss(); soon("Pencocokan saldo QRIS menyusul.") },
+            item("Cocokkan saldo QRIS / ShopeePay") { dismiss(); CashRules.qrisPlace(controller.state.places)?.let { openCount(it.id) } ?: noWallet() },
         )
         show(ui.card(box), 760)
     }
@@ -352,7 +376,7 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
         val note = textInput("Contoh: dihitung ulang bersama", "", "Catatan atau referensi")
         val content = ui.card(
             ui.modalHeader(titleOf("Catat hasil hitung")) { dismiss() },
-            ui.text(CashRules.placeName(accountId), 12, R.color.muted),
+            ui.text(CashRules.placeName(accountId, names()), 12, R.color.muted),
             label("Saldo yang terlihat sekarang"), moneyBox.also { it.layoutParams = ui.lp(-1, ui.px(60), top = 7) },
             label("Catatan / referensi"), note.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 6) },
             ui.row(ui.icon(R.drawable.ic_info, R.color.cash_blue, 16), ui.text("Catatan pemeriksaan bukan uang masuk atau keluar.", 12, R.color.cash_blue).also { it.layoutParams = ui.lp(0, -2, start = 8, weight = 1f) }).apply {
@@ -362,5 +386,151 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
             ui.row(ui.spacer(), ui.button("Simpan pemeriksaan", 12, R.color.paper, R.color.leaf, radius = 13, padH = 14, padV = 10) { controller.count(accountId, CashRules.amount(money.text.toString()) ?: money.text.toString().filter(Char::isDigit).toLongOrNull(), note.text.toString()) }.also { it.layoutParams = ui.lp(-2, ui.px(48)) }).also { it.layoutParams = ui.lp(-1, -2, top = 12) },
         )
         show(content, 760)
+    }
+
+    private fun noWallet() = soon("Belum ada dompet digital. Admin dapat menambahkannya lewat Tambah tempat uang.")
+
+    // ---------- rekap periode (server `GET cash-recap`)
+
+    private val dayLabel = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.forLanguageTag("id-ID"))
+    private fun dayText(iso: String) = runCatching { LocalDate.parse(iso.take(10)).format(dayLabel) }.getOrDefault(iso)
+
+    private fun openRecap() {
+        controller.clearRecap()
+        val isAdmin = admin()
+        val today = LocalDate.now(ZoneId.of("Asia/Jakarta")).toString()
+        if (recapFrom.isEmpty()) { recapFrom = today; recapTo = today }
+        recapPlace = "all"
+        val body = ui.column()
+        recapBody = body
+        val err = ui.text("", 11, R.color.pos_red_text, 700).also { recapError = it; it.layoutParams = ui.lp(-1, -2, top = 8) }
+        val controls = ui.column()
+        if (isAdmin) {
+            fun dateButton(label: String, get: () -> String, set: (String) -> Unit): View {
+                val value = ui.text(dayText(get()), 12, R.color.ink, 800).apply { setPadding(ui.px(12), ui.px(10), ui.px(12), ui.px(10)); minimumHeight = ui.px(48); gravity = Gravity.CENTER_VERTICAL; background = ui.shape(R.color.paper, R.color.line, 12); contentDescription = label; isClickable = true }
+                value.setOnClickListener {
+                    val d = LocalDate.parse(get())
+                    android.app.DatePickerDialog(activity, { _, y, m, day -> set(LocalDate.of(y, m + 1, day).toString()); value.text = dayText(get()) }, d.year, d.monthValue - 1, d.dayOfMonth).show()
+                }
+                return ui.column(ui.text(label, 11, R.color.ink, 800), value.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 6) })
+            }
+            controls.addView(ui.row(
+                dateButton("Dari tanggal", { recapFrom }, { recapFrom = it }).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
+                dateButton("Sampai tanggal", { recapTo }, { recapTo = it }).also { it.layoutParams = ui.lp(0, -2, start = 10, weight = 1f) }, gravity = Gravity.TOP))
+            controls.addView(ui.text("Tempat uang", 11, R.color.ink, 800), ui.lp(-1, -2, top = 12))
+            val placeRow = ui.row()
+            val picks = listOf("all" to "Semua tempat") + controller.state.places.map { it.id to CashRules.placeName(it.id, controller.state.places) }
+            fun paint() { placeRow.removeAllViews(); picks.forEachIndexed { i, (id, name) -> placeRow.addView(choice(name, id == recapPlace) { recapPlace = id; paint(); controller.state.recap?.let { fillRecap(controller.state) } }, ui.lp(-2, ui.px(48), start = if (i == 0) 0 else 6)) } }
+            paint()
+            controls.addView(android.widget.HorizontalScrollView(activity).apply { isHorizontalScrollBarEnabled = false; addView(placeRow) }, ui.lp(-1, -2, top = 6))
+            controls.addView(ui.row(ui.spacer(), ui.button("Terapkan", 12, R.color.paper, R.color.leaf, radius = 13, padH = 14, padV = 10) { controller.loadRecap(true, recapFrom, recapTo) }.also { it.layoutParams = ui.lp(-2, ui.px(48)) }), ui.lp(-1, -2, top = 12))
+        }
+        val footer = ui.column(
+            ui.row(ui.icon(R.drawable.ic_info, R.color.cash_blue, 16), ui.text("Selisih bukan saldo akhir atau laba.", 12, R.color.cash_blue).also { it.layoutParams = ui.lp(0, -2, start = 8, weight = 1f) },
+                ui.button("Selesai", 12, R.color.paper, R.color.leaf, radius = 13, padH = 14, padV = 10) { dismiss() }.also { it.layoutParams = ui.lp(-2, ui.px(48), start = 8) }).apply { setPadding(ui.px(22), ui.px(14), ui.px(22), ui.px(14)) })
+        val content = ui.column(ui.modalHeader(titleOf("Rekap uang")) { dismiss() }, controls.also { it.layoutParams = ui.lp(-1, -2, top = 8) }, err, body.also { it.layoutParams = ui.lp(-1, -2, top = 8) })
+            .apply { setPadding(ui.px(22), ui.px(18), ui.px(22), ui.px(8)) }
+        recapDialog = ui.dialog(content, 760, pinned = footer).also { it.show() }.also { dialog?.dismiss(); dialog = it }
+        controller.loadRecap(isAdmin, recapFrom, recapTo)
+    }
+
+    private fun fillRecap(state: com.thekujie.pos.application.CashState) {
+        val body = recapBody ?: return
+        body.removeAllViews()
+        val r: CashRecap = state.recap ?: return body.addView(ui.text(if (state.recapBusy) "Memuat rekap…" else "", 12, R.color.muted))
+        val (incoming, outgoing) = CashRules.recapTotals(r, recapPlace)
+        val scope = if (recapPlace == "all") "Semua tempat uang" else CashRules.placeName(recapPlace, state.places)
+        body.addView(ui.row(
+            ui.column(ui.text("HASIL REKAP", 10, R.color.cash_blue, 800), ui.text("${dayText(r.from)} — ${dayText(r.to)}", 17, R.color.ink, 900, lh = 1.3f).also { it.layoutParams = ui.lp(-2, -2, top = 3) }).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
+            ui.text(scope, 10, R.color.leaf, 800).apply { background = ui.shape(R.color.soft, radius = 20); setPadding(ui.px(10), ui.px(5), ui.px(10), ui.px(5)) }))
+        fun total(label: String, icon: Int, value: Long, w: Int) = ui.column(
+            ui.row(ui.icon(icon, R.color.cash_blue, 14), ui.text(label, 11, R.color.cash_blue).also { it.layoutParams = ui.lp(-2, -2, start = 5) }),
+            ui.text(ui.rupiah(value), 18, R.color.ink, 900, lh = 1.3f).also { it.layoutParams = ui.lp(-2, -2, top = 4) },
+        ).apply { background = ui.shape(R.color.cash_hero_bg, R.color.cash_hero_line, 13); setPadding(ui.px(12), ui.px(10), ui.px(12), ui.px(10)); layoutParams = ui.lp(0, -2, start = if (w == 0) 0 else 8, weight = 1f) }
+        body.addView(ui.row(total("Uang masuk", R.drawable.ic_arrow_down_left, incoming, 0), total("Uang keluar", R.drawable.ic_arrow_up_right, outgoing, 1),
+            total("Selisih periode", R.drawable.ic_arrow_left_right, incoming - outgoing, 1), gravity = Gravity.TOP), ui.lp(-1, -2, top = 12))
+        body.addView(ui.row(ui.text("Rincian tempat uang", 14, R.color.ink, 800), ui.spacer(), ui.text("Rupiah", 11, R.color.muted)), ui.lp(-1, -2, top = 16))
+        val accounts = r.accounts.filter { recapPlace == "all" || it.id == recapPlace }
+        if (accounts.all { it.inRp == 0L && it.outRp == 0L }) {
+            body.addView(ui.emptyState(R.drawable.ic_calendar_range, "Tidak ada pergerakan uang", "Coba pilih periode lainnya.", 140))
+            return
+        }
+        accounts.forEach { a ->
+            val counted = a.countedRp?.let { "Dihitung ${ui.rupiah(it)} · selisih ${ui.rupiah(a.differenceRp)}" } ?: "Belum dihitung"
+            body.addView(ui.column(
+                ui.row(ui.text(CashRules.placeName(a.id, state.places), 12, R.color.ink, 800).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
+                    ui.text(if (a.inRp > 0) ui.rupiah(a.inRp) else "—", 12, R.color.leaf, 800).also { it.layoutParams = ui.lp(ui.px(96), -2) },
+                    ui.text(if (a.outRp > 0) ui.rupiah(a.outRp) else "—", 12, R.color.cash_amber, 800).also { it.layoutParams = ui.lp(ui.px(96), -2) }),
+                ui.text("Seharusnya ${ui.rupiah(a.expectedRp)} · $counted", 10, R.color.muted).also { it.layoutParams = ui.lp(-1, -2, top = 3) },
+                View(activity).apply { setBackgroundColor(ui.color(R.color.cash_history_line)); layoutParams = ui.lp(-1, 1, top = 9) },
+            ).apply { setPadding(0, ui.px(9), 0, 0) }, ui.lp(-1, -2))
+        }
+    }
+
+    // ---------- ringkasan uang
+
+    private fun openOverview() {
+        val state = controller.state
+        val s = state.summary
+        val scope = if (state.account.isEmpty()) "Semua tempat" else CashRules.placeName(state.account, state.places)
+        fun stat(label: String, value: Long, start: Int) = ui.column(ui.text(label, 11, R.color.muted), ui.text(ui.rupiah(value), 16, R.color.ink, 900, lh = 1.3f).also { it.layoutParams = ui.lp(-2, -2, top = 4) })
+            .apply { background = ui.shape(R.color.cash_hero_bg, R.color.cash_hero_line, 13); setPadding(ui.px(12), ui.px(10), ui.px(12), ui.px(10)); layoutParams = ui.lp(0, -2, start = start, weight = 1f) }
+        val chart: View = if (s.hours.isEmpty()) ui.text("Grafik muncul setelah ada catatan uang.", 12, R.color.muted, Gravity.CENTER).apply { minimumHeight = ui.px(125) }
+        else FlowChart(activity, s.hours, ui.color(R.color.leaf), ui.color(R.color.cash_amber), ui.color(R.color.muted), ui.color(R.color.cash_history_line))
+        show(ui.card(
+            ui.modalHeader(titleOf("Ringkasan uang")) { dismiss() },
+            ui.text("$scope · ${if (state.thisSession) "Sesi ini" else "Semua sesi"}", 11, R.color.muted),
+            ui.row(stat("Uang masuk", s.incomingRp, 0), stat("Uang keluar", s.outgoingRp, 8), stat("Dipindahkan", s.transferRp, 8), gravity = Gravity.TOP).also { it.layoutParams = ui.lp(-1, -2, top = 12) },
+            ui.text("Arus uang per jam", 12, R.color.ink, 800).also { it.layoutParams = ui.lp(-1, -2, top = 16) },
+            chart.also { chart.contentDescription = "Arus uang per jam"; it.layoutParams = ui.lp(-1, ui.px(125), top = 8) },
+            ui.row(ui.spacer(), ui.button("Tutup", 12, R.color.paper, R.color.leaf, radius = 13, padH = 14, padV = 10) { dismiss() }.also { it.layoutParams = ui.lp(-2, ui.px(48)) }).also { it.layoutParams = ui.lp(-1, -2, top = 14) },
+        ), 760)
+    }
+
+    /** Two bars per hour (in, out); drawn once, no child views, so a busy day costs one view. */
+    private class FlowChart(context: android.content.Context, private val hours: List<com.thekujie.pos.domain.CashHour>, private val inColor: Int, private val outColor: Int, private val textColor: Int, private val gridColor: Int) : View(context) {
+        private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        override fun onDraw(c: android.graphics.Canvas) {
+            val d = resources.displayMetrics.density
+            val left = 48 * d; val bottom = height - 23 * d; val top = 18 * d
+            val max = maxOf(1L, hours.maxOf { maxOf(it.incomingRp, it.outgoingRp) }).toFloat()
+            paint.textSize = 10 * d
+            listOf(0f, .5f, 1f).forEach { f ->
+                val y = bottom - (bottom - top) * f
+                paint.color = gridColor; paint.strokeWidth = 1f; c.drawLine(left, y, width - 9 * d, y, paint)
+                paint.color = textColor; paint.textAlign = android.graphics.Paint.Align.RIGHT
+                val v = max * f
+                c.drawText(if (v >= 1_000_000) "%.1fjt".format(v / 1_000_000) else if (v >= 1000) "${(v / 1000).toInt()}rb" else "${v.toInt()}", left - 7 * d, y + 4 * d, paint)
+            }
+            val step = (width - left - 9 * d) / hours.size
+            val bar = minOf(18 * d, step * .24f)
+            hours.forEachIndexed { i, h ->
+                val x = left + step * (i + .5f)
+                paint.color = inColor; c.drawRoundRect(x - bar - 2 * d, bottom - (bottom - top) * h.incomingRp / max, x - 2 * d, bottom, 3 * d, 3 * d, paint)
+                paint.color = outColor; c.drawRoundRect(x + 2 * d, bottom - (bottom - top) * h.outgoingRp / max, x + bar + 2 * d, bottom, 3 * d, 3 * d, paint)
+                paint.color = textColor; paint.textAlign = android.graphics.Paint.Align.CENTER; c.drawText("%02d.00".format(h.hour), x, height - 5 * d, paint)
+            }
+        }
+    }
+
+    // ---------- tambah tempat uang (admin)
+
+    private fun openAddPlace() {
+        controller.resetDialog()
+        val name = textInput("Contoh: Rekening operasional", "", "Nama tempat uang")
+        val (moneyBox, money) = ui.moneyInput("Saldo awal tercatat")
+        val who = who()
+        val kinds = ui.row()
+        fun paint() { kinds.removeAllViews(); listOf("cafe" to "Tunai", "bank" to "Rekening", "wallet" to "Dompet digital").forEachIndexed { i, (id, label) -> kinds.addView(choice(label, id == placeKind) { placeKind = id; paint() }, ui.lp(0, ui.px(48), start = if (i == 0) 0 else 6, weight = 1f)) } }
+        paint()
+        show(ui.card(
+            ui.modalHeader(titleOf("Tambah tempat uang")) { dismiss() },
+            label("Nama tempat uang", 0), name.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 6) },
+            label("Jenis tempat uang"), kinds.also { it.layoutParams = ui.lp(-1, -2, top = 6) },
+            label("Saldo awal tercatat"), moneyBox.also { it.layoutParams = ui.lp(-1, ui.px(60), top = 7) },
+            ui.row(ui.icon(R.drawable.ic_user_round, R.color.cash_person_icon, 16), ui.text("${who.first} · ${who.second}", 12, R.color.ink, 700).also { it.layoutParams = ui.lp(-2, -2, start = 8) }).also { it.layoutParams = ui.lp(-1, -2, top = 14) },
+            err(),
+            ui.row(ui.spacer(), ui.button("Tambahkan", 12, R.color.paper, R.color.leaf, radius = 13, padH = 14, padV = 10) { controller.createPlace(name.text.toString(), placeKind, money.text.toString()) }.also { it.layoutParams = ui.lp(-2, ui.px(48)) }).also { it.layoutParams = ui.lp(-1, -2, top = 14) },
+        ), 560)
     }
 }

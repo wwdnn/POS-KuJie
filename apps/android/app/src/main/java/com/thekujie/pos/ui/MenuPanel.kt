@@ -23,7 +23,7 @@ import com.thekujie.pos.domain.MenuRules
 
 /**
  * Menu page, 1:1 with mockup `.mm-*` / `.mv-*`: hero, search + status filter, categories, 4 cards per page, detail dialog.
- * Admin-only editors (Ubah, Menu baru, Grup pilihan) wait for a staff catalog endpoint, so those buttons only say so.
+ * Admin editors (Ubah, Menu baru, Grup pilihan, aktif/nonaktif) live in [MenuEditors].
  */
 class MenuPanel(private val activity: Activity, private val controller: MenuController, private val host: FrameLayout) {
     private val ui = PosUi(activity)
@@ -34,9 +34,20 @@ class MenuPanel(private val activity: Activity, private val controller: MenuCont
     private var compact = false
     private var detailDialog: Dialog? = null
     private var lastMessage = ""
+    private val editors = MenuEditors(activity, controller, ui)
 
     fun start() = controller.load()
-    fun dismiss() { cancelSearch(); detailDialog?.dismiss() }
+    fun dismiss() { cancelSearch(); detailDialog?.dismiss(); editors.dismiss() }
+
+    /** Photo chosen in the system picker: read off the main thread, size-capped before the controller sees it. */
+    fun onPhoto(uri: android.net.Uri?) {
+        uri ?: return
+        com.thekujie.pos.data.PosServices.network.execute {
+            val mime = activity.contentResolver.getType(uri).orEmpty()
+            val bytes = runCatching { activity.contentResolver.openInputStream(uri)?.use { it.readBytes().takeIf { b -> b.size <= com.thekujie.pos.domain.MenuAdminRules.MAX_PHOTO_BYTES } ?: ByteArray(com.thekujie.pos.domain.MenuAdminRules.MAX_PHOTO_BYTES + 1) } }.getOrNull() ?: ByteArray(0)
+            controller.pickPhoto(com.thekujie.pos.domain.PickedPhoto(bytes, mime))
+        }
+    }
     private var cancelSearch = {}
 
     fun render(state: MenuState) {
@@ -52,6 +63,7 @@ class MenuPanel(private val activity: Activity, private val controller: MenuCont
         dynamic.addView(grid(state), ui.lp(-1, -2, top = 12))
         dynamic.addView(ui.pager(state.visible.size, state.page, MenuRules.PAGE_SIZE, 10) { controller.page(it) })
         dialog(state)
+        editors.render(state)
         if (state.message.isNotEmpty() && state.message != lastMessage) { Toast.makeText(activity, state.message, Toast.LENGTH_SHORT).show(); controller.clearMessage() }
         lastMessage = state.message
     }
@@ -81,8 +93,6 @@ class MenuPanel(private val activity: Activity, private val controller: MenuCont
         host.addView(ScrollView(activity).apply { isFillViewport = true; isVerticalScrollBarEnabled = false; addView(body) }, FrameLayout.LayoutParams(-1, -1))
     }
 
-    private fun soon(text: String) = Toast.makeText(activity, text, Toast.LENGTH_SHORT).show()
-
     private fun hero(admin: Boolean, compact: Boolean): View {
         val title = ui.column(
             ui.text("Kelola menu", if (compact) 22 else 23, R.color.paper, 900, lh = 1.2f),
@@ -93,8 +103,8 @@ class MenuPanel(private val activity: Activity, private val controller: MenuCont
         val pad = if (compact) 13 else 15
         val right: View = if (!admin) ui.text("Kasir", 11, R.color.paper, 800).apply { background = ui.shape(R.color.menu_hero_chip, radius = 10); setPadding(ui.px(11), ui.px(8), ui.px(11), ui.px(8)) }
         else ui.row(
-            heroButton("Grup pilihan", R.drawable.ic_tune, 11, R.color.paper, R.color.menu_hero_btn, R.color.menu_hero_btn_line, compact) { soon("Editor grup pilihan menyusul.") },
-            heroButton("Menu baru", R.drawable.ic_plus, if (compact) 10 else 12, R.color.menu_add_text, R.color.paper, null, compact) { soon("Editor menu menyusul.") }.also { it.layoutParams = ui.lp(-2, -2, start = if (compact) 5 else 8) })
+            heroButton("Grup pilihan", R.drawable.ic_tune, 11, R.color.paper, R.color.menu_hero_btn, R.color.menu_hero_btn_line, compact) { controller.library(false) },
+            heroButton("Menu baru", R.drawable.ic_plus, if (compact) 10 else 12, R.color.menu_add_text, R.color.paper, null, compact) { controller.newMenu() }.also { it.layoutParams = ui.lp(-2, -2, start = if (compact) 5 else 8) })
         return ui.row(left.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, right).apply {
             background = ui.shape(R.color.leaf, radius = 18); setPadding(ui.px(if (compact) 13 else 18), ui.px(pad), ui.px(if (compact) 13 else 18), ui.px(pad))
         }
@@ -154,7 +164,7 @@ class MenuPanel(private val activity: Activity, private val controller: MenuCont
     }
 
     private fun card(entry: MenuEntry, state: MenuState): View {
-        val ok = MenuRules.available(entry, state.pending)
+        val ok = MenuRules.available(entry, state.pending) && entry.active
         val waiting = entry.id in state.pending
         val cat = state.catalog.categories.find { it.id == entry.categoryId }?.name.orEmpty()
         val photoW = if (compact) 103 else 132
@@ -174,7 +184,7 @@ class MenuPanel(private val activity: Activity, private val controller: MenuCont
         frame.addView(ui.tall(availability(entry, ok).also { it.layoutParams = ui.lp(-1, ui.px(33)) }, 48, fillWidth = true), FrameLayout.LayoutParams(-1, ui.px(48), Gravity.BOTTOM).apply { marginStart = left; marginEnd = ui.px(if (compact) 9 else 10); bottomMargin = ui.px(3) })
         if (state.admin) frame.addView(ui.tall(ui.icon(R.drawable.ic_square_pen, R.color.pos_outline_text, 16).apply {
             background = ui.shape(R.color.paper, R.color.pos_outline_line, 13); setPadding(ui.px(7), ui.px(7), ui.px(7), ui.px(7)); contentDescription = "Ubah ${entry.name}"
-            setOnClickListener { soon("Editor menu menyusul.") }
+            setOnClickListener { controller.editMenu(entry) }
             layoutParams = ui.lp(ui.px(if (compact) 30 else 34), ui.px(if (compact) 32 else 35))
         }), FrameLayout.LayoutParams(ui.px(48), ui.px(48), Gravity.TOP or Gravity.END).apply { topMargin = ui.px(1); marginEnd = ui.px(1) })
         return frame
@@ -185,7 +195,7 @@ class MenuPanel(private val activity: Activity, private val controller: MenuCont
         val knob = View(activity).apply { background = ui.shape(R.color.paper, radius = 6).also { it.shape = android.graphics.drawable.GradientDrawable.OVAL } }
         val sw = FrameLayout(activity).apply { background = ui.shape(if (ok) R.color.menu_switch_on else R.color.menu_switch_off, radius = 20) }
         sw.addView(knob, FrameLayout.LayoutParams(ui.px(11), ui.px(11), Gravity.CENTER_VERTICAL or (if (ok) Gravity.END else Gravity.START)).apply { marginStart = ui.px(3); marginEnd = ui.px(3) })
-        return ui.row(ui.icon(if (ok) R.drawable.ic_check_circle else R.drawable.ic_circle_minus, fg, 14), ui.text(if (ok) "Tersedia" else "Habis", 10, fg, 800).also { it.layoutParams = ui.lp(-2, -2, start = 6) },
+        return ui.row(ui.icon(if (ok) R.drawable.ic_check_circle else R.drawable.ic_circle_minus, fg, 14), ui.text(if (!entry.active) "Nonaktif" else if (ok) "Tersedia" else "Habis", 10, fg, 800).also { it.layoutParams = ui.lp(-2, -2, start = 6) },
             ui.spacer(), sw.also { it.layoutParams = ui.lp(ui.px(29), ui.px(17)) }).apply {
             background = ui.shape(if (ok) R.color.soft else R.color.kq_amber_icon_bg, radius = 11); setPadding(ui.px(9), 0, ui.px(9), 0)
             isClickable = true; contentDescription = (if (ok) "Tandai habis " else "Jadikan tersedia ") + entry.name
@@ -213,7 +223,7 @@ class MenuPanel(private val activity: Activity, private val controller: MenuCont
         val art = FrameLayout(activity).apply { addView(photo(entry, 0, photoH, 17).also { it.layoutParams = FrameLayout.LayoutParams(-1, ui.px(photoH)) })
             addView(ui.text("Foto menu", 10, R.color.menu_photo_label_text).apply { background = ui.shape(R.color.menu_photo_label_bg, radius = 7); setPadding(ui.px(9), ui.px(5), ui.px(9), ui.px(5)) },
                 FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply { marginStart = ui.px(12); bottomMargin = ui.px(12) }) }
-        val pill = ui.text(if (ok) "Tersedia" else "Habis", 10, if (ok) R.color.menu_pill_text else R.color.menu_amber_text, 800).apply {
+        val pill = ui.text(if (!entry.active) "Nonaktif" else if (ok) "Tersedia" else "Habis", 10, if (ok) R.color.menu_pill_text else R.color.menu_amber_text, 800).apply {
             background = ui.shape(if (ok) R.color.menu_pill_bg else R.color.kq_amber_icon_bg, radius = 8); setPadding(ui.px(8), ui.px(5), ui.px(8), ui.px(5))
         }
         val priceBlock = ui.column(ui.text("Harga dasar", 11, R.color.menu_price_sub), ui.text(ui.rupiah(entry.priceRp), 32, R.color.menu_price, 900, lh = 1.5f).also { it.layoutParams = ui.lp(-2, -2, top = 3) })
@@ -226,7 +236,7 @@ class MenuPanel(private val activity: Activity, private val controller: MenuCont
             optionGroups(entry, state).also { it.layoutParams = ui.lp(-1, -2, top = 11) })
         val actions = ui.row(*listOfNotNull(
             detailButton("Tutup", null, false) { controller.detail(null) },
-            if (state.admin) detailButton("Ubah menu", R.drawable.ic_square_pen, true) { soon("Editor menu menyusul.") }
+            if (state.admin) detailButton("Ubah menu", R.drawable.ic_square_pen, true) { controller.editMenu(entry) }
             else detailButton(if (ok) "Tandai habis" else "Jadikan tersedia", null, false) { controller.toggle(entry) },
         ).toTypedArray(), gravity = Gravity.END or Gravity.CENTER_VERTICAL)
         actions.getChildAt(0).layoutParams = ui.lp(-2, ui.px(48))

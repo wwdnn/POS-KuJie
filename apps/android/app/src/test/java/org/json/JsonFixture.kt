@@ -2,11 +2,15 @@ package org.json
 
 class JSONObject internal constructor(private val fields: MutableMap<String, Any?>) {
     constructor(text: String) : this(LinkedHashMap(JsonFixture(text).read() as Map<String, Any?>))
+    constructor() : this(LinkedHashMap())
+    fun put(key: String, value: Long): JSONObject = put(key, value as Any?)
+    fun put(key: String, value: Int): JSONObject = put(key, value as Any?)
+    fun put(key: String, value: Boolean): JSONObject = put(key, value as Any?)
     fun put(key: String, value: Any?): JSONObject { fields[key] = value; return this }
 
     fun getJSONObject(key: String): JSONObject = JSONObject(LinkedHashMap(fields.getValue(key) as Map<String, Any?>))
     fun optJSONObject(key: String): JSONObject? = (fields[key] as? Map<String, Any?>)?.let { JSONObject(LinkedHashMap(it)) }
-    fun getJSONArray(key: String): JSONArray = JSONArray(ArrayList(fields.getValue(key) as List<*>))
+    fun getJSONArray(key: String): JSONArray = fields.getValue(key) as? JSONArray ?: JSONArray(ArrayList(fields.getValue(key) as List<*>))
     fun optJSONArray(key: String): JSONArray? = (fields[key] as? List<Any?>)?.let { JSONArray(ArrayList(it)) }
     fun getString(key: String): String = fields.getValue(key) as String
     fun optString(key: String): String = fields[key] as? String ?: ""
@@ -23,7 +27,8 @@ class JSONArray internal constructor(private val values: MutableList<Any?>) {
     constructor(text: String) : this(ArrayList(JsonFixture(text).read() as List<Any?>))
     fun put(value: Any?): JSONArray { values.add(value); return this }
     fun length(): Int = values.size
-    fun getJSONObject(index: Int): JSONObject = JSONObject(LinkedHashMap(values[index] as Map<String, Any?>))
+    fun getJSONObject(index: Int): JSONObject = values[index] as? JSONObject ?: JSONObject(LinkedHashMap(values[index] as Map<String, Any?>))
+    fun getString(index: Int): String = values[index] as String
 }
 
 private class JsonFixture(private val text: String) {

@@ -33,7 +33,16 @@ object ApiParsers {
     }
 
     fun cashPlaces(root: JSONObject): List<CashPlace> = root.getJSONArray("data").let { a ->
-        (0 until a.length()).map { a.getJSONObject(it) }.map { CashPlace(it.getString("cash_account_id"), it.getString("name"), it.optLong("balance_rp")) }
+        (0 until a.length()).map { a.getJSONObject(it) }.map { CashPlace(it.getString("cash_account_id"), it.getString("name"), it.optLong("balance_rp"), it.optString("kind")) }
+    }
+
+    fun cashRecap(root: JSONObject): com.thekujie.pos.domain.CashRecap = root.getJSONObject("data").let { d ->
+        val a = d.optJSONArray("accounts")
+        com.thekujie.pos.domain.CashRecap(d.optString("from"), d.optString("to"), d.optLong("opening_rp"), d.optLong("in_rp"), d.optLong("out_rp"), d.optLong("expected_rp"), d.optLong("difference_rp"),
+            (0 until (a?.length() ?: 0)).map { a!!.getJSONObject(it) }.map {
+                com.thekujie.pos.domain.CashRecapAccount(it.getString("account_id"), it.optString("name"), it.optString("kind"), it.optLong("opening_rp"), it.optLong("in_rp"), it.optLong("out_rp"),
+                    it.optLong("expected_rp"), if (it.isNull("counted_rp")) null else it.getLong("counted_rp"), it.optLong("difference_rp"))
+            })
     }
 
     fun cashMoves(root: JSONObject): List<CashMove> = root.getJSONObject("data").getJSONArray("items").let { a ->

@@ -20,6 +20,8 @@ data class HistoryState(
     val busy: Boolean = false,
     val error: String = "",
     val done: Int = 0,
+    /** Bumps when a problem note is saved so the panel closes only that dialog. */
+    val issueDone: Int = 0,
     val message: String = "",
 )
 
@@ -51,7 +53,20 @@ class HistoryController(private val history: HistoryRepository, runner: (() -> U
     fun filter(refundOnly: Boolean) { if (refundOnly == state.refundOnly) return; update { it.copy(refundOnly = refundOnly) }; load() }
     fun clearMessage() = update { it.copy(message = "") }
     fun resetDialog() = update { it.copy(error = "") }
+    fun showError(text: String) = update { it.copy(error = text) }
     fun close() = update { it.copy(detail = null, error = "") }
+
+    /** "Catat masalah": a note on the open order, queued through the outbox so it survives being offline. */
+    fun reportIssue(note: String) {
+        val detail = state.detail ?: return
+        if (note.isBlank()) return update { it.copy(error = "Isi catatan masalah.") }
+        if (!claim({ it.busy }, { it.copy(busy = true, error = "") })) return
+        background {
+            runCatching { history.recordIssue(detail.row.orderId, note.trim()) }
+                .onSuccess { sent -> update { it.copy(busy = false, issueDone = it.issueDone + 1, message = if (sent) "Masalah dicatat." else "Tersimpan di perangkat, dikirim saat tersambung.") } }
+                .onFailure { e -> update { it.copy(busy = false, error = message(e, "Gagal mencatat masalah.")) } }
+        }
+    }
 
     fun open(row: Transaction) {
         update { it.copy(detail = HistoryDetail(row), error = "") }

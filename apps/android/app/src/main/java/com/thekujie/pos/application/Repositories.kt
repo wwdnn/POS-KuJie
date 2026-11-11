@@ -95,6 +95,8 @@ interface HistoryRepository {
     fun refunds(orderId: String): List<QrisRefund>
     /** [method] is "cash" (paid out of the drawer) or "qris" (transfer, needs a reference). */
     fun completeRefund(refundId: String, method: String, reference: String)
+    /** Queues `order.record_issue` through the outbox (works offline); true when the server already applied it. */
+    fun recordIssue(orderId: String, note: String): Boolean
 }
 
 interface CashBookRepository {
@@ -104,6 +106,10 @@ interface CashBookRepository {
     fun record(accountId: String, direction: String, amountRp: Long, reason: String): Boolean
     fun transfer(sourceId: String, destId: String, amountRp: Long, reason: String)
     fun count(accountId: String, physicalRp: Long, note: String)
+    /** Cashier: [from]/[to] null (own open shift). Admin: WIB days, [to] inclusive. */
+    fun recap(from: String?, to: String?): com.thekujie.pos.domain.CashRecap
+    /** Admin only; [id] is the idempotency key of the new place. */
+    fun createPlace(id: String, name: String, kind: String, openingRp: Long)
 }
 
 interface PrintRepository {

@@ -28,11 +28,13 @@ data class MenuEntry(
     val id: String, val name: String, val priceRp: Long,
     val categoryId: String = "", val imageUrl: String = "", val optionGroupIds: List<String> = emptyList(),
     val available: Boolean = true, val workGroupId: String = "", val version: Long = 0,
+    /** Admin list only: inactive menus (FR88) and the fields an edit must send back unchanged. */
+    val active: Boolean = true, val displayOrder: Int = 0, val description: String = "", val mediaId: String = "",
 )
 data class MenuCategory(val id: String, val name: String)
 data class OptionChoice(val id: String, val name: String, val priceRp: Long)
 /** [required] groups need at least [min] picks; [max] == 1 renders as radio, otherwise checkboxes. */
-data class OptionGroup(val id: String, val name: String, val min: Int, val max: Int, val choices: List<OptionChoice>) {
+data class OptionGroup(val id: String, val name: String, val min: Int, val max: Int, val choices: List<OptionChoice>, val active: Boolean = true, val version: Long = 0) {
     val required get() = min >= 1
 }
 data class Catalog(val categories: List<MenuCategory>, val items: List<MenuEntry>, val groups: List<OptionGroup>)

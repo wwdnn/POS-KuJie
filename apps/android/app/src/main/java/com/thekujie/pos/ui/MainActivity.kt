@@ -35,11 +35,11 @@ import com.thekujie.pos.domain.SessionRules
 import java.text.NumberFormat
 import java.util.Locale
 import java.util.UUID
-import java.util.concurrent.Executors
 
 /** One shell Activity: sidebar swaps the content panel, never stacks Activities. */
 class MainActivity : Activity() {
-    private val executor = Executors.newSingleThreadExecutor()
+    private val executor = PosServices.network
+    private val local = PosServices.local
     private lateinit var controller: ShellController
     private lateinit var session: MainController
     private var pos: PosPanel? = null
@@ -100,6 +100,12 @@ class MainActivity : Activity() {
         settings?.refreshPrinter()
     }
 
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == MenuEditors.PICK_PHOTO && resultCode == RESULT_OK) menu?.onPhoto(data?.data)
+    }
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == PrinterPermissions.REQUEST_CODE) settings?.refreshPrinter()
@@ -154,7 +160,7 @@ class MainActivity : Activity() {
         if (pos != null) return
         val repositories = PosServices.repositories(this)
         val posController = PosCashController(repositories.catalog, repositories.cash, repositories.session,
-            IdGenerator { UUID.randomUUID().toString() }, executor.runner())
+            IdGenerator { UUID.randomUUID().toString() }, local.runner())
         val panel = PosPanel(this, posController, findViewById<FrameLayout>(R.id.pos_host))
         this.posController = posController; pos = panel
         panel.onGoQueue = { controller.select(Destination.QUEUE) }
@@ -192,7 +198,7 @@ class MainActivity : Activity() {
         if (menu != null) return
         val repositories = PosServices.repositories(this)
         val admin = controller.state.staff?.role == StaffRole.ADMIN
-        val menuController = MenuController(repositories.catalog, repositories.sync, admin, executor.runner())
+        val menuController = MenuController(repositories.catalog, repositories.sync, admin, executor.runner(), repositories.menuAdmin)
         val panel = MenuPanel(this, menuController, findViewById<FrameLayout>(R.id.menu_host))
         this.menuController = menuController; menu = panel
         bind(menuController, panel::render)
@@ -203,9 +209,8 @@ class MainActivity : Activity() {
         if (cash != null) return
         val repositories = PosServices.repositories(this)
         val cashController = CashController(repositories.cashBook, repositories.session, repositories.sync, executor.runner())
-        val panel = CashPanel(this, cashController, findViewById<FrameLayout>(R.id.cash_host)) {
-            controller.state.staff?.let { it.name to getString(roleLabel(it.role)) } ?: ("" to "")
-        }
+        val panel = CashPanel(this, cashController, findViewById<FrameLayout>(R.id.cash_host),
+            { controller.state.staff?.let { it.name to getString(roleLabel(it.role)) } ?: ("" to "") }, { controller.state.staff?.role == StaffRole.ADMIN })
         this.cashController = cashController; cash = panel
         bind(cashController, panel::render)
         panel.start()
@@ -214,7 +219,7 @@ class MainActivity : Activity() {
     private fun startHistory() {
         if (history != null) return
         val historyController = HistoryController(PosServices.repositories(this).history, executor.runner())
-        val panel = HistoryPanel(this, historyController, findViewById<FrameLayout>(R.id.history_host), printActions ?: return)
+        val panel = HistoryPanel(this, historyController, findViewById<FrameLayout>(R.id.history_host), printActions ?: return) { printState.jobs }
         this.historyController = historyController; history = panel
         bind(historyController, panel::render)
         panel.start()
@@ -345,7 +350,6 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         unsubscribePrint()
         stopPos(); stopQueue(); stopMenu(); stopCash(); stopHistory(); stopSettings()
-        executor.shutdown()
         super.onDestroy()
     }
 

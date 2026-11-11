@@ -32,10 +32,19 @@ object HistoryRules {
     fun method(t: Transaction) = if (t.method == "cash") "Tunai" else "QRIS"
     fun refundWaiting(t: Transaction) = t.refundPendingRp > 0
 
+    /** Mockup `printStatus`: the receipt print history of one order, newest job first. */
+    fun printLabel(jobs: List<PrintJob>, orderId: String): String {
+        val job = jobs.filter { it.orderId == orderId && it.kind == PrintJobKind.RECEIPT }.maxByOrNull { it.createdAt } ?: return "Belum ada cetakan"
+        val state = when (job.state) { PrintJobState.SUCCESS -> "Berhasil"; PrintJobState.FAILED -> "Gagal"; PrintJobState.MANUAL -> "Manual"; PrintJobState.UNKNOWN -> "Perlu diperiksa"; else -> "Menunggu" }
+        val at = java.time.Instant.ofEpochMilli(job.createdAt).atZone(zone).format(clock)
+        return "$at · ${if (job.reprint) "CETAK ULANG" else "Cetak pertama"} · $state"
+    }
+
     fun status(t: Transaction) = when {
         t.refundPendingRp > 0 -> HistoryStatus("Refund menunggu", HistoryTone.ATTENTION, "clock")
         t.refundDoneRp > 0 -> HistoryStatus("Refund selesai", HistoryTone.INFO, "undo")
         t.orderStatus == "completed" -> HistoryStatus("Selesai", HistoryTone.SUCCESS, "check")
+        t.orderStatus == "cancelled" && t.serviceType == "reserve" -> HistoryStatus("Batal saat closing", HistoryTone.INFO, "receipt")
         t.orderStatus == "cancelled" -> HistoryStatus("Dibatalkan", HistoryTone.INFO, "receipt")
         else -> HistoryStatus("Diproses", HistoryTone.INFO, "receipt")
     }

@@ -19,7 +19,7 @@ sealed interface ActionResult {
     data class Failed(val message: String) : ActionResult
 }
 
-class StaffRemoteDataSource(private val client: ApiClient) {
+class StaffRemoteDataSource(internal val client: ApiClient) {
     private fun <T> call(method: String, path: String, body: JSONObject? = null, parse: (JSONObject) -> T): T =
         client.call(method, "/api/v1/staff$path", body, parse = parse).orThrow()
 
@@ -119,6 +119,14 @@ class StaffRemoteDataSource(private val client: ApiClient) {
     fun transactions(query: String, refundOnly: Boolean, cursor: String?, limit: Int = 50) = call("GET",
         "/transactions?limit=$limit&q=${URLEncoder.encode(query, "UTF-8")}" + (if (refundOnly) "&refund=pending" else "") +
             (cursor?.let { "&cursor=" + URLEncoder.encode(it, "UTF-8") } ?: ""), parse = ApiParsers::transactions)
+    /** Cashier: no dates (own open shift). Admin: WIB days `yyyy-MM-dd`, [to] inclusive. */
+    fun cashRecap(from: String?, to: String?) = call("GET", "/cash-recap" + if (from != null && to != null) "?from=$from&to=$to" else "", parse = ApiParsers::cashRecap)
+    /** `cash.create_account` staff action (admin only); [kind] is bank, wallet or cafe. */
+    fun createCashAccount(id: String, name: String, kind: String, openingRp: Long) {
+        val body = JSONObject().put("action_id", java.util.UUID.randomUUID().toString()).put("type", "cash.create_account")
+            .put("payload", JSONObject().put("cash_account_id", id).put("name", name).put("kind", kind).put("opening_rp", openingRp)).put("occurred_at", Instant.now().toString())
+        client.call("POST", "/api/v1/staff/actions", body) { }.orThrow()
+    }
     fun cashMoves() = call("GET", "/cash-movements?limit=100", parse = ApiParsers::cashMoves)
     fun transferCash(transferId: String, source: String, dest: String, amountRp: Long, reason: String) {
         call("POST", "/cash-transfers", JSONObject().put("transfer_id", transferId).put("source_account_id", source)

@@ -10,15 +10,15 @@ object MenuRules {
 
     fun available(entry: MenuEntry, pending: Map<String, Boolean>) = pending[entry.id] ?: entry.available
 
-    // The catalog API lists active menus only, so inactive is always 0 until a staff catalog endpoint exists.
+    // Cashiers get active menus only, so their inactive count is 0; admins get the full list.
     fun counts(items: List<MenuEntry>, pending: Map<String, Boolean>) =
-        MenuCounts(items.size, items.count { !available(it, pending) }, 0)
+        MenuCounts(items.count { it.active }, items.count { it.active && !available(it, pending) }, items.count { !it.active })
 
     fun visible(items: List<MenuEntry>, pending: Map<String, Boolean>, filter: MenuFilter, categoryId: String, query: String): List<MenuEntry> {
         val base = when (filter) {
-            MenuFilter.ACTIVE -> items
-            MenuFilter.SOLD -> items.filter { !available(it, pending) }
-            MenuFilter.INACTIVE -> emptyList()
+            MenuFilter.ACTIVE -> items.filter { it.active }
+            MenuFilter.SOLD -> items.filter { it.active && !available(it, pending) }
+            MenuFilter.INACTIVE -> items.filter { !it.active }
         }
         return base.filter { (categoryId.isEmpty() || it.categoryId == categoryId) && it.name.contains(query.trim(), ignoreCase = true) }
     }

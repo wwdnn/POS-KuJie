@@ -48,16 +48,23 @@ class Repositories(remote: StaffRemoteDataSource, database: PosDatabase) {
     val fulfillment: FulfillmentRepository = FulfillmentRepositoryImpl(engine, database, remote)
     val cash: CashRepository = CashRepositoryImpl(remote, engine, database)
     val cashBook: CashBookRepository = CashBookRepositoryImpl(remote, engine)
-    val history: HistoryRepository = HistoryRepositoryImpl(remote)
+    val history: HistoryRepository = HistoryRepositoryImpl(remote, engine)
     val print: PrintRepository = PrintRepositoryImpl(database)
     val settingsAdmin: SettingsAdminRepository = SettingsAdminRepositoryImpl(remote)
     val sync: SyncRepository = SyncRepositoryImpl(engine)
+    val menuAdmin: com.thekujie.pos.application.MenuAdminRepository = com.thekujie.pos.data.repository.MenuAdminRepositoryImpl(remote)
 }
 
 /** One print pipeline per process: jobs and the single printer worker outlive Activity recreation. */
 class Printing(val controller: PrintController, val device: PrinterDevice)
 
 object PosServices {
+    /** Local cash path: one serial thread, so cash actions keep order and never queue behind the network. */
+    val local: java.util.concurrent.ExecutorService by lazy { Executors.newSingleThreadExecutor { r -> Thread(r, "local").apply { isDaemon = true } } }
+
+    /** Network/sync calls: small pool so one slow request cannot stall the rest. */
+    val network: java.util.concurrent.ExecutorService by lazy { Executors.newFixedThreadPool(3) { r -> Thread(r, "network").apply { isDaemon = true } } }
+
     @Volatile private var printing: Printing? = null
 
     fun printing(context: Context): Printing = printing ?: synchronized(this) {

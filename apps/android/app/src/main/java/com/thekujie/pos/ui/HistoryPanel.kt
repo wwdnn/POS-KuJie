@@ -18,10 +18,14 @@ import com.thekujie.pos.application.HistoryState
 import com.thekujie.pos.application.PrintActions
 import com.thekujie.pos.domain.HistoryRules
 import com.thekujie.pos.domain.HistoryTone
+import com.thekujie.pos.domain.PrintJob
 import com.thekujie.pos.domain.Transaction
 
 /** Riwayat page, 1:1 with mockup `.kh-*`: heading with search, tabs, transaction table, detail and refund dialogs. */
-class HistoryPanel(private val activity: Activity, private val controller: HistoryController, private val host: FrameLayout, private val actions: PrintActions) {
+class HistoryPanel(
+    private val activity: Activity, private val controller: HistoryController, private val host: FrameLayout, private val actions: PrintActions,
+    private val printJobs: () -> List<PrintJob> = { emptyList() },
+) {
     private val ui = PosUi(activity)
     private val dynamic = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     private val search = EditText(activity)
@@ -29,6 +33,8 @@ class HistoryPanel(private val activity: Activity, private val controller: Histo
     private var compact = false
     private var dialog: Dialog? = null
     private var refundDialog: Dialog? = null
+    private var issueDialog: Dialog? = null
+    private var lastIssue = 0
     private var shown: HistoryDetail? = null
     private var error: TextView? = null
     private var lastDone = 0
@@ -36,16 +42,18 @@ class HistoryPanel(private val activity: Activity, private val controller: Histo
 
     // Refund dialog draft.
     private var method = "cash"
+    private var moneyReturned = false
 
     fun start() = controller.load()
     private var cancelSearch = {}
     fun stop() { cancelSearch(); dismiss() }
-    fun dismiss() { refundDialog?.dismiss(); dialog?.dismiss(); refundDialog = null; dialog = null; shown = null }
+    fun dismiss() { issueDialog?.dismiss(); issueDialog = null; refundDialog?.dismiss(); dialog?.dismiss(); refundDialog = null; dialog = null; shown = null }
 
     fun render(state: HistoryState) {
         if (!built) build()
         compact = activity.resources.displayMetrics.let { it.widthPixels / it.density } <= 900f
         if (state.done != lastDone) { lastDone = state.done; dismiss() }
+        if (state.issueDone != lastIssue) { lastIssue = state.issueDone; issueDialog?.dismiss(); issueDialog = null }
         error?.text = state.error
         if (state.message.isNotEmpty() && state.message != lastMessage) { Toast.makeText(activity, state.message, Toast.LENGTH_SHORT).show(); controller.clearMessage() }
         lastMessage = state.message
@@ -79,7 +87,7 @@ class HistoryPanel(private val activity: Activity, private val controller: Histo
     private fun searchBox(): View {
         search.apply {
             if (text.toString() != controller.state.query) setText(controller.state.query)
-            hint = "Cari nomor transaksi, antrean, atau meja"; contentDescription = "Cari riwayat"; setSingleLine(); background = null; setPadding(0, 0, 0, 0)
+            hint = "Cari nomor transaksi atau meja"; contentDescription = "Cari riwayat"; setSingleLine(); background = null; setPadding(0, 0, 0, 0)
             textSize = ui.sp(12); typeface = ui.font(800); setTextColor(ui.color(R.color.ink)); setHintTextColor(ui.color(R.color.pos_hint)); inputType = InputType.TYPE_CLASS_TEXT
             imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI or android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
             setOnEditorActionListener { v, _, _ -> v.clearFocus(); (activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(v.windowToken, 0); true }
@@ -158,7 +166,7 @@ class HistoryPanel(private val activity: Activity, private val controller: Histo
         val q = state.query.isNotBlank()
         return ui.emptyState(if (q) R.drawable.ic_search else if (state.refundOnly) R.drawable.ic_check_circle else R.drawable.ic_receipt_text,
             if (q) "Transaksi tidak ditemukan" else if (state.refundOnly) "Tidak ada refund menunggu" else "Belum ada transaksi",
-            if (q) "Coba nomor transaksi, antrean, atau meja lainnya." else if (state.refundOnly) "Semua pengembalian sudah tertangani." else "Pesanan yang sudah dibayar akan tampil di sini.", 200)
+            if (q) "Coba nomor transaksi atau meja lainnya." else if (state.refundOnly) "Semua pengembalian sudah tertangani." else "Pesanan yang sudah dibayar akan tampil di sini.", 200)
     }
 
     // ---------- dialogs
@@ -168,6 +176,13 @@ class HistoryPanel(private val activity: Activity, private val controller: Histo
     private fun titleOf(text: String, size: Int = 22) = ui.text(text, size, R.color.ink, 900, lh = 1.2f)
 
     private fun soon(text: String) = Toast.makeText(activity, text, Toast.LENGTH_SHORT).show()
+    private fun field(hintText: String, description: String, lines: Int = 1) = EditText(activity).apply {
+        hint = hintText; contentDescription = description; includeFontPadding = false
+        if (lines == 1) setSingleLine() else { minLines = lines; gravity = Gravity.TOP }
+        textSize = ui.sp(16); typeface = ui.font(800); setTextColor(ui.color(R.color.ink)); setHintTextColor(ui.color(R.color.pos_hint))
+        background = ui.shape(R.color.paper, R.color.line, 12); setPadding(ui.px(12), ui.px(10), ui.px(12), ui.px(10))
+        inputType = InputType.TYPE_CLASS_TEXT or (if (lines > 1) InputType.TYPE_TEXT_FLAG_MULTI_LINE else 0); imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
+    }
 
     private fun showDetail(d: HistoryDetail) {
         val t = d.row
@@ -223,6 +238,7 @@ class HistoryPanel(private val activity: Activity, private val controller: Histo
                 background = ui.shape(if (waiting) R.color.kh_refbox_bg else R.color.kh_refdone_bg, if (waiting) R.color.kh_refbox_line else R.color.kh_refdone_line, 12); setPadding(ui.px(13), ui.px(13), ui.px(13), ui.px(13))
             }, ui.lp(-1, -2, top = 12))
         } else side.addView(ui.row(ui.icon(R.drawable.ic_check_circle, R.color.leaf, 15), ui.text("Pembayaran tercatat", 11, R.color.leaf).also { it.layoutParams = ui.lp(-2, -2, start = 6) }).apply { setPadding(ui.px(3), ui.px(13), ui.px(3), ui.px(13)) })
+        side.addView(ui.row(ui.icon(R.drawable.ic_printer, R.color.kh_small, 14), ui.text(HistoryRules.printLabel(printJobs(), t.orderId), 11, R.color.kh_small).also { it.layoutParams = ui.lp(0, -2, start = 6, weight = 1f) }).apply { setPadding(ui.px(3), ui.px(4), ui.px(3), ui.px(4)) })
 
         val grid: View = if (wide) ui.row(orderCard.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, side.also { it.layoutParams = ui.lp(ui.px(245), -2, start = 18) }, gravity = Gravity.TOP)
         else ui.column(orderCard, side.also { it.layoutParams = ui.lp(-1, -2, top = 14) })
@@ -232,7 +248,7 @@ class HistoryPanel(private val activity: Activity, private val controller: Histo
         fun foot(label: String, filled: Boolean, onClick: () -> Unit) = ui.button(label, 12, if (filled) R.color.paper else R.color.pos_outline_text, if (filled) R.color.leaf else R.color.paper,
             if (filled) null else R.color.pos_outline_line, radius = 13, padH = 14, padV = 10) { onClick() }.also { it.layoutParams = ui.lp(-2, ui.px(48), start = 8) }
         val problem = ui.tall(ui.row(ui.icon(R.drawable.ic_flag, R.color.kh_problem, 14), ui.text("Catat masalah", 11, R.color.kh_problem).also { it.layoutParams = ui.lp(-2, -2, start = 6) }, gravity = Gravity.CENTER).apply {
-            setPadding(ui.px(6), ui.px(6), ui.px(6), ui.px(6)); setOnClickListener { soon("Catat masalah menyusul.") }; contentDescription = "Catat masalah"
+            setPadding(ui.px(6), ui.px(6), ui.px(6), ui.px(6)); setOnClickListener { openIssue() }; contentDescription = "Catat masalah"
         }, min = 48, minWidth = 48)
         val actions = ui.row(
             foot(if (order == null) "Memuat pesanan…" else "CETAK ULANG struk", !waiting) {
@@ -249,7 +265,7 @@ class HistoryPanel(private val activity: Activity, private val controller: Histo
         controller.resetDialog()
         val t = d.row
         val reference = EditText(activity).apply {
-            hint = if (method == "cash") "Catatan penyerahan uang" else "Nomor bukti transfer"; contentDescription = "Referensi"
+            hint = "Referensi transfer atau catatan penyerahan"; contentDescription = "Referensi"
             setSingleLine(); includeFontPadding = false; textSize = ui.sp(16); typeface = ui.font(800); setTextColor(ui.color(R.color.ink)); setHintTextColor(ui.color(R.color.pos_hint))
             background = ui.shape(R.color.paper, R.color.line, 12); setPadding(ui.px(12), ui.px(10), ui.px(12), ui.px(10))
             inputType = InputType.TYPE_CLASS_TEXT; imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
@@ -258,21 +274,44 @@ class HistoryPanel(private val activity: Activity, private val controller: Histo
             background = ui.shape(if (method == id) R.color.cash_in_sel_bg else R.color.paper, if (method == id) R.color.cash_place_sel_line else R.color.cash_type_line, 10)
             minimumHeight = ui.px(48); isClickable = true; setOnClickListener { method = id; refundDialog?.dismiss(); refundDialog = null; openRefund(d) }
         }
+        val returned = android.widget.CheckBox(activity).apply {
+            text = "Uang sudah diterima pelanggan."; textSize = ui.sp(12); typeface = ui.font(600); setTextColor(ui.color(R.color.ink)); minimumHeight = ui.px(48)
+            isChecked = moneyReturned; setOnCheckedChangeListener { _, on -> moneyReturned = on }
+        }
         val body = ui.card(
-            ui.modalHeader(titleOf("Pengembalian uang")) { refundDialog?.dismiss(); refundDialog = null },
-            ui.text("Refund ${ui.rupiah(t.refundPendingRp)} · ${t.code}", 12, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 2) },
+            ui.modalHeader(titleOf("Kembalikan ${ui.rupiah(t.refundPendingRp)}")) { refundDialog?.dismiss(); refundDialog = null },
+            ui.text(t.code, 12, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 2) },
             ui.text("Metode", 11, R.color.ink, 800).also { it.layoutParams = ui.lp(-1, -2, top = 14) },
-            ui.row(choice("cash", "Tunai dari laci").also { it.layoutParams = ui.lp(0, ui.px(48), weight = 1f) }, choice("qris", "Transfer").also { it.layoutParams = ui.lp(0, ui.px(48), start = 8, weight = 1f) }).also { it.layoutParams = ui.lp(-1, -2, top = 6) },
+            ui.row(choice("cash", "Tunai").also { it.layoutParams = ui.lp(0, ui.px(48), weight = 1f) }, choice("qris", "Transfer").also { it.layoutParams = ui.lp(0, ui.px(48), start = 8, weight = 1f) }).also { it.layoutParams = ui.lp(-1, -2, top = 6) },
             ui.text(if (method == "cash") "Referensi / catatan (opsional)" else "Referensi transfer", 11, R.color.ink, 800).also { it.layoutParams = ui.lp(-1, -2, top = 14) },
             reference.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 6) },
-            ui.text("Tandai selesai hanya setelah uang benar-benar dikembalikan.", 11, R.color.kh_small).also { it.layoutParams = ui.lp(-1, -2, top = 14) },
+            returned.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 12) },
             ui.text("", 11, R.color.pos_red_text, 700).also { error = it; it.layoutParams = ui.lp(-1, -2, top = 8) },
             ui.row(ui.spacer(),
                 ui.button("Batal", 12, R.color.pos_outline_text, R.color.paper, R.color.pos_outline_line, radius = 13, padH = 14, padV = 10) { refundDialog?.dismiss(); refundDialog = null }.also { it.layoutParams = ui.lp(-2, ui.px(48)) },
-                ui.button("Konfirmasi pengembalian", 12, R.color.paper, R.color.leaf, radius = 13, padH = 14, padV = 10) { controller.completeRefund(method, reference.text.toString()) }.also { it.layoutParams = ui.lp(-2, ui.px(48), start = 8) },
+                ui.button("Selesaikan refund", 12, R.color.paper, R.color.leaf, radius = 13, padH = 14, padV = 10) { if (!returned.isChecked) controller.showError("Konfirmasi setelah uang benar-benar dikembalikan.") else controller.completeRefund(method, reference.text.toString()) }.also { it.layoutParams = ui.lp(-2, ui.px(48), start = 8) },
             ).also { it.layoutParams = ui.lp(-1, -2, top = 18) },
         )
         refundDialog?.dismiss()
         refundDialog = ui.dialog(body, 520).also { it.show() }
+    }
+
+    private fun openIssue() {
+        controller.resetDialog()
+        val note = field("Contoh: struk salah nominal", "Catatan masalah", 3)
+        val body = ui.card(
+            ui.modalHeader(titleOf("Catat masalah")) { issueDialog?.dismiss(); issueDialog = null },
+            ui.text(controller.state.detail?.row?.code.orEmpty(), 12, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 2) },
+            ui.text("Catatan", 11, R.color.ink, 800).also { it.layoutParams = ui.lp(-1, -2, top = 14) },
+            note.also { it.layoutParams = ui.lp(-1, -2, top = 6) },
+            ui.text("Kasir mencatat masalah; koreksi transaksi sah dilakukan admin.", 11, R.color.kh_small).also { it.layoutParams = ui.lp(-1, -2, top = 12) },
+            ui.text("", 11, R.color.pos_red_text, 700).also { error = it; it.layoutParams = ui.lp(-1, -2, top = 8) },
+            ui.row(ui.spacer(),
+                ui.button("Batal", 12, R.color.pos_outline_text, R.color.paper, R.color.pos_outline_line, radius = 13, padH = 14, padV = 10) { issueDialog?.dismiss(); issueDialog = null }.also { it.layoutParams = ui.lp(-2, ui.px(48)) },
+                ui.button("Simpan catatan", 12, R.color.paper, R.color.leaf, radius = 13, padH = 14, padV = 10) { controller.reportIssue(note.text.toString()) }.also { it.layoutParams = ui.lp(-2, ui.px(48), start = 8) },
+            ).also { it.layoutParams = ui.lp(-1, -2, top = 18) },
+        )
+        issueDialog?.dismiss()
+        issueDialog = ui.dialog(body, 520).also { it.show() }
     }
 }

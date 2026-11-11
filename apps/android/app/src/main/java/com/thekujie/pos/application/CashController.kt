@@ -3,6 +3,7 @@ package com.thekujie.pos.application
 import com.thekujie.pos.domain.CashKind
 import com.thekujie.pos.domain.CashMove
 import com.thekujie.pos.domain.CashPlace
+import com.thekujie.pos.domain.CashRecap
 import com.thekujie.pos.domain.CashRules
 import com.thekujie.pos.domain.SessionStatus
 
@@ -23,8 +24,14 @@ data class CashState(
     val error: String = "",
     val done: Int = 0,
     val message: String = "",
+    /** Rows drawn so far; the ledger grows by [PAGE] per "Muat lagi" so a long day never builds hundreds of views. */
+    val shown: Int = CashController.PAGE,
+    val recap: CashRecap? = null,
+    val recapBusy: Boolean = false,
+    val recapError: String = "",
 ) {
     val visible get() = CashRules.visible(moves, sessionId.takeIf { thisSession && it.isNotEmpty() }, kind, account, query)
+    val summary get() = CashRules.summary(visible)
 }
 
 /** Kas page: ledger of money in/out/moved, manual notes through the outbox, transfers and spot counts online only. */
@@ -46,10 +53,11 @@ class CashController(
             .onFailure { e -> update { it.copy(loaded = true, message = message(e, "Gagal memuat kas.")) } }
     }
 
-    fun scope(thisSession: Boolean) = update { it.copy(thisSession = thisSession) }
-    fun account(id: String) = update { it.copy(account = if (it.account == id) "" else id) }
-    fun kind(value: CashKind) = update { it.copy(kind = value) }
-    fun search(text: String) = update { it.copy(query = text) }
+    fun scope(thisSession: Boolean) = update { it.copy(thisSession = thisSession, shown = PAGE) }
+    fun account(id: String) = update { it.copy(account = if (it.account == id) "" else id, shown = PAGE) }
+    fun kind(value: CashKind) = update { it.copy(kind = value, shown = PAGE) }
+    fun search(text: String) = update { it.copy(query = text, shown = PAGE) }
+    fun more() = update { it.copy(shown = it.shown + PAGE) }
     fun detail(id: String?) = update { it.copy(detail = id) }
     fun clearMessage() = update { it.copy(message = "") }
     fun resetDialog() = update { it.copy(error = "") }
@@ -61,6 +69,7 @@ class CashController(
         val error = when {
             amountRp == null || reason.isBlank() -> "Isi nominal dan keperluan."
             type == "transfer" && (targetId.isBlank() || targetId == sourceId) -> "Pilih tempat tujuan yang berbeda."
+            type != "in" && place != null && place.kind == "wallet" && place.balanceRp == 0L -> "Cocokkan saldo tempat uang ini terlebih dahulu."
             type != "in" && place != null && amountRp > place.balanceRp -> "Nominal melebihi saldo tercatat. Periksa tempat uang."
             else -> ""
         }
@@ -87,4 +96,40 @@ class CashController(
                 .onFailure { e -> update { it.copy(busy = false, error = message(e, "Hitung fisik memerlukan koneksi.")) } }
         }
     }
+
+    /**
+     * Rekap periode. Cashier: no dates, own open shift. Admin: WIB days, [to] inclusive, `from <= to` (ISO strings sort like dates).
+     * A newer request replaces an older one still in flight.
+     */
+    fun loadRecap(admin: Boolean, from: String, to: String) {
+        if (admin && (from.isBlank() || to.isBlank())) return update { it.copy(recapError = "Pilih tanggal mulai dan akhir.") }
+        if (admin && from > to) return update { it.copy(recapError = "Tanggal akhir harus sama atau setelah tanggal mulai.") }
+        update { it.copy(recapBusy = true, recapError = "") }
+        background {
+            runCatching { book.recap(from.takeIf { admin }, to.takeIf { admin }) }
+                .onSuccess { r -> update { it.copy(recap = r, recapBusy = false) } }
+                .onFailure { e -> update { it.copy(recapBusy = false, recapError = message(e, "Rekap memerlukan koneksi.")) } }
+        }
+    }
+    fun clearRecap() = update { it.copy(recap = null, recapError = "", recapBusy = false) }
+
+    /** Admin adds a place: [kind] bank, wallet or cafe; the opening balance (Rp0 allowed) is not income. */
+    fun createPlace(name: String, kind: String, openingText: String) {
+        val opening = CashRules.amountOrZero(openingText)
+        val error = when {
+            name.isBlank() || opening == null -> "Isi nama dan saldo awal (boleh 0)."
+            state.places.any { it.name.equals(name.trim(), true) } -> "Tempat uang sudah ada."
+            else -> ""
+        }
+        if (error.isNotEmpty()) return update { it.copy(error = error) }
+        if (!claim({ it.busy }, { it.copy(busy = true, error = "") })) return
+        val id = "place-" + java.util.UUID.randomUUID().toString().take(8)
+        background {
+            runCatching { book.createPlace(id, name.trim(), kind, opening!!) }
+                .onSuccess { update { it.copy(busy = false, done = it.done + 1, message = "Tempat uang ditambahkan · saldo awal bukan pemasukan.") }; load() }
+                .onFailure { e -> update { it.copy(busy = false, error = message(e, "Gagal menambah tempat uang.")) } }
+        }
+    }
+
+    companion object { const val PAGE = 25 }
 }

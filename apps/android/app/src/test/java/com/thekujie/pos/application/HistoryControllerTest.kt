@@ -23,6 +23,7 @@ private class Hist : HistoryRepository {
     override fun order(code: String) = QrisOrder("id-$code", code, "Meja 02", "dine_in", emptyList(), 0, 55000, 55000, 0, 4)
     override fun refunds(orderId: String) = listOf(QrisRefund("r1", 18000, "Kentang habis", "pending_return", "", ""))
     override fun completeRefund(refundId: String, method: String, reference: String) { calls += "done:$refundId:$method:$reference" }
+    override fun recordIssue(orderId: String, note: String): Boolean { calls += "issue:$orderId:$note"; return true }
 }
 
 class HistoryControllerTest {
@@ -67,5 +68,19 @@ class HistoryControllerTest {
     @Test fun failedLoadKeepsPageUsable() {
         val h = Hist().also { it.fail = true }; val c = controller(h)
         assertTrue(c.state.loaded); assertEquals("offline", c.state.message)
+    }
+
+    @Test fun reportIssueNeedsNoteAndQueuesIt() {
+        val h = Hist(); val c = controller(h)
+        c.open(h.all[0]); c.reportIssue(" ")
+        assertEquals("Isi catatan masalah.", c.state.error)
+        c.reportIssue(" struk salah "); assertTrue("issue:id-KJ-1:struk salah" in h.calls); assertEquals(1, c.state.issueDone)
+    }
+
+    @Test fun printLabelAndReserveStatus() {
+        assertEquals("Belum ada cetakan", HistoryRules.printLabel(emptyList(), "o1"))
+        val job = PrintJob("j", "r", PrintJobKind.RECEIPT, emptyList(), null, "", PrintJobState.SUCCESS, reprint = true, createdAt = 0, updatedAt = 0, orderId = "o1")
+        assertEquals("07.00 · CETAK ULANG · Berhasil", HistoryRules.printLabel(listOf(job), "o1"))
+        assertEquals("Batal saat closing", HistoryRules.status(tx("R", status = "cancelled").copy(serviceType = "reserve")).label)
     }
 }

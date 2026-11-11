@@ -102,7 +102,11 @@ class CatalogRepositoryImpl(private val remote: StaffRemoteDataSource, private v
     override fun settings(): PosSettings = remote.settings().let { PosSettings(it.cashRoundingMode, it.roundingMultipleRp, it.takeawayFeeRp) }
 }
 
-class HistoryRepositoryImpl(private val remote: StaffRemoteDataSource) : HistoryRepository {
+class HistoryRepositoryImpl(private val remote: StaffRemoteDataSource, private val engine: SyncEngine) : HistoryRepository {
+    override fun recordIssue(orderId: String, note: String): Boolean {
+        val action = engine.enqueue("order.record_issue", JSONObject().put("order_id", orderId).put("note", note))
+        return runCatching { engine.push()[action.actionId]?.applied == true }.getOrDefault(false)
+    }
     override fun page(query: String, refundOnly: Boolean, cursor: String?) = remote.transactions(query, refundOnly, cursor)
     override fun order(code: String) = remote.order(code)
     override fun refunds(orderId: String) = remote.refunds(orderId)
@@ -122,6 +126,8 @@ class CashBookRepositoryImpl(private val remote: StaffRemoteDataSource, private 
     override fun transfer(sourceId: String, destId: String, amountRp: Long, reason: String) =
         remote.transferCash(UUID.randomUUID().toString(), sourceId, destId, amountRp, reason)
     override fun count(accountId: String, physicalRp: Long, note: String) { remote.recordCashCount(accountId, physicalRp, note, "spot") }
+    override fun recap(from: String?, to: String?) = remote.cashRecap(from, to)
+    override fun createPlace(id: String, name: String, kind: String, openingRp: Long) = remote.createCashAccount(id, name, kind, openingRp)
 }
 
 class OrderRepositoryImpl(private val remote: StaffRemoteDataSource) : OrderRepository {

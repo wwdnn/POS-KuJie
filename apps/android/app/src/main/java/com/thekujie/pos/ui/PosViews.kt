@@ -176,16 +176,35 @@ class PosUi(val context: Context) {
         override fun getOutline(view: View, outline: android.graphics.Outline) { outline.setRoundRect(0, 0, view.width, view.height, px(radius).toFloat()) }
     }
 
-    /** Photo is optional: empty URL keeps the placeholder. Relative paths resolve against the API host. */
+    /**
+     * Photo is optional: empty URL keeps the placeholder. Relative paths resolve against the API host.
+     * Decoded at thumbnail size on a worker; a reused [into] (new token in its tag) drops the stale result.
+     */
     fun loadImage(path: String, into: ImageView) {
         if (path.isEmpty()) return
         val url = if (path.startsWith("http")) path else BuildConfig.API_BASE_URL.trimEnd('/') + path
+        val token = Any()
+        if (into.tag != null) into.setImageDrawable(null)
+        into.tag = token
         cache.get(url)?.let { into.setImageBitmap(it); return }
+        val target = (if (into.width > 0) maxOf(into.width, into.height) else maxOf(into.layoutParams?.width ?: 0, into.layoutParams?.height ?: 0))
+            .takeIf { it > 0 } ?: px(160)
         images.execute {
-            val bitmap = runCatching { URL(url).openStream().use(BitmapFactory::decodeStream) }.getOrNull() ?: return@execute
+            if (into.tag !== token) return@execute
+            val bitmap = runCatching { decodeSampled(URL(url).openStream().use { it.readBytes() }, target) }.getOrNull() ?: return@execute
             cache.put(url, bitmap)
-            into.post { into.setImageBitmap(bitmap) }
+            into.post { if (into.tag === token) into.setImageBitmap(bitmap) }
         }
+    }
+
+    private fun decodeSampled(bytes: ByteArray, target: Int): android.graphics.Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = ImageSizing.sampleSize(bounds.outWidth, bounds.outHeight, target)
+            if (bounds.outMimeType == "image/jpeg") inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+        }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
     }
 
     fun emptyState(iconRes: Int, heading: String, message: String, minHeight: Int): View = column(
@@ -220,7 +239,9 @@ class PosUi(val context: Context) {
     }
 
     private companion object {
-        val cache = object : android.util.LruCache<String, android.graphics.Bitmap>(40) {}
-        val images = Executors.newFixedThreadPool(2)
+        val cache = object : android.util.LruCache<String, android.graphics.Bitmap>(ImageSizing.cacheBytes(Runtime.getRuntime().maxMemory())) {
+            override fun sizeOf(key: String, value: android.graphics.Bitmap) = value.byteCount
+        }
+        val images = Executors.newFixedThreadPool(2) { r -> Thread(r, "images").apply { isDaemon = true } }
     }
 }

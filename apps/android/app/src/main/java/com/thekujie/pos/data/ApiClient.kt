@@ -64,6 +64,8 @@ class ApiClient(
         path: String,
         body: JSONObject? = null,
         authenticated: Boolean = true,
+        raw: ByteArray? = null,
+        contentType: String = "application/json",
         parse: (JSONObject) -> T,
     ): ApiResult<T> {
         val sent = if (authenticated) tokens.get() else null
@@ -77,10 +79,10 @@ class ApiClient(
             connection.setRequestProperty("Accept", "application/json")
             connection.setRequestProperty("X-Request-Id", UUID.randomUUID().toString())
             sent?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
-            if (body != null) {
+            if (body != null || raw != null) {
                 connection.doOutput = true
-                connection.setRequestProperty("Content-Type", "application/json")
-                connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                connection.setRequestProperty("Content-Type", contentType)
+                connection.outputStream.use { it.write(raw ?: body.toString().toByteArray(Charsets.UTF_8)) }
             }
             written = method != "GET"
             val status = connection.responseCode
