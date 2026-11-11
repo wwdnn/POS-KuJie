@@ -158,6 +158,7 @@ describe('checkout dan QRIS', () => {
         render(<Page />);
         fireEvent.click(await screen.findByText('Kirim Pesanan'));
         expect(await screen.findByText('Alasan: Menu habis')).toBeTruthy();
+        expect(screen.getByText('Pesanan dibatalkan kasir')).toBeTruthy();
     });
     it('pemberitahuan bisa ditutup', async () => {
         prepare();
