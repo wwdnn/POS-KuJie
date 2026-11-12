@@ -112,12 +112,28 @@ func (r *CatalogAdminRepository) UpsertOptionGroup(ctx context.Context, group do
 	return nil
 }
 
+// UpsertTable keeps the stored QR when tokenHash is nil (update without code),
+// so renaming a table never invalidates the printed QR. A legacy row updated
+// with nil hash stays NULL-token (admin regenerates to make it printable).
 func (r *CatalogAdminRepository) UpsertTable(ctx context.Context, table domain.Table, tokenHash []byte) error {
 	_, err := r.transactions.Exec(ctx, `insert into cafe_tables(id,name,qr_token_hash,qr_token,active,version) values($1,$2,$3,$4,$5,$6)
-		on conflict(id) do update set name=excluded.name, qr_token_hash=excluded.qr_token_hash, qr_token=excluded.qr_token,
-			active=excluded.active, version=excluded.version`,
-		table.ID, table.Name, tokenHash, table.Code, table.Active, table.Version)
+	on conflict(id) do update set name=excluded.name, qr_token_hash=coalesce(excluded.qr_token_hash, cafe_tables.qr_token_hash),
+		qr_token=coalesce(excluded.qr_token, cafe_tables.qr_token), active=excluded.active, version=excluded.version`,
+		table.ID, table.Name, tokenHash, nullString(table.Code), table.Active, table.Version)
+	// A duplicate name (or token) is bad input, not a server fault.
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) && pg.Code == "23505" {
+		return application.ErrInvalidCatalog
+	}
 	return err
+}
+
+// nullString maps "" to SQL NULL: qr_token has no empty value, only absence.
+func nullString(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
 }
 
 func (r *CatalogAdminRepository) LockMenuItem(ctx context.Context, menuID string) (*domain.MenuItem, error) {

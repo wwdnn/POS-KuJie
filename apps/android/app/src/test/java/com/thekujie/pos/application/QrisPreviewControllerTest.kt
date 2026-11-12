@@ -10,6 +10,7 @@ private class FakeQrisRepo(var qris: QrisSetting? = null, var fail: Boolean = fa
     override fun tables() = emptyList<TableQr>()
     override fun setTableActive(actionId: String, table: TableQr, active: Boolean) = Unit
     override fun regenerateQr(actionId: String, table: TableQr) = Unit
+    override fun upsertTable(actionId: String, id: String, name: String, expectedVersion: Long) = Unit
     override fun uploadQris(photo: PickedPhoto, merchant: String) = error("unused")
     override fun uploadLogo(photo: PickedPhoto) = error("unused")
     override fun receiptTemplate() = ReceiptTemplate.DEFAULT

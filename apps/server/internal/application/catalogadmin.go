@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/thekujie/server/internal/domain"
@@ -185,19 +186,77 @@ func (s *CatalogAdminService) UpsertOptionGroup(ctx context.Context, group domai
 	return result, err
 }
 
+// newTableToken mints the 48-hex QR token shared by create and regenerate.
+func newTableToken() (string, error) {
+	raw := make([]byte, 24)
+	if _, err := rand.Read(raw); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(raw), nil
+}
+
+func newTableID() (string, error) {
+	raw := make([]byte, 12)
+	if _, err := rand.Read(raw); err != nil {
+		return "", err
+	}
+	return "table-" + hex.EncodeToString(raw), nil
+}
+
 // UpsertTable stores only the fingerprint of the QR token: a leaked database
-// dump must not hand someone a working table QR.
-func (s *CatalogAdminService) UpsertTable(ctx context.Context, table domain.Table) (result domain.Table, err error) {
-	if table.ID == "" || table.Name == "" || table.Code == "" {
+// dump must not hand someone a working table QR. An empty id creates a table
+// with a server-generated id and token; an empty code on update keeps the
+// printed QR valid (renaming a table must not reprint it). A nil active keeps
+// the current flag on update and defaults to true on create.
+func (s *CatalogAdminService) UpsertTable(ctx context.Context, table domain.Table, active *bool) (result domain.Table, err error) {
+	table.Name = strings.TrimSpace(table.Name)
+	if table.Name == "" {
 		return result, ErrInvalidCatalog
 	}
 	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
+		var existing *domain.Table
+		if table.ID != "" {
+			if existing, err = s.repository.LockTable(ctx, table.ID); err != nil {
+				return err
+			}
+		}
+		creating := existing == nil
+		if creating {
+			if table.ID == "" {
+				if table.ID, err = newTableID(); err != nil {
+					return err
+				}
+			}
+			if table.Code == "" {
+				if table.Code, err = newTableToken(); err != nil {
+					return err
+				}
+			}
+			if active == nil {
+				on := true
+				active = &on
+			}
+			table.Version = 0 // create ignores any client-sent version
+		} else {
+			if table.Code == "" {
+				table.Code = existing.Code // rename must not reprint the QR
+			}
+			if active == nil {
+				kept := existing.Active
+				active = &kept
+			}
+		}
+		table.Active = *active
 		version, err := s.nextVersion(ctx, "cafe_tables", table.ID, table.Version)
 		if err != nil {
 			return err
 		}
 		table.Version = version
-		if err := s.repository.UpsertTable(ctx, table, HashToken(table.Code)); err != nil {
+		var hash []byte
+		if table.Code != "" {
+			hash = HashToken(table.Code)
+		}
+		if err := s.repository.UpsertTable(ctx, table, hash); err != nil {
 			return err
 		}
 		result = table
@@ -336,11 +395,11 @@ func (s *CatalogAdminService) RegenerateTableQR(ctx context.Context, tableID str
 		if table.Version != expectedVersion {
 			return ErrVersionConflict
 		}
-		raw := make([]byte, 24)
-		if _, err := rand.Read(raw); err != nil {
+		raw, err := newTableToken()
+		if err != nil {
 			return err
 		}
-		table.Code, table.Version = hex.EncodeToString(raw), table.Version+1
+		table.Code, table.Version = raw, table.Version+1
 		if err := s.repository.ReplaceTableToken(ctx, tableID, table.Code, HashToken(table.Code), table.Version); err != nil {
 			return err
 		}

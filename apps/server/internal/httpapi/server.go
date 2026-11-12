@@ -537,11 +537,18 @@ func (a *API) applyStaffAction(ctx context.Context, u domain.StaffUser, actionTy
 		t, err := a.services.CatalogAdmin.RegenerateTableQR(ctx, p.TableID, p.ExpectedVersion)
 		return tableResult(ctx, t, err)
 	case "table.upsert":
-		var p domain.Table
+		var p struct {
+			ID      string `json:"table_id"`
+			Name    string `json:"name"`
+			Code    string `json:"code"`
+			Active  *bool  `json:"active"`
+			Version int64  `json:"version"`
+		}
 		if err := json.Unmarshal(payload, &p); err != nil {
 			return nil, application.ErrInvalidAction
 		}
-		return marshalResult(a.services.CatalogAdmin.UpsertTable(ctx, p))
+		t, err := a.services.CatalogAdmin.UpsertTable(ctx, domain.Table{ID: p.ID, Name: p.Name, Code: p.Code, Version: p.Version}, p.Active)
+		return tableResult(ctx, t, err)
 	case "menu.set_availability":
 		var p struct {
 			MenuID          string `json:"menu_id"`

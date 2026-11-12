@@ -15,6 +15,8 @@ interface BrandingRepository {
     /** [actionId] is the idempotency key; a stale [TableQr.version] throws VersionConflict. */
     fun setTableActive(actionId: String, table: TableQr, active: Boolean)
     fun regenerateQr(actionId: String, table: TableQr)
+    /** Create: id empty, server generates the QR token. Rename: [table]'s id + version. */
+    fun upsertTable(actionId: String, id: String, name: String, expectedVersion: Long)
     fun qris(): QrisSetting
     fun uploadQris(photo: PickedPhoto, merchant: String): QrisSetting
     /** Uploads a logo and returns its media id. */
@@ -75,6 +77,20 @@ class BrandingController(
 
     fun regenerateQr(table: TableQr) =
         write("qr:${table.id}:${table.version}", "Tidak dapat membuat ulang QR.", "QR baru dibuat. QR lama tidak berlaku lagi.") { id -> repo.regenerateQr(id, table) }
+
+    /** Add a table: server assigns id and QR token; empty name is refused before the network. */
+    fun addTable(nameRaw: String) {
+        val name = TextRules.trim(nameRaw)
+        BrandingRules.tableNameError(name)?.let { return reject(it) }
+        write("tblnew:$name", "Tidak dapat menambah meja.", "Meja ditambahkan.") { id -> repo.upsertTable(id, "", name, 0L) }
+    }
+
+    /** Rename a table: keeps its id and QR; version conflicts reload like setTableActive. */
+    fun renameTable(table: TableQr, nameRaw: String) {
+        val name = TextRules.trim(nameRaw)
+        BrandingRules.tableNameError(name)?.let { return reject(it) }
+        write("tblren:${table.id}:${table.version}:$name", "Tidak dapat mengubah nama meja.", "Nama meja diubah.") { id -> repo.upsertTable(id, table.id, name, table.version) }
+    }
 
     fun uploadQris(photo: PickedPhoto?, merchantRaw: String) {
         val merchant = TextRules.trim(merchantRaw)

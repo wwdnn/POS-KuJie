@@ -42,6 +42,11 @@ object BrandingJson {
     fun setActivePayload(t: TableQr, active: Boolean) = JSONObject().put("table_id", t.id).put("active", active).put("expected_version", t.version)
     fun regeneratePayload(t: TableQr) = JSONObject().put("table_id", t.id).put("expected_version", t.version)
 
+    /** Create sends an empty id (server assigns it and generates the QR token) and code is always empty from the client:
+     *  on rename the server keeps the stored token, on create it generates one; the token never reaches this device. */
+    fun upsertPayload(id: String, name: String, expectedVersion: Long) =
+        JSONObject().put("id", id).put("name", name).put("code", "").put("active", true).put("version", expectedVersion)
+
     /** `file` part plus the optional `merchant_name` field. */
     fun qrisMultipart(boundary: String, photo: PickedPhoto, merchant: String): ByteArray {
         val ext = when (photo.mime) { "image/png" -> "png"; "image/webp" -> "webp"; else -> "jpg" }
@@ -80,6 +85,7 @@ class BrandingRepositoryImpl(private val remote: StaffRemoteDataSource, private 
     override fun tables(): List<TableQr> = client.call("GET", "/api/v1/staff/tables", parse = BrandingJson::tables).orThrow()
     override fun setTableActive(actionId: String, table: TableQr, active: Boolean) = guarded { remote.staffAction(actionId, "table.set_active", BrandingJson.setActivePayload(table, active)) }
     override fun regenerateQr(actionId: String, table: TableQr) = guarded { remote.staffAction(actionId, "table.regenerate_qr", BrandingJson.regeneratePayload(table)) }
+    override fun upsertTable(actionId: String, id: String, name: String, expectedVersion: Long) = guarded { remote.staffAction(actionId, "table.upsert", BrandingJson.upsertPayload(id, name, expectedVersion)) }
 
     override fun qris(): QrisSetting = client.call("GET", "/api/v1/staff/settings/qris", parse = BrandingJson::qris).orThrow()
     override fun uploadQris(photo: PickedPhoto, merchant: String): QrisSetting = guarded {

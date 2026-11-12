@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"image/color"
 	"mime/multipart"
 	"net/http"
@@ -163,6 +164,103 @@ func TestLegacyTableWithoutTokenListsNullQRAndMigrationBackfillIsHash(t *testing
 	// token and hash can never disagree (check constraint)
 	if _, err := pool.Exec(context.Background(), `update cafe_tables set qr_token='x' where id='T1'`); err == nil {
 		t.Fatal("qr_token not matching qr_token_hash must be rejected")
+	}
+}
+
+// Opsi A: admin creates a table without sending id or code; the server mints both.
+func TestTableUpsertCreatesWithoutIDOrCode(t *testing.T) {
+	h, _, admin, cashier := brandFixture(t)
+	code, body := qaAction(t, h, admin, "table.upsert", map[string]any{"name": "Meja Baru"})
+	if code != 200 {
+		t.Fatalf("create = %d %s", code, body)
+	}
+	var out struct {
+		Data struct {
+			ID      string  `json:"id"`
+			Name    string  `json:"name"`
+			Active  bool    `json:"active"`
+			QRURL   *string `json:"qr_url"`
+			Version int64   `json:"version"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(body), &out); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(out.Data.ID, "table-") || out.Data.Version != 1 || !out.Data.Active || out.Data.QRURL == nil {
+		t.Fatalf("create result = %+v", out.Data)
+	}
+	fresh := tokenOf(t, *out.Data.QRURL)
+	if len(fresh) != 48 || tableCtx(t, h, fresh) != 200 {
+		t.Fatalf("generated token = %q", fresh)
+	}
+	if code, _ := qaAction(t, h, cashier, "table.upsert", map[string]any{"name": "Meja Kasir"}); code != 403 {
+		t.Fatalf("cashier create = %d", code)
+	}
+	var found map[string]any
+	for _, row := range tablesOf(t, h, admin) {
+		if row["id"] == out.Data.ID {
+			found = row
+		}
+	}
+	if found == nil || found["active"] != true || found["name"] != "Meja Baru" {
+		t.Fatalf("list after create = %v", found)
+	}
+}
+
+// Renaming without a code must keep the printed QR resolving and bump version.
+func TestTableUpsertRenameKeepsQRToken(t *testing.T) {
+	h, pool, admin, cashier := brandFixture(t)
+	before := tokenOf(t, tablesOf(t, h, admin)[0]["qr_url"])
+	if code, _ := qaAction(t, h, cashier, "table.upsert", map[string]any{"table_id": "T1", "name": "Meja Renamed"}); code != 403 {
+		t.Fatalf("cashier update = %d", code)
+	}
+	code, body := qaAction(t, h, admin, "table.upsert", map[string]any{"table_id": "T1", "name": "Meja Renamed", "version": 1})
+	if code != 200 {
+		t.Fatalf("rename = %d %s", code, body)
+	}
+	var out struct {
+		Data struct {
+			QRURL   string `json:"qr_url"`
+			Version int64  `json:"version"`
+		} `json:"data"`
+	}
+	json.Unmarshal([]byte(body), &out)
+	if out.Data.Version != 2 || tokenOf(t, out.Data.QRURL) != before {
+		t.Fatalf("rename result = %+v, token before %q", out.Data, before)
+	}
+	if tableCtx(t, h, before) != 200 {
+		t.Fatal("old QR stopped resolving after rename")
+	}
+	var persisted string
+	if err := pool.QueryRow(context.Background(), `select coalesce(string_agg(payload::text,' '),'') from change_log`).Scan(&persisted); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(persisted, before) || strings.Contains(persisted, "qr_url") {
+		t.Fatalf("rename leaked token into change_log: %.200s", persisted)
+	}
+}
+
+func TestTableUpsertValidationAndDistinctIDs(t *testing.T) {
+	h, _, admin, _ := brandFixture(t)
+	if code, _ := qaAction(t, h, admin, "table.upsert", map[string]any{"name": "  "}); code != 400 {
+		t.Fatalf("blank name = %d", code)
+	}
+	var ids []string
+	for i := 0; i < 2; i++ {
+		code, body := qaAction(t, h, admin, "table.upsert", map[string]any{"name": fmt.Sprintf("Meja Dup %d", i)})
+		if code != 200 {
+			t.Fatalf("create[%d] = %d %s", i, code, body)
+		}
+		var out struct {
+			Data struct {
+				ID string `json:"id"`
+			} `json:"data"`
+		}
+		json.Unmarshal([]byte(body), &out)
+		ids = append(ids, out.Data.ID)
+	}
+	if ids[0] == ids[1] {
+		t.Fatalf("duplicate ids: %v", ids)
 	}
 }
 

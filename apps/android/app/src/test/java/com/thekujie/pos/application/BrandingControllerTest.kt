@@ -20,6 +20,7 @@ private class FakeBranding : BrandingRepository {
     override fun tables() = tables.also { tableCalls++ }
     override fun setTableActive(actionId: String, table: TableQr, active: Boolean) { calls += "active:${table.id}:$active:${table.version}:$actionId"; fail?.let { throw it } }
     override fun regenerateQr(actionId: String, table: TableQr) { calls += "regen:${table.id}"; fail?.let { throw it } }
+    override fun upsertTable(actionId: String, id: String, name: String, expectedVersion: Long) { calls += "upsert:$id:$name:$expectedVersion:$actionId"; fail?.let { throw it } }
     override fun qris() = qris
     override fun uploadQris(photo: PickedPhoto, merchant: String): QrisSetting { calls += "qris:$merchant"; fail?.let { throw it }; return qris.copy(merchantName = merchant, revision = qris.revision + 1) }
     override fun uploadLogo(photo: PickedPhoto): String { calls += "logo"; return "logo1" }
@@ -58,6 +59,49 @@ class BrandingControllerTest {
         val repo = FakeBranding().apply { fail = VersionConflict("x") }; val c = ctl(repo)
         c.regenerateQr(repo.tables[0])
         assertTrue(c.state.message.contains("dimuat ulang")); assertEquals(2, repo.tableCalls); assertFalse(c.state.saving)
+    }
+
+    @Test fun tableNameValidationRejectsEmptyAndLong() {
+        assertNull(BrandingRules.tableNameError("A1")); assertNull(BrandingRules.tableNameError("k".repeat(40)))
+        assertEquals("Isi nama meja.", BrandingRules.tableNameError(""))
+        assertNotNull(BrandingRules.tableNameError("k".repeat(41)))
+        assertTrue(BrandingRules.tableNameError("k".repeat(41))!!.contains("40"))
+        assertNotNull(BrandingRules.tableNameError("A\u200B1")) // Cf refused like the server
+        assertNotNull(BrandingRules.tableNameError("A\u001B1")) // control refused
+        assertEquals(1, TextRules.length(String(Character.toChars(0x1F600)))) // length counts code points, so emoji names can't sneak past the cap
+    }
+
+    @Test fun addTableTrimsAndSendsEmptyId() {
+        val repo = FakeBranding(); val c = ctl(repo)
+        c.addTable("  Teras 3  ")
+        assertEquals(listOf("upsert::Teras 3:0:id1"), repo.calls)
+        assertEquals(2, repo.tableCalls) // reload after write
+        assertTrue(c.state.message.contains("Meja ditambahkan"))
+    }
+
+    @Test fun addTableRefusesInvalidNameBeforeNetwork() {
+        val repo = FakeBranding(); val c = ctl(repo)
+        c.addTable("   "); assertEquals("Isi nama meja.", c.state.formError); assertTrue(repo.calls.isEmpty())
+        c.addTable("k".repeat(41)); assertTrue(c.state.formError.contains("40")); assertTrue(repo.calls.isEmpty())
+    }
+
+    @Test fun renameTableSendsIdAndVersion() {
+        val repo = FakeBranding(); val c = ctl(repo)
+        c.renameTable(repo.tables[0], " Teras Utama ")
+        assertEquals(listOf("upsert:t1:Teras Utama:3:id1"), repo.calls)
+        assertEquals(2, repo.tableCalls)
+    }
+
+    @Test fun renameConflictReloadsWithMessage() {
+        val repo = FakeBranding().apply { fail = VersionConflict("x") }; val c = ctl(repo)
+        c.renameTable(repo.tables[0], "Teras")
+        assertTrue(c.state.message.contains("dimuat ulang")); assertEquals(2, repo.tableCalls); assertFalse(c.state.saving)
+    }
+
+    @Test fun cashierCannotAddOrRename() {
+        val repo = FakeBranding(); val c = ctl(repo, admin = false)
+        c.addTable("B9"); c.renameTable(repo.tables[0], "B9")
+        assertTrue(repo.calls.isEmpty()); assertTrue(c.state.message.isNotEmpty())
     }
 
     @Test fun qrisValidatesBeforeNetwork() {
@@ -157,6 +201,14 @@ class BrandingJsonTest {
         val t = TableQr("t1", "A1", true, null, 3)
         assertEquals(3, BrandingJson.setActivePayload(t, false).getLong("expected_version")); assertFalse(BrandingJson.setActivePayload(t, false).getBoolean("active"))
         assertEquals("t1", BrandingJson.regeneratePayload(t).getString("table_id"))
+    }
+
+    @Test fun upsertPayloadMatchesServerContract() {
+        val create = BrandingJson.upsertPayload("", "Teras 3", 0L)
+        assertEquals("", create.getString("id")); assertEquals("Teras 3", create.getString("name")); assertEquals("", create.getString("code"))
+        assertTrue(create.getBoolean("active")); assertEquals(0L, create.getLong("version"))
+        val rename = BrandingJson.upsertPayload("t1", "Baru", 3L)
+        assertEquals("t1", rename.getString("id")); assertEquals(3L, rename.getLong("version")); assertEquals("", rename.getString("code"))
     }
 
     @Test fun multipartHasFileAndMerchant() {

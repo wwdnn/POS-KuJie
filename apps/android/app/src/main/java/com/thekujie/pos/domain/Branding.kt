@@ -36,6 +36,7 @@ object BrandingRules {
     const val ADDRESS_ROWS = 4
     const val FOOTER_MAX = 200
     const val MERCHANT_MAX = 60
+    const val TABLE_NAME_MAX = 40
     const val QRIS_MAX_BYTES = 2 * 1024 * 1024
     const val LOGO_MAX_BYTES = 200 * 1024
 
@@ -64,6 +65,14 @@ object BrandingRules {
 
     /** Trims each address row and the whole field the way a person means it (no blank lines at the ends). */
     fun cleanAddress(raw: String): String = raw.replace("\r", "").split("\n").map(TextRules::trim).dropWhile { it.isEmpty() }.dropLastWhile { it.isEmpty() }.joinToString("\n")
+
+    /** Table name 1..40 code points, already trimmed; the name is printed raw on QR labels so control/Cf chars are refused. */
+    fun tableNameError(name: String): String? = when {
+        name.isEmpty() -> "Isi nama meja."
+        TextRules.length(name) > TABLE_NAME_MAX -> "Nama meja maksimal $TABLE_NAME_MAX karakter."
+        control(name, false) -> "Nama meja tidak boleh berisi karakter kontrol atau karakter tak terlihat."
+        else -> null
+    }
 
     fun merchantError(merchant: String, existing: String): String? = when {
         merchant.isEmpty() && existing.isEmpty() -> "Isi nama merchant QRIS."

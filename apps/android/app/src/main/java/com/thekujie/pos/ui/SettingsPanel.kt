@@ -504,6 +504,7 @@ class SettingsPanel(
             } else ui.text("QR belum ada, admin harus Buat ulang", 11, R.color.attention, 700).also { it.layoutParams = ui.lp(-1, -2) }
             val actions = mutableListOf<View>()
             if (b.admin) {
+                actions += outline("Ubah nama", "Ubah nama meja ${t.name}") { tableForm(t) }
                 if (matrix != null) actions += outline("Simpan QR", "Simpan QR meja ${t.name}") { saveQr(t.name, matrix) }
                 if (matrix != null && t.qrUrl != null) actions += outline("Cetak", "Cetak QR meja ${t.name}") { printer.printTableQr(t.name, t.qrUrl) }
                 actions += outline(if (t.active) "Nonaktifkan" else "Aktifkan", (if (t.active) "Nonaktifkan " else "Aktifkan ") + "meja ${t.name}", danger = t.active) {
@@ -515,7 +516,17 @@ class SettingsPanel(
             }
             ui.column(listRow("Meja ${t.name}", if (t.qrUrl == null) "Belum punya QR" else "Pindai dengan kamera ponsel", badge, actions), ui.row(qr).apply { gravity = Gravity.CENTER; setPadding(0, ui.px(8), 0, 0) })
         }
-        list(rows, "Belum ada meja.")
+        withAdd(list(rows, "Belum ada meja."), "Tambah meja", b.admin) { tableForm(null) }
+    }
+
+    /** Add ([table] null: server assigns id and QR) or rename a table. */
+    private fun tableForm(table: com.thekujie.pos.domain.TableQr?) {
+        val name = field("Contoh: A1", "Nama meja", table?.name.orEmpty())
+        name.filters = arrayOf(android.text.InputFilter { src, st, en, dest, ds, de ->
+            com.thekujie.pos.domain.TextRules.clip(src, st, en, com.thekujie.pos.domain.BrandingRules.TABLE_NAME_MAX - com.thekujie.pos.domain.TextRules.length(dest.subSequence(0, ds)) - com.thekujie.pos.domain.TextRules.length(dest.subSequence(de, dest.length))) })
+        open(if (table == null) "Tambah meja" else "Ubah nama meja", if (table == null) "Meja baru langsung punya QR untuk dicetak" else table.name, listOf(caption("Nama meja (maks 40)"), name), "Simpan", brand = true) {
+            if (table == null) branding.addTable(name.text.toString()) else branding.renameTable(table, name.text.toString())
+        }
     }
 
     private fun qris(): View = brandingGate("QRIS", "Gambar QRIS aktif untuk pembayaran") { b ->
