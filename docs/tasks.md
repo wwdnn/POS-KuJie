@@ -541,7 +541,7 @@ Acuan: tech-spec 7.5. Dependensi bersama: T020, T023, T057, T059. Urutan: T090, 
 
 - Area/layer: server tables/httpapi/postgres, Android Setting.
 - Dependensi: T057.
-- Pekerjaan: `qr_token` pada `cafe_tables`; `GET /staff/tables`; action `table.set_active` dan `table.regenerate_qr` admin saja dengan audit; bagian QR meja di Setting dengan daftar, status, cetak/unduh; web menolak QR nonaktif atau lama.
+- Pekerjaan: `qr_token` pada `cafe_tables`; `GET /staff/tables`; action `table.set_active` dan `table.regenerate_qr` admin saja dengan audit; bagian QR meja di Setting dengan daftar, status, cetak/unduh; tombol admin tambah meja dan ubah nama (`table.upsert`, create tanpa id/code, rename tidak mengganti QR); web menolak QR nonaktif atau lama.
 - Selesai: kasir hanya melihat; regenerasi membuat QR lama tidak berlaku.
 - Verifikasi: role matrix 403, regenerasi, web lookup QR lama, optimistic version, audit.
 - Rollback: kolom additive; bagian UI dapat disembunyikan, QR lama tetap berlaku.

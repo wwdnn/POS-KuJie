@@ -697,6 +697,7 @@ Keputusan Wildan, 11 November 2026: notifikasi lokal tanpa FCM, satu field ident
 - Batas nama kafe dan baris alamat: 32 karakter untuk 58 mm, 40 untuk 80 mm; karakter format Unicode (Cf) ditolak.
 - Env `QRIS_IMAGE_FILE` tetap sebagai fallback selama `qris_settings` kosong (tidak dihapus; T095 diubah: hapus setelah produksi mengunggah gambar).
 - Notifikasi: ledger `order_alerts` berstatus pending sampai notifikasi benar-benar tampil; lebih dari 3 pending diringkas jadi satu.
+- `table.upsert` menerima `id` kosong untuk meja baru (server membuat id dan QR token; `active` default true) dan `code` kosong untuk ubah nama tanpa mengganti QR tercetak; nama duplikat ditolak 400. UI Tambah/Ubah nama meja hanya admin.
 - Android mencetak logo struk dan QR meja lewat raster ESC/POS; gambar QRIS aktif tampil di tab QRIS dialog bayar POS.
 
 ## 8. Media menu
