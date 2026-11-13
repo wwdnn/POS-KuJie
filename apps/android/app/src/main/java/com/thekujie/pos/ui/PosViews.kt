@@ -302,3 +302,24 @@ class PosUi(val context: Context) {
         val images = Executors.newFixedThreadPool(2) { r -> Thread(r, "images").apply { isDaemon = true } }
     }
 }
+
+/** Fixed-size card grid: every card gets an exact cell, so re-measure after a resize is cache hits (weighted nested rows re-measured every card text ~5x per pass). */
+class CardGrid(context: android.content.Context, private val columns: Int, private val gap: Int, private val cardH: Int) : android.view.ViewGroup(context) {
+    private fun cellW(w: Int) = (w - gap * (columns - 1)) / columns
+    override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+        val w = MeasureSpec.getSize(widthSpec)
+        val cw = MeasureSpec.makeMeasureSpec(cellW(w), MeasureSpec.EXACTLY)
+        val ch = MeasureSpec.makeMeasureSpec(cardH, MeasureSpec.EXACTLY)
+        for (i in 0 until childCount) getChildAt(i).measure(cw, ch)
+        val rows = (childCount + columns - 1) / columns
+        setMeasuredDimension(w, if (rows == 0) 0 else rows * cardH + (rows - 1) * gap)
+    }
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val cw = cellW(r - l)
+        for (i in 0 until childCount) {
+            val x = (i % columns) * (cw + gap); val y = (i / columns) * (cardH + gap)
+            getChildAt(i).layout(x, y, x + cw, y + cardH)
+        }
+    }
+    override fun checkLayoutParams(p: LayoutParams?) = true
+}

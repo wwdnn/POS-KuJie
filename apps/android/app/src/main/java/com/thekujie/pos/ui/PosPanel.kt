@@ -72,7 +72,25 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
 
     private var chipRow: View? = null
 
-    private fun refreshGrid() { val state = lastState ?: return; val view = grid(state); gridHolder.removeAllViews(); gridHolder.addView(view, ui.lp(-1, -2)) }
+    private fun refreshGrid() { val state = lastState ?: return; val view = grid(state); gridHolder.removeAllViews(); gridHolder.addView(view, ui.lp(-1, -2)); gridHolder.post { warmCompact(state) } }
+
+    private var warmed: Any? = null
+    /** Keyboard flips the grid to compact cards; build and text-measure that set in idle so the first focus finds it ready. */
+    private fun warmCompact(state: PosState) {
+        val key = state.catalog.items to state.catalog.categories
+        if (cardDp < MIN_CARD_DP || warmed == key || gridHolder.width == 0) return
+        warmed = key
+        android.os.Looper.myQueue().addIdleHandler {
+            if (!activity.isFinishing && lastState?.catalog?.items === state.catalog.items) {
+                val keep = cardDp; cardDp = COMPACT_CARD_DP
+                try {
+                    val w = (gridHolder.width - ui.px(ROW_GAP) * (columns - 1)) / columns
+                    filterMenu(state.catalog.items, state.catalog.categories, state.categoryId, "").forEach { cachedCard(it, state).measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(ui.px(COMPACT_CARD_DP), View.MeasureSpec.EXACTLY)) }
+                } finally { cardDp = keep }
+            }
+            false
+        }
+    }
 
     /** Mockup kc-head: session status chip lives in the top bar next to the account chip. */
     private fun placeHeaderChip(chip: View?) {
@@ -287,14 +305,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
             if (searching) empty.let { it as ViewGroup }.addView(ui.button("Hapus pencarian", 12, R.color.paper, R.color.leaf, radius = 13, padH = 16, padV = 12) { search.setText("") }.also { it.minHeight = ui.px(48) }, ui.lp(-2, -2, top = 12))
             grid.addView(empty, ui.lp(-1, -2))
         }
-        items.chunked(columns).forEachIndexed { r, rowItems ->
-            val row = ui.row(gravity = Gravity.TOP)
-            for (c in 0 until columns) {
-                val cell: View = rowItems.getOrNull(c)?.let { cachedCard(it, state) } ?: View(activity)
-                row.addView(cell, ui.lp(0, ui.px(cardDp), start = if (c == 0) 0 else COL_GAP, weight = 1f))
-            }
-            grid.addView(row, ui.lp(-1, -2, top = if (r == 0) 0 else ROW_GAP))
-        }
+        if (items.isNotEmpty()) grid.addView(CardGrid(activity, columns, ui.px(ROW_GAP), ui.px(cardDp)).also { g -> items.forEach { g.addView(cachedCard(it, state)) } }, ui.lp(-1, -2))
         return grid
     }
 
@@ -302,9 +313,10 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
     private val cards = HashMap<String, View>()
     private var cardsKey: Any? = null
     private fun cachedCard(entry: MenuEntry, state: PosState): View {
-        val key = listOf(state.catalog.items, state.catalog.categories, cardDp)
+        val key = listOf(state.catalog.items, state.catalog.categories)
         if (key != cardsKey) { cardsKey = key; cards.clear() }
-        val view = cards.getOrPut(entry.id) { card(entry, state) }
+        // Variant (text-only / tall) is part of the key so the keyboard resize flips between cached card sets instead of rebuilding them.
+        val view = cards.getOrPut("${entry.id}|${cardDp < MIN_CARD_DP}|${cardDp >= 125}") { card(entry, state) }
         (view.parent as? ViewGroup)?.removeView(view)
         return view
     }

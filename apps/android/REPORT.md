@@ -290,4 +290,11 @@ Putaran 3 (build `fast`, frame >16ms per langkah, ms):
 | tutup Bayar | 29-93 | 24-35 |
 Akar: (1) MainActivity tanpa `windowSoftInputMode` = adjustResize default, memicu relayout penuh shell+grid tiap keyboard; kini `adjustPan` (search tetap terlihat di atas keyboard, dicek screenshot). (2) PayDialog dibangun ~45ms di thread UI saat tap; kini dibangun+diukur di idle handler setelah dialog sebelumnya tertutup (`spare` + `prewarm`). Sisa: frame ~70-80ms sesekali saat buka Bayar (belum ditelusuri).
 
-Catatan: `adjustPan` pada MainActivity dicoba dan dibatalkan. Grid hasil search tertutup keyboard. Frame fokus search (~228 ms, adjustResize) tetap tersisa; frame buka Bayar kadang ~70 ms meski dialog sudah dibangun lebih dulu.
+Putaran 4 (build `fast`, 6 pengulangan fokus search; bukti trace Perfetto + Trace.beginSection sementara, sudah dibuang):
+| Langkah | Sebelum | Sesudah |
+|---|---|---|
+| fokus search + keyboard (adjustResize tetap) | 1 frame 183-263 ms (6/6) | 28-36 ms pada 5/6; 1 frame ~84 ms hanya pada fokus pertama setelah proses start |
+| buka Bayar | 1 frame 70-95 ms | belum beres (lihat bawah) |
+Akar fokus search (trace): keyboard mengubah tinggi grid, lalu `cardDp` berganti (97 -> 34dp, kartu ringkas) sehingga (a) `cards.clear()` membuang cache kartu dan 5 kartu dibangun ulang, (b) kartu dibungkus row weight bersarang `LinearLayout`, tiap TextView di-measure ~5x per pass (1000+ slice measure, TextView.makeNewLayout/StaticLayout). Perbaikan: cache kartu per varian (`id|textOnly|tall`), `CardGrid` (ViewGroup, sel ukuran EXACTLY) menggantikan row bersarang, set kartu ringkas dibangun+di-measure di idle (`warmCompact`). Sisa ~84 ms pada fokus pertama: measure 64 ms (cache teks dingin), tak ditelusuri lanjut.
+Dicoba dan gagal/dibuang: hanya cache varian = fokus 28-30 ms tapi frame pertama tetap ~180 ms; `adjustPan` (grid tertutup keyboard, ditolak aturan); menjadikan tinggi row tetap saja = tidak berubah (measure 350 ms, akar ada di lebar weight).
+Buka Bayar: trace (p1) satu frame 97 ms = measure 16 + `relayoutWindow first=true` 19 + measure 14 + layout + draw 5 pada Dialog.show (window add + measure ulang di bawah lebar window); `prewarm` hanya mengukur dengan lebar tetap sehingga measure ulang tak terhindar. Belum diperbaiki (batas waktu); ide: tunda show 1 frame / set ukuran window eksplisit sebelum show.
