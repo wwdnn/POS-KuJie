@@ -198,10 +198,10 @@ class SettingsPanel(
     }
 
     /** [perRow] > 0 wraps the actions into rows of equal-width buttons (narrow grid cards). */
-    private fun listRow(title: String, sub: String, badge: View, actions: List<View>, content: View? = null, perRow: Int = 0, more: View? = null): View = ui.column(
+    private fun listRow(title: String, sub: String, badge: View, actions: List<View>, content: View? = null, perRow: Int = 0, more: View? = null, badgeUnder: Boolean = false): View = ui.column(
         ui.row(
-            ui.column(ui.text(title, 13, R.color.ink, 800), ui.text(sub, 11, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 2) }).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
-            badge.also { it.layoutParams = ui.lp(-2, -2, start = 8) },
+            ui.column(ui.text(title, 13, R.color.ink, 800), if (badgeUnder) badge.also { it.layoutParams = ui.lp(-2, -2, top = 4) } else ui.text(sub, 11, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 2) }).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
+            *(if (badgeUnder) emptyList() else listOf(badge.also { it.layoutParams = ui.lp(-2, -2, start = 8) })).toTypedArray(),
             *listOfNotNull(more?.also { it.layoutParams = ui.lp(ui.px(48), ui.px(48), start = 4) }).toTypedArray(),
         ),
         *listOfNotNull(content?.also { it.layoutParams = ui.lp(-1, -2, top = 8) }).toTypedArray(),
@@ -580,7 +580,7 @@ class SettingsPanel(
                     if (t.active) confirm("Nonaktifkan meja ${t.name}?", "Pelanggan tidak bisa memesan dari meja ini sampai diaktifkan lagi.", "Nonaktifkan") { branding.setTableActive(t, false) } else branding.setTableActive(t, true)
                 }
             }
-            listRow("Meja ${t.name}", if (t.qrUrl == null) "Belum punya QR" else "Pindai dengan kamera ponsel", badge, actions, ui.row(qr).apply { gravity = Gravity.CENTER }, perRow = 2,
+            listRow("Meja ${t.name}", "", badge, actions, ui.row(qr).apply { gravity = Gravity.CENTER }, perRow = 2, badgeUnder = true,
                 more = if (secondary.isEmpty()) null else moreMenu("Aksi lain meja ${t.name}", secondary))
         }
         val sheet = b.tables.filter { it.active && it.qrUrl != null }.mapNotNull { t -> qrCache[t.qrUrl!!]?.let { t.name to it } }
