@@ -159,6 +159,7 @@ class MenuPanel(private val activity: Activity, private val controller: MenuCont
 
     private fun grid(state: MenuState): View {
         val shown = state.visible
+        if (shown.isEmpty() && !state.loaded) return ui.skeleton(4, 96)
         if (shown.isEmpty()) {
             val searching = state.query.isNotBlank()
             return ui.emptyState(if (searching) R.drawable.ic_search else R.drawable.ic_utensils, if (searching) "Menu tidak ditemukan" else "Belum ada menu",

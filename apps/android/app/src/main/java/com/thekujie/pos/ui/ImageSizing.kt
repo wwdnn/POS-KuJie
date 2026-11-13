@@ -24,6 +24,9 @@ object ImageSizing {
         val natural = media + CHROME_DP + TEXT_DP
         return minOf(natural, (areaDp - gapDp) / 2f).toInt()
     }
+    /** Money text size: [base] when [need] fits [avail], else shrunk to fit, never below 60% of [base]. */
+    fun fitSize(base: Float, avail: Float, need: Float): Float =
+        if (avail <= 0f || need <= avail) base else maxOf(base * 0.6f, base * avail / need * 0.98f)
     const val CHROME_DP = 8
     const val TEXT_DP = 38
 }

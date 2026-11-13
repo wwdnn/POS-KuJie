@@ -213,7 +213,7 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
         val head = ui.row(*(if (short) emptyArray() else arrayOf(title)), filters.also { it.layoutParams = ui.lp(-2, ui.px(48), start = if (short) 0 else 8) }, searchBox().also { it.layoutParams = ui.lp(0, ui.px(48), start = 8, weight = 1f) },
             periodToggle(state).also { it.layoutParams = ui.lp(-2, -2, start = 8) }, recap.also { it.layoutParams = ui.lp(-2, ui.px(48), start = 8) })
         val ledger = ui.column(headerRow()).apply { background = ui.shape(R.color.paper, radius = 0) }
-        if (rows.isEmpty()) ledger.addView(empty(state)) else rows.take(state.shown).forEach { ledger.addView(ledgerRow(it), ui.lp(-1, -2)) }
+        if (rows.isEmpty() && !state.loaded) ledger.addView(ui.skeleton(5).also { it.setPadding(ui.px(12), ui.px(12), ui.px(12), 0) }) else if (rows.isEmpty()) ledger.addView(empty(state)) else rows.take(state.shown).forEach { ledger.addView(ledgerRow(it), ui.lp(-1, -2)) }
         if (rows.size > state.shown) ledger.addView(ui.tall(ui.text("Muat lagi · ${rows.size - state.shown} tersisa", 12, R.color.leaf, 800, Gravity.CENTER).apply { setOnClickListener { controller.more() }; layoutParams = ui.lp(-1, ui.px(48)) }, fillWidth = true), ui.lp(-1, -2))
         // Mockup .fn-page .fn-historyarea: only the table scrolls; the header rows and card area stay pinned.
         val scroller = ScrollView(activity).apply { isFillViewport = true; isVerticalScrollBarEnabled = false; addView(ledger) }
@@ -518,7 +518,7 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
                 ui.row(ui.text(CashRules.placeName(a.id, state.places), 12, R.color.ink, 800).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
                     ui.money(if (a.inRp > 0) ui.rupiah(a.inRp) else "—", 12, R.color.leaf, 800, Gravity.END).also { it.layoutParams = ui.lp(ui.px(96), -2) },
                     ui.money(if (a.outRp > 0) ui.rupiah(a.outRp) else "—", 12, R.color.cash_amber, 800, Gravity.END).also { it.layoutParams = ui.lp(ui.px(96), -2) }),
-                ui.text("Seharusnya ${ui.rupiah(a.expectedRp)} · $counted", 10, R.color.muted).also { it.layoutParams = ui.lp(-1, -2, top = 3) },
+                ui.money("Seharusnya ${ui.rupiah(a.expectedRp)} · $counted", 10, R.color.muted, 400).also { it.layoutParams = ui.lp(-1, -2, top = 3) },
                 View(activity).apply { setBackgroundColor(ui.color(R.color.cash_history_line)); layoutParams = ui.lp(-1, 1, top = 9) },
             ).apply { setPadding(0, ui.px(9), 0, 0) }, ui.lp(-1, -2))
         }

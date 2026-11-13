@@ -60,11 +60,32 @@ class PosUi(val context: Context) {
     }
 
     /** Money text: one line, shrinks to fit (down to 60% of [size]) instead of wrapping. */
-    fun money(value: CharSequence, size: Number, @ColorRes color: Int, weight: Int = 400, gravity: Int = Gravity.START, lh: Float = 1.5f) =
-        text(value, size, color, weight, gravity, lh).apply {
+    fun money(value: CharSequence, size: Number, @ColorRes color: Int, weight: Int = 400, gravity: Int = Gravity.START, lh: Float = 1.5f): TextView {
+        val view = FitText(context)
+        view.apply {
+            text = value; textSize = sp(size); setTextColor(color(color)); this.gravity = gravity
+            typeface = font(weight); includeFontPadding = false
+            if (Build.VERSION.SDK_INT >= 28) lineHeight = px(size.toFloat() * lh)
             maxLines = 1; setHorizontallyScrolling(false)
-            setAutoSizeTextTypeUniformWithConfiguration((size.toFloat() * 0.6f).toInt().coerceAtLeast(8), size.toInt(), 1, android.util.TypedValue.COMPLEX_UNIT_SP)
         }
+        return view
+    }
+
+    /** One line; when the text is wider than its box, shrinks to fit (down to 60%) with a single measureText instead of autosize's repeated layouts. */
+    class FitText(context: Context) : TextView(context) {
+        private var base = 0f
+        override fun onMeasure(w: Int, h: Int) {
+            if (base == 0f) base = textSize
+            val mode = MeasureSpec.getMode(w)
+            if (mode != MeasureSpec.UNSPECIFIED) {
+                val avail = MeasureSpec.getSize(w) - compoundPaddingLeft - compoundPaddingRight
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, base)
+                val need = paint.measureText(text, 0, text.length)
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, ImageSizing.fitSize(base, avail.toFloat(), need))
+            }
+            super.onMeasure(w, h)
+        }
+    }
 
     fun row(vararg children: View, gravity: Int = Gravity.CENTER_VERTICAL) = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL; this.gravity = gravity; children.forEach(::addView)
@@ -274,6 +295,12 @@ class PosUi(val context: Context) {
         tile.addView(img, FrameLayout.LayoutParams(-1, -1))
         loadImage(imageUrl, img, onFail = { fallback() })
         return tile
+    }
+
+    /** Loading placeholder: [count] soft bars, static (no motion) so a slow first fetch does not read as an empty list. */
+    fun skeleton(count: Int, rowDp: Int = 56): View = column().apply {
+        contentDescription = "Memuat"; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        repeat(count) { addView(View(context).apply { background = shape(R.color.soft, radius = 13) }, lp(-1, px(rowDp), top = if (it == 0) 0 else 9)) }
     }
 
     fun emptyState(iconRes: Int, heading: String, message: String, minHeight: Int, small: Boolean = false): View = column(

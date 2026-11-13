@@ -146,7 +146,7 @@ class QueuePanel(
             setPadding(ui.px(13), ui.px(8), ui.px(13), ui.px(8)); visibility = if (compact) View.GONE else View.VISIBLE
         }
         val list = ui.column().apply { setPadding(0, ui.px(12), ui.px(3), ui.px(10)) }
-        if (state.entries.isEmpty()) list.addView(empty(R.drawable.ic_check_circle, "Antrean kosong", "Pesanan siap dikerjakan akan tampil di sini.", leaf = true), ui.lp(-1, ui.px(220)))
+        if (state.entries.isEmpty() && !state.loaded) list.addView(ui.skeleton(4, 64), ui.lp(-1, -2)) else if (state.entries.isEmpty()) list.addView(empty(R.drawable.ic_check_circle, "Antrean kosong", "Pesanan siap dikerjakan akan tampil di sini.", leaf = true), ui.lp(-1, ui.px(220)))
         state.entries.forEachIndexed { i, e -> list.addView(row(i, e, e.order.id == state.current?.order?.id), ui.lp(-1, -2, top = if (i == 0) 0 else 9)) }
         return ui.column(head.also { it.layoutParams = ui.lp(-1, -2) },
             labels.also { it.layoutParams = ui.lp(-1, -2, top = 4) },
@@ -463,7 +463,7 @@ class QueuePanel(
     private fun verifyDialog(order: QrisOrder): Dialog {
         val paid = order.paidRp
         val hero = ui.column(ui.text(order.code, 12, R.color.pos_blue), ui.money(ui.rupiah(order.remainingDueRp.coerceAtLeast(0)), 31, R.color.pos_blue, 900, lh = 1.2f).also { it.layoutParams = ui.lp(-2, -2, top = 4) },
-            ui.text(if (paid > 0) "Sisa pembayaran · sudah diterima ${ui.rupiah(paid)}" else "Total tagihan", 11, R.color.kq_hero_small).also { it.layoutParams = ui.lp(-2, -2, top = 4) }).apply {
+            ui.money(if (paid > 0) "Sisa pembayaran · sudah diterima ${ui.rupiah(paid)}" else "Total tagihan", 11, R.color.kq_hero_small, 400).also { it.layoutParams = ui.lp(-2, -2, top = 4) }).apply {
             background = ui.shape(R.color.kq_made_bg, R.color.kq_hero_line, 17); setPadding(ui.px(18), ui.px(16), ui.px(18), ui.px(16))
         }
         val notice = ui.row(ui.icon(R.drawable.ic_shield_check, R.color.pos_attention_text, 17), ui.text("Cocokkan nominal, waktu, dan referensi dengan penerimaan ShopeePay.", 10, R.color.pos_attention_text).also { it.layoutParams = ui.lp(0, -2, start = 7, weight = 1f) }, gravity = Gravity.TOP).apply {

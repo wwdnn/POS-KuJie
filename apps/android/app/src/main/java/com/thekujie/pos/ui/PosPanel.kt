@@ -337,7 +337,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         } else placeholder()
         if (!ok) art.addView(ui.text("Habis", 11, R.color.pos_red_text, 800, Gravity.CENTER, lh = 1.1f).apply { background = ui.shape(R.color.pos_red_bg, radius = 8); setPadding(ui.px(8), ui.px(3), ui.px(8), ui.px(3)) }, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.TOP).apply { setMargins(ui.px(6), ui.px(6), 0, 0) })
         // Plus: 36dp look inside a 48dp tap area at the photo's top-right corner.
-        if (ok && !textOnly) art.addView(ui.tall(ui.text("+", 20, R.color.paper, 900, Gravity.CENTER).apply { background = ui.shape(R.color.leaf, radius = 18).also { it.shape = GradientDrawable.OVAL }; layoutParams = ui.lp(ui.px(36), ui.px(36)); setOnClickListener { controller.openItem(entry) } }, gravity = Gravity.CENTER).also { it.contentDescription = "Tambah ${entry.name}" }, FrameLayout.LayoutParams(ui.px(48), ui.px(48), Gravity.END or Gravity.TOP))
+        if (ok && !textOnly) art.addView(ui.tall(ui.text("+", 20, R.color.paper, 900, Gravity.CENTER).apply { background = ui.shape(R.color.leaf, R.color.paper, 18, 2).also { it.shape = GradientDrawable.OVAL }; elevation = ui.px(2).toFloat(); layoutParams = ui.lp(ui.px(36), ui.px(36)); setOnClickListener { controller.openItem(entry) } }, gravity = Gravity.CENTER).also { it.contentDescription = "Tambah ${entry.name}" }, FrameLayout.LayoutParams(ui.px(48), ui.px(48), Gravity.END or Gravity.TOP))
         val card = if (textOnly) ui.row(ui.text(entry.name, 13, R.color.ink, 900, lh = 1.2f).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, ui.money(if (ok) ui.rupiah(entry.priceRp) else "Habis", 12, R.color.pos_price, 900, lh = 1.2f).also { it.layoutParams = ui.lp(-2, -2, start = 6) })
         else ui.column(
             art.also { it.layoutParams = ui.lp(-1, 0, weight = 1f) },
@@ -347,7 +347,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
             ).apply { setPadding(ui.px(4), ui.px(6), ui.px(4), ui.px(2)); layoutParams = ui.lp(-1, ui.px(ImageSizing.TEXT_DP)) },
         )
         return card.apply {
-            background = if (ok) ui.shape(R.color.paper, R.color.pos_card_line, 16) else GradientDrawable().apply { setColor(Color.parseColor("#E6E7DE")); cornerRadius = ui.px(16).toFloat() }
+            background = if (ok) ui.shape(R.color.paper, R.color.pos_card_line, 16) else GradientDrawable().apply { setColor(Color.parseColor("#E6E7DE")); cornerRadius = ui.px(16).toFloat(); setStroke(maxOf(1, ui.px(1)), ui.color(R.color.pos_card_line)) }
             if (textOnly) setPadding(ui.px(8), 0, ui.px(8), 0) else setPadding(ui.px(4), ui.px(4), ui.px(4), ui.px(4))
             layoutParams = ui.lp(0, ui.px(cardDp), weight = 1f)
             if (!ok) alpha = 0.7f
@@ -408,7 +408,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
             ).also { it.layoutParams = ui.lp(-1, -2, top = if (extras.childCount == 0) 0 else 6) },
         ).apply { setPadding(0, ui.px(4), 0, 0) } else ui.column(
             extras.also { it.layoutParams = ui.lp(-1, -2) },
-            totalBox.also { it.layoutParams = ui.lp(-1, -2, top = if (extras.childCount == 0) 0 else 8) },
+            totalBox.also { it.layoutParams = ui.lp(-1, -2, top = if (extras.childCount == 0) 0 else 6) },
             pay.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 10) },
         ).apply { setPadding(0, ui.px(10), 0, 0) }
         val bodyColumn = ui.column(

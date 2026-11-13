@@ -20,6 +20,12 @@ class ImageSizingTest {
         assertEquals(512, ImageSizing.bucket(366))
         assertEquals(128, ImageSizing.bucket(128))
     }
+    @Test fun fitSizeShrinksLongMoneyButNotBelowSixtyPercent() {
+        assertEquals(17f, ImageSizing.fitSize(17f, 100f, 90f), 0f)
+        assertEquals(17f, ImageSizing.fitSize(17f, 0f, 500f), 0f)
+        assertEquals(17f * 100f / 125f * 0.98f, ImageSizing.fitSize(17f, 100f, 125f), 0.001f)
+        assertEquals(17f * 0.6f, ImageSizing.fitSize(17f, 10f, 500f), 0.001f)
+    }
     @Test fun cardHeightIsFourThreeWhenRoomAndTwoRowsWhenNot() {
         // roomy: 150dp-wide card -> 4:3 media (106dp) + padding + text block, capped by two-row fit
         assertEquals(152, ImageSizing.cardHeightDp(150f, 400f, 8))

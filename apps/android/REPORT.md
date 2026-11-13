@@ -365,3 +365,17 @@ Perf scenario (frame ms):
 - Pos scenario A/B/C (build fast, 3 run): p90 A 34.7-37.6, B 33.0-36.3, C 36.9-41.6 ms; frame >100ms: satu outlier A 104.6 (run 2), run lain 0.
 - Tab pertama setelah proses baru (frame max ms, sebelum -> sesudah, 3 run): Riwayat 622 -> 253-273; Kas 389 -> 237-274; Antrean 290 -> 218-314; Menu 244 -> 191-208. Belum semua <100ms.
 - Akar: Riwayat membangun 20 baris (kini 8 awal + Muat lagi), Kas 25 baris (kini 10). Antrean dan Menu belum diprofil.
+
+### Poles putaran 4 (HP RR8RC0EWJ4R, build fast; bukti: scratch/polish4/)
+
+| Item | Status | Bukti / angka |
+|---|---|---|
+| 1 Tombol + kartu | Sebagian | + diberi ring putih 2dp + elevation 2dp; kartu Habis kini punya border `pos_card_line` sama dengan kartu aktif; tap 126px (48dp) tetap (bounds 581,497-707,623). Tidak ada foto di data dev, jadi keterbacaan di foto warna-warni TIDAK terbukti; hanya placeholder (pos1.png, final_pos.png) |
+| 2 Tab pertama <100ms | TIDAK tercapai | coldtabs 6x frame max (ms): Antrean 258-363, Menu 170-209, Kas 168-248, Riwayat 243-262 (f1..f6.json). Profil Trace sementara (dibuang): Antrean render pertama board 25ms (5 baris) + detail 40ms + dock 15ms + ctor 2ms; Menu build 10ms + grid 25-32ms. Total kerja build View ~80ms (Antrean) / ~40ms (Menu), sisanya inflate+measure/layout+draw pertama dan JIT/class load. Autosize `money` diganti `FitText` (satu measureText) tanpa hasil terukur. Akar tersisa: detail 40ms (banyak TextView+LayerDrawable per grup), dock 15ms, StaticLayout pertama kali per font; belum diperbaiki |
+| 3 Empty/loading | Sebagian | Empty state sudah ada di Menu, Riwayat, Antrean, Kas. Loading: skeleton statis (`PosUi.skeleton`) sebelum data pertama di Menu, Riwayat, Antrean, Kas. Tampilan skeleton tidak sempat difoto (fetch lokal terlalu cepat); hanya build/lint |
+| 4 Rupiah panjang | Terverifikasi di HP | Uji sementara lewat pengali nilai di `ui.rupiah` (dikembalikan, 0 sisa; DB dev tidak diubah). Satu baris tak terpotong: Riwayat Rp118.800.000 (long_h.png), Kas Rp22.728.600.000 (long_k.png), detail transaksi Rp97.200.000 (long_h2.png), kartu POS Rp151.200.000, Biaya takeaway/Total Rp10.800.000 (take.png). Antrean tak punya jumlah di layar; hero verifikasi dan baris Kas direkap kini pakai `ui.money`. Detail sesi dan struk pratinjau tidak diuji di HP |
+| 5 Spasi takeaway | Selesai (angka) | Jarak Biaya takeaway -> Total 8dp -> 6dp; bounds Biaya y817-848, Total y886 (take.png). Tidak ada ukuran di mockup untuk baris ini |
+| 6 Auto-refresh Antrean | Sebagian | POLL_MS 5s terbukti jalan di log server (GET /staff/orders tiap 5s). Pesanan reserve P-00021 dibuat lewat customer API (reserve, awaiting_kitchen) tapi tidak masuk dock Antrean karena dock memuat status awaiting_verification/reserve_paid saja; klaim bayar ditolak 409 (status awaiting_kitchen perlu `reserve.confirm` staf). Tampil-otomatis TIDAK terbukti; pesanan P-00021 tersisa di DB dev (tidak bisa dihapus lewat jalur sah) |
+| 7 Tes JVM | Selesai | `ImageSizingTest.fitSizeShrinksLongMoneyButNotBelowSixtyPercent` (logika `ImageSizing.fitSize`) |
+
+Gate: `:app:testDebugUnitTest :app:lintDebug :app:assembleRelease` rc=0 (setelah semua perubahan; instrumen dibuang). Keranjang kosong, mode Dine in, sesi Menerima pesanan.
