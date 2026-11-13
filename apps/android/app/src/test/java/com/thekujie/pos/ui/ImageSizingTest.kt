@@ -21,11 +21,11 @@ class ImageSizingTest {
         assertEquals(128, ImageSizing.bucket(128))
     }
     @Test fun cardHeightIsFourThreeWhenRoomAndTwoRowsWhenNot() {
-        // roomy: 150dp-wide card -> 4:3 media (105dp) + chrome, capped by two-row fit
-        assertEquals(114, ImageSizing.cardHeightDp(150f, 400f, 8))
+        // roomy: 150dp-wide card -> 4:3 media (106dp) + padding + text block, capped by two-row fit
+        assertEquals(152, ImageSizing.cardHeightDp(150f, 400f, 8))
         // 411dp window: area 210dp -> two full rows win
         assertEquals(101, ImageSizing.cardHeightDp(150f, 210f, 8))
         // media never exceeds the mockup 168dp cap
-        assertEquals(168 + ImageSizing.CHROME_DP, ImageSizing.cardHeightDp(400f, 2000f, 8))
+        assertEquals(168 + ImageSizing.CHROME_DP + ImageSizing.TEXT_DP, ImageSizing.cardHeightDp(400f, 2000f, 8))
     }
 }

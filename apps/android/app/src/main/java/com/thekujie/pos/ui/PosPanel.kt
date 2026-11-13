@@ -324,40 +324,28 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
     }
 
     private fun card(entry: MenuEntry, state: PosState): View {
-        val category = state.catalog.categories.find { it.id == entry.categoryId }?.name.orEmpty()
-        // Mockup .kc-art placeholders: drinks green (#e7edda), food tan (#eee7d6); art spans the card top.
-        val drink = !category.contains("makan", ignoreCase = true)
-        val artBg = if (drink) 0xFFE7EDDA.toInt() else ui.color(R.color.pos_art_bg)
-        val artIconColor = if (drink) 0xFF63804A.toInt() else ui.color(R.color.pos_art_icon)
-        val artIcon = if (drink) R.drawable.ic_coffee else R.drawable.ic_utensils
         val ok = entry.available && entry.active
         val textOnly = cardDp < MIN_CARD_DP
-        // Photo is the media; the icon is only for menus without a photo (or a failed load). Loading shows the soft block.
         val hasPhoto = entry.imageUrl.isNotEmpty()
-        val art = FrameLayout(activity).apply { background = GradientDrawable().apply { setColor(if (hasPhoto) ui.color(R.color.soft) else artBg); cornerRadius = ui.px(12).toFloat() } }
-        // Photo-first card: media fills the card (4:3 where height allows, else the 2-row fit) and name/price sit on a bottom scrim, so a 411dp-high screen still shows two full rows.
-        val name = ui.text(entry.name, 12, R.color.ink, 900, lh = 1.15f).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
-        val priceText = ui.money(ui.rupiah(entry.priceRp), 12, R.color.pos_price, 900, lh = 1.15f)
-        val price = ui.row(priceText, ui.spacer(), *(if (ok) emptyArray() else arrayOf(ui.text("Habis", 11, R.color.pos_red_text, 800, Gravity.CENTER, lh = 1.1f).apply { background = ui.shape(R.color.pos_red_bg, radius = 8); setPadding(ui.px(8), ui.px(2), ui.px(8), ui.px(2)) })))
-        val caption = ui.column(name.also { it.layoutParams = ui.lp(-1, -2) }, price.also { it.layoutParams = ui.lp(-1, -2, top = 1) }).apply {
-            setPadding(ui.px(8), ui.px(26), ui.px(8), ui.px(6))
-        }
-        // Scrim + white text only once the photo is really on screen; no photo / failed load keeps the dark-on-tint placeholder.
-        fun onPhotoText() {
-            name.setTextColor(Color.WHITE); priceText.setTextColor(Color.WHITE)
-            name.setShadowLayer(ui.px(3).toFloat(), 0f, ui.px(1).toFloat(), 0xE6000000.toInt()); priceText.setShadowLayer(ui.px(3).toFloat(), 0f, ui.px(1).toFloat(), 0xE6000000.toInt())
-            caption.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x00000000, 0x99000000.toInt(), 0xE6000000.toInt())).apply { cornerRadii = floatArrayOf(0f, 0f, 0f, 0f, ui.px(12).toFloat(), ui.px(12).toFloat(), ui.px(12).toFloat(), ui.px(12).toFloat()) }
-        }
+        // Photo-first: media fills the card top, one clean name/price block below. Overlays: one small + (when orderable) and Habis (only when sold out).
+        val art = FrameLayout(activity).apply { background = GradientDrawable().apply { setColor(ui.color(R.color.soft)); cornerRadius = ui.px(12).toFloat() } }
+        fun placeholder() = art.addView(icon(R.drawable.ic_utensils, R.color.muted, 24), 0, FrameLayout.LayoutParams(ui.px(24), ui.px(24), Gravity.CENTER))
         if (hasPhoto) {
             val photo = ImageView(activity).apply { scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true; outlineProvider = ui.roundOutline(12); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
             art.addView(photo, 0, FrameLayout.LayoutParams(-1, -1))
-            ui.loadImage(entry.imageUrl, photo, onFail = { art.background = GradientDrawable().apply { setColor(artBg); cornerRadius = ui.px(12).toFloat() }; art.addView(icon(artIcon, R.color.leaf, 28).apply { setColorFilter(artIconColor) }, 0, FrameLayout.LayoutParams(ui.px(28), ui.px(28), Gravity.CENTER)) }, onLoaded = { onPhotoText() })
-        } else art.addView(icon(artIcon, R.color.leaf, 28).apply { setColorFilter(artIconColor) }, 0, FrameLayout.LayoutParams(ui.px(28), ui.px(28), Gravity.CENTER))
-        art.addView(caption, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
-        // Plus: 32dp look, 48dp tap area, top-right of the media so it never covers the price.
-        if (ok && !textOnly) art.addView(ui.tall(ui.text("+", 20, R.color.paper, 900, Gravity.CENTER).apply { background = ui.shape(R.color.leaf, radius = 16).also { it.shape = GradientDrawable.OVAL }; layoutParams = ui.lp(ui.px(32), ui.px(32)); setOnClickListener { controller.openItem(entry) } }, gravity = Gravity.CENTER).also { it.contentDescription = "Tambah ${entry.name}" }, FrameLayout.LayoutParams(ui.px(48), ui.px(48), Gravity.END or Gravity.TOP))
+            ui.loadImage(entry.imageUrl, photo, onFail = { placeholder() }, onLoaded = {})
+        } else placeholder()
+        if (!ok) art.addView(ui.text("Habis", 11, R.color.pos_red_text, 800, Gravity.CENTER, lh = 1.1f).apply { background = ui.shape(R.color.pos_red_bg, radius = 8); setPadding(ui.px(8), ui.px(3), ui.px(8), ui.px(3)) }, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.TOP).apply { setMargins(ui.px(6), ui.px(6), 0, 0) })
+        // Plus: 36dp look inside a 48dp tap area at the photo's top-right corner.
+        if (ok && !textOnly) art.addView(ui.tall(ui.text("+", 20, R.color.paper, 900, Gravity.CENTER).apply { background = ui.shape(R.color.leaf, radius = 18).also { it.shape = GradientDrawable.OVAL }; layoutParams = ui.lp(ui.px(36), ui.px(36)); setOnClickListener { controller.openItem(entry) } }, gravity = Gravity.CENTER).also { it.contentDescription = "Tambah ${entry.name}" }, FrameLayout.LayoutParams(ui.px(48), ui.px(48), Gravity.END or Gravity.TOP))
         val card = if (textOnly) ui.row(ui.text(entry.name, 13, R.color.ink, 900, lh = 1.2f).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, ui.money(if (ok) ui.rupiah(entry.priceRp) else "Habis", 12, R.color.pos_price, 900, lh = 1.2f).also { it.layoutParams = ui.lp(-2, -2, start = 6) })
-        else ui.column(art.also { it.layoutParams = ui.lp(-1, 0, weight = 1f) })
+        else ui.column(
+            art.also { it.layoutParams = ui.lp(-1, 0, weight = 1f) },
+            ui.column(
+                ui.text(entry.name, 13, R.color.ink, 900, lh = 1.15f).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }.also { it.layoutParams = ui.lp(-1, -2) },
+                ui.money(ui.rupiah(entry.priceRp), 13, R.color.pos_price, 900, lh = 1.15f).also { it.layoutParams = ui.lp(-1, -2, top = 2) },
+            ).apply { setPadding(ui.px(4), ui.px(6), ui.px(4), ui.px(2)); layoutParams = ui.lp(-1, ui.px(ImageSizing.TEXT_DP)) },
+        )
         return card.apply {
             background = if (ok) ui.shape(R.color.paper, R.color.pos_card_line, 16) else GradientDrawable().apply { setColor(Color.parseColor("#E6E7DE")); cornerRadius = ui.px(16).toFloat() }
             if (textOnly) setPadding(ui.px(8), 0, ui.px(8), 0) else setPadding(ui.px(4), ui.px(4), ui.px(4), ui.px(4))
@@ -445,8 +433,10 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
     }
 
     private fun lineView(index: Int, line: com.thekujie.pos.domain.PosRules.CartLine): View {
+        val imageUrl = controller.state.catalog.items.find { it.id == line.menuId }?.imageUrl.orEmpty()
         val title = ui.row(
-            ui.text(line.name, 13, R.color.ink, 700).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
+            *(if (imageUrl.isEmpty()) emptyArray() else arrayOf(ui.photoTile(imageUrl, 48, 48, 12, R.drawable.ic_utensils, R.color.muted))),
+            ui.text(line.name, 13, R.color.ink, 700).also { it.layoutParams = ui.lp(0, -2, start = if (imageUrl.isEmpty()) 0 else 10, weight = 1f) },
             ui.money(ui.rupiah(line.lineTotalRp), 12, R.color.ink, 700),
         )
         val note = listOf(line.optionLabel, line.notes).filter { it.isNotEmpty() }.joinToString(" · ")
@@ -619,8 +609,8 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
             groups = state.groupsOf(draft.entry)
             val category = state.catalog.categories.find { it.id == draft.entry.categoryId }?.name.orEmpty()
             val heading = ui.row(
-                ui.photoTile(draft.entry.imageUrl, 40, 40, 12, R.drawable.ic_utensils, R.color.pos_session_text),
-                ui.text(draft.entry.name, 20, R.color.ink, 900).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }.also { it.layoutParams = ui.lp(-2, -2, start = 10) },
+                *(if (draft.entry.imageUrl.isEmpty()) emptyArray() else arrayOf(ui.photoTile(draft.entry.imageUrl, 48, 48, 12, R.drawable.ic_utensils, R.color.muted))),
+                ui.text(draft.entry.name, 20, R.color.ink, 900).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }.also { it.layoutParams = ui.lp(-2, -2, start = if (draft.entry.imageUrl.isEmpty()) 0 else 10) },
                 ui.text("$category · ${ui.rupiah(draft.entry.priceRp)} / porsi", 12, R.color.muted).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }.also { it.layoutParams = ui.lp(0, -2, start = 10, weight = 1f) },
                 gravity = Gravity.CENTER_VERTICAL,
             )

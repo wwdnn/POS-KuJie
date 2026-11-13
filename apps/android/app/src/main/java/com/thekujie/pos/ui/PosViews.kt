@@ -267,7 +267,7 @@ class PosUi(val context: Context) {
     /** Small photo tile (CENTER_CROP, rounded clip) with the icon only when there is no photo or it fails to load. */
     fun photoTile(imageUrl: String, wDp: Int, hDp: Int, radius: Int, iconRes: Int, @ColorRes iconColor: Int): View {
         val tile = FrameLayout(context).apply { layoutParams = lp(px(wDp), px(hDp)) }
-        fun fallback() { tile.background = shape(R.color.paper, R.color.line, radius, 1.5f); tile.addView(icon(iconRes, iconColor, 22), 0, FrameLayout.LayoutParams(px(22), px(22), Gravity.CENTER)) }
+        fun fallback() { tile.background = shape(R.color.soft, radius = radius); tile.addView(icon(iconRes, iconColor, 22), 0, FrameLayout.LayoutParams(px(22), px(22), Gravity.CENTER)) }
         if (imageUrl.isEmpty()) { fallback(); return tile }
         tile.background = shape(R.color.soft, radius = radius)
         val img = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true; outlineProvider = roundOutline(radius) }

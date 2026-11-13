@@ -175,13 +175,12 @@ class MenuPanel(private val activity: Activity, private val controller: MenuCont
     }
 
     private fun photo(entry: MenuEntry, state: MenuState, widthDp: Int, heightDp: Int, radius: Int, gray: Boolean = false): View {
-        // Same fallback as the cashier cards: drinks get the cup on green, food the utensils on tan.
-        val drink = !state.catalog.categories.find { it.id == entry.categoryId }?.name.orEmpty().contains("makan", ignoreCase = true)
+        // One neutral placeholder style everywhere (matches the cashier cards).
         val hasPhoto = entry.imageUrl.isNotEmpty()
-        val fallbackBg = if (drink) R.color.menu_art_drink_bg else R.color.pos_art_bg
-        val art = FrameLayout(activity).apply { background = ui.shape(if (hasPhoto) R.color.soft else fallbackBg, radius = radius) }
+        val fallbackBg = R.color.soft
+        val art = FrameLayout(activity).apply { background = ui.shape(R.color.soft, radius = radius) }
         val iconSize = if (heightDp < 50) 22 else 28
-        fun placeholder() = art.addView(ui.icon(if (drink) R.drawable.ic_coffee else R.drawable.ic_utensils, if (drink) R.color.menu_art_drink_icon else R.color.pos_art_icon, iconSize), 0, FrameLayout.LayoutParams(ui.px(iconSize), ui.px(iconSize), Gravity.CENTER))
+        fun placeholder() = art.addView(ui.icon(R.drawable.ic_utensils, R.color.muted, iconSize), 0, FrameLayout.LayoutParams(ui.px(iconSize), ui.px(iconSize), Gravity.CENTER))
         if (hasPhoto) {
             val img = ImageView(activity).apply { scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true; outlineProvider = ui.roundOutline(radius); if (gray) alpha = 0.6f }
             art.addView(img, FrameLayout.LayoutParams(-1, -1))
@@ -292,8 +291,7 @@ class MenuPanel(private val activity: Activity, private val controller: MenuCont
         val photoW = if (compact) 240 else 290
         val photoH = minOf(if (compact) 300 else 340, gridH)
         val art = FrameLayout(activity).apply { addView(photo(entry, state, 0, photoH, 17).also { it.layoutParams = FrameLayout.LayoutParams(-1, ui.px(photoH)) })
-            addView(ui.text("Foto menu", 10, R.color.menu_photo_label_text).apply { background = ui.shape(R.color.menu_photo_label_bg, radius = 7); setPadding(ui.px(9), ui.px(5), ui.px(9), ui.px(5)) },
-                FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply { marginStart = ui.px(12); bottomMargin = ui.px(12) }) }
+        }
         val pill = ui.text(if (!entry.active) "Nonaktif" else if (ok) "Tersedia" else "Habis", 10, if (ok) R.color.menu_pill_text else R.color.menu_amber_text, 800).apply {
             background = ui.shape(if (ok) R.color.menu_pill_bg else R.color.kq_amber_icon_bg, radius = 8); setPadding(ui.px(8), ui.px(5), ui.px(8), ui.px(5))
         }

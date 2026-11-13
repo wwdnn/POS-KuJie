@@ -142,5 +142,5 @@ class CashController(
         }
     }
 
-    companion object { const val PAGE = 25 }
+    companion object { const val PAGE = 10 }
 }

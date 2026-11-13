@@ -356,3 +356,12 @@ Perf scenario (frame ms):
 | B | 37.3 / 37.3 / 0 | 36.9 / 36.9 / 0 |
 | C (search) | 44.9 / 97.4 / 0 | 45.0 / 110.9 / 1 (run ulang 3x: p90 36.8-39.4, max 44.9-76.6, >100: 0) |
 | D (Bayar) | 123 / 147.7 / 6 | 128 / 142.8 / 6 (tidak disentuh) |
+
+### Kartu menu foto-first dan tab pertama (putaran 3)
+
+- Kartu POS: foto CENTER_CROP di atas (sudut 12dp, tanpa teks/scrim di foto), blok nama + harga satu baris di bawah (`ImageSizing.TEXT_DP` = 38dp), tombol + 36dp visual di area tap 48dp, badge Habis hanya bila habis, satu placeholder netral (ikon utensils di blok soft). Beda dari mockup `.kc-art`: tanpa overlay teks, tanpa warna per kategori.
+- Kelola menu, dialog item, keranjang: placeholder sama; label "Foto menu" di detail dibuang; dialog item tanpa foto tidak punya blok kosong; keranjang punya thumbnail 48dp hanya bila ada foto.
+- Foto uji landscape/portrait/square: lingkaran tetap bulat (center-crop, tidak gepeng). Menu uji dinonaktifkan lagi lewat UI.
+- Pos scenario A/B/C (build fast, 3 run): p90 A 34.7-37.6, B 33.0-36.3, C 36.9-41.6 ms; frame >100ms: satu outlier A 104.6 (run 2), run lain 0.
+- Tab pertama setelah proses baru (frame max ms, sebelum -> sesudah, 3 run): Riwayat 622 -> 253-273; Kas 389 -> 237-274; Antrean 290 -> 218-314; Menu 244 -> 191-208. Belum semua <100ms.
+- Akar: Riwayat membangun 20 baris (kini 8 awal + Muat lagi), Kas 25 baris (kini 10). Antrean dan Menu belum diprofil.

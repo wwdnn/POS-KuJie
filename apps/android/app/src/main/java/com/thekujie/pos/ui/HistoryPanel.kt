@@ -48,6 +48,7 @@ class HistoryPanel(
     private var issueDialog: Dialog? = null
     private var lastIssue = 0
     private var shown: HistoryDetail? = null
+    private var drawn = FIRST_ROWS
     private var error: TextView? = null
     private var lastDone = 0
     private var lastMessage = ""
@@ -136,8 +137,9 @@ class HistoryPanel(
             ui.spacer(), ui.text("${state.rows.size} transaksi", 11, R.color.muted),
         ).apply { setPadding(ui.px(15), ui.px(3), ui.px(15), ui.px(3)) }
         val list = ui.column().apply { background = ui.shape(R.color.paper) }
-        if (state.rows.isEmpty() && state.loaded) list.addView(empty(state)) else state.rows.forEach { list.addView(row(it), ui.lp(-1, -2)) }
-        if (state.nextCursor != null) list.addView(ui.tall(ui.text(if (state.loadingMore) "Memuat…" else "Muat lagi", 12, R.color.leaf, 800, Gravity.CENTER).apply { setOnClickListener { controller.more() }; layoutParams = ui.lp(-1, ui.px(48)) }, fillWidth = true), ui.lp(-1, -2))
+        if (state.rows.isEmpty() && state.loaded) list.addView(empty(state)) else state.rows.take(drawn).forEach { list.addView(row(it), ui.lp(-1, -2)) }
+        // Build only the first rows (a screen shows ~4); the rest of the fetched page is drawn on demand.
+        if (state.nextCursor != null || state.rows.size > drawn) list.addView(ui.tall(ui.text(if (state.loadingMore) "Memuat…" else "Muat lagi", 12, R.color.leaf, 800, Gravity.CENTER).apply { setOnClickListener { if (state.rows.size > drawn) { drawn += FIRST_ROWS; render(controller.state) } else controller.more() }; layoutParams = ui.lp(-1, ui.px(48)) }, fillWidth = true), ui.lp(-1, -2))
         val scroll = ScrollView(activity).apply { isVerticalScrollBarEnabled = false; addView(list) }
         rows = scroll
         toolbarView = toolbar; headerView = headerRow()
@@ -342,4 +344,6 @@ class HistoryPanel(
         issueDialog?.dismiss()
         issueDialog = ui.dialog(body, 520).also { it.show() }
     }
+
+    private companion object { const val FIRST_ROWS = 8 }
 }

@@ -18,11 +18,12 @@ object ImageSizing {
     /** Byte budget: 1/8 of the heap, at most 16 MB, at least 1 MB. */
     fun cacheBytes(maxHeap: Long): Int = (maxHeap / 8).coerceIn(1L * 1024 * 1024, MAX_CACHE.toLong()).toInt()
 
-    /** Mockup .kc-art: 4:3 media, max 168dp. Card = 4:3 media + [CHROME_DP] padding (text overlays the photo); shrinks so two rows always fit [areaDp]. */
+    /** Photo-first card: 4:3 media (max 168dp) + [CHROME_DP] padding + [TEXT_DP] name/price block below the photo; shrinks so two rows always fit [areaDp]. */
     fun cardHeightDp(cardWidthDp: Float, areaDp: Float, gapDp: Int): Int {
         val media = minOf((cardWidthDp - 8f) * 3f / 4f, 168f)
-        val natural = media + CHROME_DP
+        val natural = media + CHROME_DP + TEXT_DP
         return minOf(natural, (areaDp - gapDp) / 2f).toInt()
     }
     const val CHROME_DP = 8
+    const val TEXT_DP = 38
 }
