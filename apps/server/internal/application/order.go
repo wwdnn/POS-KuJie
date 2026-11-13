@@ -73,14 +73,14 @@ func NewOrderService(transactions TransactionRunner, repository OrderRepository)
 
 func (s *OrderService) Create(ctx context.Context, command CreateOrderCommand) (result domain.Order, err error) {
 	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
-		// Jalur meja hanya dine_in/takeaway; reserve punya pintu masuk sendiri (FR84).
+		// Sesi meja hanya dine_in/takeaway; sesi reserve (tanpa meja) hanya reserve (FR84).
 		switch {
 		case command.OrderID == "" || command.CustomerSessionID == "":
 			return ErrInvalidOrder
 		case len(command.Items) == 0:
 			return InvalidOrder("Pesanan harus berisi minimal satu menu.")
-		case command.ServiceType != domain.DineIn && command.ServiceType != domain.Takeaway:
-			return InvalidOrder("Jenis layanan harus dine_in atau takeaway.")
+		case command.ServiceType != domain.DineIn && command.ServiceType != domain.Takeaway && command.ServiceType != domain.Reserve:
+			return InvalidOrder("Jenis layanan harus dine_in, takeaway, atau reserve.")
 		}
 		if existing, err := s.repository.ExistingOrder(ctx, command.OrderID, command.CustomerSessionID); err != nil {
 			return err
@@ -98,6 +98,9 @@ func (s *OrderService) Create(ctx context.Context, command CreateOrderCommand) (
 		if err != nil {
 			return err
 		}
+		if (tableID == "") != (command.ServiceType == domain.Reserve) {
+			return InvalidOrder("Jenis layanan tidak cocok dengan jalur masuk (QR meja atau tautan reserve).")
+		}
 		// Two tabs sending the same key at once: the loser waited on the lock
 		// above, so the winner's order is visible now and is returned as a retry.
 		if existing, err := s.repository.ExistingOrder(ctx, command.OrderID, command.CustomerSessionID); err != nil {
@@ -110,7 +113,10 @@ func (s *OrderService) Create(ctx context.Context, command CreateOrderCommand) (
 		} else if unpaid != "" {
 			return ErrActiveUnpaidOrder
 		}
-		order := domain.Order{ID: command.OrderID, CustomerSessionID: command.CustomerSessionID, OperationalSessionID: session.ID, Table: &domain.Table{ID: tableID}, ServiceType: command.ServiceType, Status: domain.OrderAwaitingPayment, Payment: domain.PaymentUnpaid, Version: 1, SubmissionHash: command.RequestHash}
+		order := domain.Order{ID: command.OrderID, CustomerSessionID: command.CustomerSessionID, OperationalSessionID: session.ID, ServiceType: command.ServiceType, Status: domain.OrderAwaitingPayment, Payment: domain.PaymentUnpaid, Version: 1, SubmissionHash: command.RequestHash}
+		if tableID != "" {
+			order.Table = &domain.Table{ID: tableID}
+		}
 		if command.ServiceType == domain.Takeaway {
 			if order.TakeawayFeeRp, err = s.repository.TakeawayFee(ctx); err != nil {
 				return err
@@ -169,8 +175,13 @@ func (s *OrderService) Create(ctx context.Context, command CreateOrderCommand) (
 			return err
 		}
 		now := command.Now.UTC()
-		order.Checkout = domain.Checkout{Activated: true, StartedAt: now, DeadlineAt: now.Add(15 * time.Minute)}
 		order.AccessUntil = now.Add(5 * time.Hour)
+		if command.ServiceType == domain.Reserve {
+			// FR19: no payment window until the kitchen confirms (ConfirmReserve starts it).
+			order.Status = domain.OrderAwaitingKitchen
+		} else {
+			order.Checkout = domain.Checkout{Activated: true, StartedAt: now, DeadlineAt: now.Add(15 * time.Minute)}
+		}
 		if err := s.repository.SaveOrder(ctx, order); err != nil {
 			return err
 		}

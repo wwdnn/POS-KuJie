@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/thekujie/server/internal/application"
@@ -59,6 +60,12 @@ func (r *DispatchRepository) DispatchesForOrder(ctx context.Context, orderID str
 	return dispatches, rows.Err()
 }
 
+func (r *DispatchRepository) PaperNumberUsed(ctx context.Context, code string) (used bool, err error) {
+	err = r.transactions.QueryRow(ctx, `select exists(select 1 from emergency_notes e where upper(btrim(e.original_order_code))=upper(btrim($1))
+		and coalesce(e.operational_session_id,'')=coalesce((select id from operational_sessions where status<>'closed' order by opened_at desc limit 1),''))`, code).Scan(&used)
+	return
+}
+
 func (r *DispatchRepository) ExistingNote(ctx context.Context, noteID string) (*domain.EmergencyNote, error) {
 	var note domain.EmergencyNote
 	err := r.transactions.QueryRow(ctx, `select id,original_order_code,coalesce(match_order_id,''),items,created_by,coalesce(operational_session_id,''),created_at
@@ -75,8 +82,12 @@ func (r *DispatchRepository) ExistingNote(ctx context.Context, noteID string) (*
 
 func (r *DispatchRepository) SaveNote(ctx context.Context, note domain.EmergencyNote) error {
 	_, err := r.transactions.Exec(ctx, `insert into emergency_notes(id,original_order_code,match_order_id,items,created_by,operational_session_id,created_at)
-		values($1,$2,nullif($3,''),$4,$5,nullif($6,''),$7)`,
+		values($1,$2,nullif($3,''),$4,$5,coalesce(nullif($6,''),(select id from operational_sessions where status<>'closed' order by opened_at desc limit 1)),$7)`,
 		note.ID, note.OrderCode, note.MatchOrderID, note.Items, note.CreatedBy, note.SessionID, note.CreatedAt)
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) && pg.Code == "23505" { // emergency_notes_paper_number_uq
+		return application.ErrPaperNumberUsed
+	}
 	return err
 }
 

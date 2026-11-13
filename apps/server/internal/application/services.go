@@ -23,6 +23,8 @@ type Services struct {
 	Outbox             *OutboxService
 	Payment            *PaymentService
 	Query              *QueryService
+	Reserve            *ReserveService
+	Quarantine         *QuarantineService
 	Refund             *RefundService
 	Settings           *SettingsService
 	Sync               *SyncService

@@ -633,6 +633,11 @@ Down migration tidak menghapus fakta transaksi. Rollback binary hanya jika schem
 ### 7.2 Perubahan kontrak pelanggan
 
 - `POST /customer/sessions`: membuat/melanjutkan sesi cookie browser, tidak mencari sesi berdasarkan meja.
+- `POST /customer/sessions` body `{"table_id":"T1"}` (QR meja) atau `{"entry":"reserve"}` (tautan umum reserve, tanpa meja, FR84); keduanya/tidak satupun = 400. Sesi meja hanya `dine_in`/`takeaway`, sesi reserve hanya `reserve` (selain itu 400). Order reserve: tanpa meja, status `awaiting_kitchen`, tanpa `checkout` dan tanpa instruksi QRIS, klaim bayar 409 (FR19).
+- Staff action `reserve.confirm` `{order_id, expected_version, unavailable_item_ids[]}` (kasir/admin, FR20): kosong -> `awaiting_payment` + checkout 15 mnt; sebagian -> baris dibuang, total dihitung ulang (catatan di `reserve_unavailable_items`); semua -> `cancelled`. Error: 409 `VERSION_CONFLICT`/`NOT_AWAITING_KITCHEN`, 400 id baris tak dikenal.
+- `GET /staff/reserves?q=<prefix kode>&cursor=&limit=`: reserve `reserve_paid` belum dilepas, terlama dulu, cursor keyset (FR25). Rilis tetap `reserve.release`.
+- `sync/push`: aksi dengan `occurred_at` > server+5 menit -> outcome `quarantined` (`code: CLOCK_AHEAD`, tidak diterapkan, `durably_archived:true`) (FR96). Admin: `GET /staff/sync/quarantine?status=quarantined|approved|rejected` dan aksi online `sync.resolve_quarantine` `{action_id, decision: approved|rejected, note}` (409 `ALREADY_RESOLVED`, 404 `NOT_FOUND`). Keputusan hanya dicatat, aksi tidak diputar ulang.
+- Nomor kertas (`emergency.match_note`) unik per sesi operasional, tanpa beda huruf besar/spasi tepi; duplikat via sync -> outcome `conflict` `code: PAPER_NUMBER_USED`. Cek awal: `GET /staff/paper-numbers/{code}` -> `{code, used}`.
 - `POST /customer/orders`: wajib Idempotency-Key/submission ID tetap.
 - `GET /customer/submissions/{id}`: memastikan hasil kiriman tidak pasti.
 - `POST /customer/orders/{id}/payment-claims`: idempotent.

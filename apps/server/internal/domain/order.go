@@ -5,6 +5,8 @@ import "time"
 type OrderStatus string
 
 const (
+	// OrderAwaitingKitchen: a reserve order waits for the kitchen to confirm item availability before the guest is asked to pay (FR19, FR20).
+	OrderAwaitingKitchen      OrderStatus = "awaiting_kitchen"
 	OrderAwaitingPayment      OrderStatus = "awaiting_payment"
 	OrderAwaitingVerification OrderStatus = "awaiting_verification"
 	OrderExpired              OrderStatus = "expired"

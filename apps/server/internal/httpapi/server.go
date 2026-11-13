@@ -287,6 +287,12 @@ func (a *API) action(w http.ResponseWriter, r *http.Request) {
 			problem(w, 409, "VERSION_CONFLICT", "Data berubah", "Muat data terbaru lalu ulangi dengan ID aksi baru.")
 		case errors.Is(err, application.ErrInvalidCatalog), errors.Is(err, application.ErrInvalidAction), errors.Is(err, application.ErrInvalidOrder):
 			problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Periksa isi aksi.")
+		case errors.Is(err, application.ErrQuarantineNotFound):
+			problem(w, 404, "NOT_FOUND", "Aksi tidak ditemukan", "Aksi karantina tidak ada.")
+		case errors.Is(err, application.ErrQuarantineResolved):
+			problem(w, 409, "ALREADY_RESOLVED", "Sudah diputuskan", "Aksi karantina sudah diputuskan.")
+		case errors.Is(err, application.ErrNotAwaitingKitchen):
+			problem(w, 409, "NOT_AWAITING_KITCHEN", "Bukan reserve menunggu dapur", "Pesanan bukan reserve yang menunggu konfirmasi dapur.")
 		case errors.Is(err, application.ErrNotReserve):
 			problem(w, 409, "NOT_RESERVE", "Bukan reserve lunas", "Pesanan bukan reserve yang sudah lunas dan menunggu dilepas.")
 		case errors.Is(err, application.ErrAccountExists):
@@ -321,8 +327,8 @@ func (a *API) action(w http.ResponseWriter, r *http.Request) {
 // true = cashier allowed, false = admin only. Keep in step with applyStaffAction.
 var staffActionCashier = map[string]bool{
 	"session.open": true, "session.stop_orders": true, "session.resume_orders": true, "session.close": true,
-	"reserve.release": true, "order.create_qris_sale": true, "menu.set_availability": true,
-	"cash.create_account": false, "catalog.set_menu_active": false, "catalog.copy_option_group": false,
+	"reserve.release": true, "reserve.confirm": true, "order.create_qris_sale": true, "menu.set_availability": true,
+	"cash.create_account": false, "sync.resolve_quarantine": false, "catalog.set_menu_active": false, "catalog.copy_option_group": false,
 	"catalog.upsert_category": false, "catalog.upsert_work_group": false, "catalog.upsert_menu": false,
 	"catalog.upsert_option_group": false, "table.set_active": false, "table.regenerate_qr": false,
 	"table.upsert": false, "settings.update_rounding": false, "group.ticket_update": false,
@@ -410,6 +416,29 @@ func (a *API) applyStaffAction(ctx context.Context, u domain.StaffUser, actionTy
 			return nil, application.ErrInvalidAction
 		}
 		return marshalResult(a.services.Payment.ReleaseReserve(ctx, p.OrderID, p.ExpectedVersion))
+	case "reserve.confirm": // FR20: kitchen confirms item availability, or lists the unavailable lines
+		var p struct {
+			OrderID            string   `json:"order_id"`
+			ExpectedVersion    int64    `json:"expected_version"`
+			UnavailableItemIDs []string `json:"unavailable_item_ids"`
+		}
+		if err := json.Unmarshal(payload, &p); err != nil || p.OrderID == "" {
+			return nil, application.ErrInvalidAction
+		}
+		return marshalResult(a.services.Reserve.ConfirmReserve(ctx, application.ConfirmReserveCommand{
+			OrderID: p.OrderID, ExpectedVersion: p.ExpectedVersion, UnavailableItemIDs: p.UnavailableItemIDs,
+			ActorID: u.ID, At: time.Now().UTC(),
+		}))
+	case "sync.resolve_quarantine": // FR96: admin only (not in staffActionCashier)
+		var p struct {
+			ActionID string `json:"action_id"`
+			Decision string `json:"decision"`
+			Note     string `json:"note"`
+		}
+		if err := json.Unmarshal(payload, &p); err != nil || len(p.Note) > 500 {
+			return nil, application.ErrInvalidAction
+		}
+		return marshalResult(a.services.Quarantine.Resolve(ctx, p.ActionID, p.Decision, u.ID, p.Note, time.Now().UTC()))
 	case "cash.create_account":
 		var p struct {
 			AccountID string `json:"cash_account_id"`

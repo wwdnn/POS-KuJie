@@ -64,22 +64,26 @@ func CSRFTokenFor(token string) string {
 
 type NewCustomerSession struct {
 	SessionID string
-	TableID   string
+	TableID   string // "" only for a reserve session (FR84)
+	Reserve   bool
 	Token     string
 	At        time.Time
 }
 
 func (s *CustomerSessionService) Create(ctx context.Context, command NewCustomerSession) (result CustomerSession, err error) {
-	if command.SessionID == "" || command.TableID == "" || command.Token == "" {
+	// FR84: a table QR names its table; the general reserve link names none and never gets one.
+	if command.SessionID == "" || command.Token == "" || (command.TableID == "") != command.Reserve {
 		return CustomerSession{}, ErrInvalidOrder
 	}
 	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
-		exists, err := s.repository.TableExists(ctx, command.TableID)
-		if err != nil {
-			return err
-		}
-		if !exists {
-			return ErrTableNotFound
+		if !command.Reserve {
+			exists, err := s.repository.TableExists(ctx, command.TableID)
+			if err != nil {
+				return err
+			}
+			if !exists {
+				return ErrTableNotFound
+			}
 		}
 		at := command.At.UTC()
 		if err := s.repository.SaveSession(ctx, command.SessionID, command.TableID,

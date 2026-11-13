@@ -83,3 +83,12 @@ func (c *customerAPI) qrisImage(w http.ResponseWriter, r *http.Request) {
 	h.Set("ETag", `"`+mediaID+`"`)
 	http.ServeContent(w, r, "", time.Time{}, f)
 }
+
+// withPayment hides the QRIS while a reserve still waits for the kitchen (FR19):
+// the guest is only asked to pay after confirmation.
+func (a *API) withPayment(ctx context.Context, view application.CustomerOrderView) customerViewWithPayment {
+	if view.Order != nil && view.Order.Status == domain.OrderAwaitingKitchen {
+		return customerViewWithPayment{view, nil}
+	}
+	return customerViewWithPayment{view, a.instructions(ctx)}
+}

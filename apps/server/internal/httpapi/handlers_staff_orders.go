@@ -63,6 +63,9 @@ func (a *API) verifyQRIS(w http.ResponseWriter, r *http.Request) {
 func (a *API) mountStaffOrders(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/staff/orders", a.staffOrders)
 	mux.HandleFunc("GET /api/v1/staff/orders/{code}", a.staffOrderByCode)
+	mux.HandleFunc("GET /api/v1/staff/reserves", a.staffReserves)
+	mux.HandleFunc("GET /api/v1/staff/sync/quarantine", a.staffQuarantine)
+	mux.HandleFunc("GET /api/v1/staff/paper-numbers/{code}", a.paperNumber)
 }
 
 func (a *API) staffOrders(w http.ResponseWriter, r *http.Request) {
@@ -117,4 +120,67 @@ func (a *API) staffTransactions(w http.ResponseWriter, r *http.Request) {
 		out["next_cursor"] = signCursor(*next)
 	}
 	respond(w, r, 200, out)
+}
+
+// staffReserves is FR25: paid reserves still waiting to be released, oldest first.
+// Both roles read it; releasing stays the reserve.release action.
+func (a *API) staffReserves(w http.ResponseWriter, r *http.Request) {
+	if _, _, ok := a.auth(w, r); !ok {
+		return
+	}
+	limit, after, ok := pageParams(w, r)
+	if !ok {
+		return
+	}
+	rows, next, err := a.services.Reserve.PaidUnreleased(r.Context(), strings.TrimSpace(r.URL.Query().Get("q")), after, limit)
+	if err != nil {
+		a.logger.Error("reserves failed", "error", err)
+		problem(w, 500, "INTERNAL_ERROR", "Kesalahan server", "Daftar reserve tidak dapat dibaca.")
+		return
+	}
+	out := map[string]any{"items": rows, "next_cursor": nil}
+	if next != nil {
+		out["next_cursor"] = signCursor(*next)
+	}
+	respond(w, r, 200, out)
+}
+
+// staffQuarantine is FR96: archived-but-unapplied offline actions. Admin only.
+func (a *API) staffQuarantine(w http.ResponseWriter, r *http.Request) {
+	u, _, ok := a.auth(w, r)
+	if !ok {
+		return
+	}
+	if u.Role != domain.Admin {
+		problem(w, 403, "FORBIDDEN", "Dilarang", "Hanya admin.")
+		return
+	}
+	limit, after, ok := pageParams(w, r)
+	if !ok {
+		return
+	}
+	rows, next, err := a.services.Quarantine.List(r.Context(), r.URL.Query().Get("status"), after, limit)
+	if err != nil {
+		a.logger.Error("quarantine list failed", "error", err)
+		problem(w, 500, "INTERNAL_ERROR", "Kesalahan server", "Daftar karantina tidak dapat dibaca.")
+		return
+	}
+	out := map[string]any{"items": rows, "next_cursor": nil}
+	if next != nil {
+		out["next_cursor"] = signCursor(*next)
+	}
+	respond(w, r, 200, out)
+}
+
+// paperNumber lets the phone check a paper number online before writing a note (FR97).
+func (a *API) paperNumber(w http.ResponseWriter, r *http.Request) {
+	if _, _, ok := a.auth(w, r); !ok {
+		return
+	}
+	used, err := a.services.Dispatch.PaperNumberUsed(r.Context(), r.PathValue("code"))
+	if err != nil {
+		problem(w, 500, "INTERNAL_ERROR", "Kesalahan server", "Nomor kertas tidak dapat diperiksa.")
+		return
+	}
+	respond(w, r, 200, map[string]any{"code": strings.TrimSpace(r.PathValue("code")), "used": used})
 }

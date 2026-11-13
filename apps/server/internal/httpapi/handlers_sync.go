@@ -70,10 +70,17 @@ func (a *API) applySyncEnvelope(ctx context.Context, u domain.StaffUser, env syn
 	if env.ActionID == "" || env.Type == "" || len(env.Payload) == 0 || env.OccurredAt.IsZero() {
 		return application.SyncOutcome{ActionID: env.ActionID, Outcome: "rejected", DurablyArchived: true, Code: "INVALID_INPUT"}
 	}
+	now := time.Now().UTC()
+	if env.OccurredAt.After(now.Add(application.MaxClockSkew)) { // FR96: archived, not applied
+		if err := a.services.Quarantine.Archive(ctx, application.QuarantinedAction{ActionID: env.ActionID, ActionType: env.Type, ActorID: u.ID,
+			OccurredAt: env.OccurredAt.UTC(), ReceivedAt: now, Payload: env.Payload, Reason: "CLOCK_AHEAD"}); err != nil {
+			return application.SyncOutcome{ActionID: env.ActionID, Outcome: "rejected", Code: "INTERNAL_ERROR"}
+		}
+		return application.SyncOutcome{ActionID: env.ActionID, Outcome: "quarantined", DurablyArchived: true, Code: "CLOCK_AHEAD"}
+	}
 	if !allow[env.Type] {
 		return application.SyncOutcome{ActionID: env.ActionID, Outcome: "rejected", DurablyArchived: true, Code: "ACTION_NOT_OFFLINE"}
 	}
-	now := time.Now().UTC()
 	var err error
 	switch env.Type {
 	case "work.record_production":
@@ -225,6 +232,8 @@ func syncOutcomeFor(actionID string, err error) application.SyncOutcome {
 		return application.SyncOutcome{ActionID: actionID, Outcome: "accepted", BusinessApplied: true, DurablyArchived: true}
 	case errors.Is(err, application.ErrDuplicateCashSale), errors.Is(err, application.ErrActionIDReused), errors.Is(err, application.ErrDuplicatePrint):
 		return application.SyncOutcome{ActionID: actionID, Outcome: "duplicate", BusinessApplied: true, DurablyArchived: true}
+	case errors.Is(err, application.ErrPaperNumberUsed):
+		return application.SyncOutcome{ActionID: actionID, Outcome: "conflict", DurablyArchived: true, Code: "PAPER_NUMBER_USED"}
 	case errors.Is(err, application.ErrFulfillmentConflict), errors.Is(err, application.ErrNotQueued),
 		errors.Is(err, application.ErrOrderingClosed), errors.Is(err, application.ErrNoOpenSession),
 		errors.Is(err, application.ErrVersionConflict), errors.Is(err, application.ErrPrintFinal):

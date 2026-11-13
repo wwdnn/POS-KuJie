@@ -52,13 +52,14 @@ func randomToken() string {
 func (c *customerAPI) createSession(w http.ResponseWriter, r *http.Request) {
 	var p struct {
 		TableID string `json:"table_id"`
+		Entry   string `json:"entry"` // "reserve" = general reserve link, no table (FR84)
 	}
-	if decode(r, &p) != nil {
+	if decode(r, &p) != nil || (p.Entry != "" && p.Entry != "reserve") || (p.Entry == "reserve") == (p.TableID != "") {
 		problem(w, 400, "INVALID_INPUT", "Data tidak valid", "Isi permintaan tidak sah.")
 		return
 	}
 	command := application.NewCustomerSession{
-		SessionID: randomToken(), TableID: p.TableID,
+		SessionID: randomToken(), TableID: p.TableID, Reserve: p.Entry == "reserve",
 		Token: randomToken(), At: time.Now().UTC(),
 	}
 	session, err := c.services.CustomerSession.Create(r.Context(), command)
@@ -252,7 +253,7 @@ func (c *customerAPI) createOrder(w http.ResponseWriter, r *http.Request) {
 		if order.Replayed {
 			status = 200
 		}
-		respond(w, r, status, customerViewWithPayment{view, c.instructions(r.Context())})
+		respond(w, r, status, c.withPayment(r.Context(), view))
 	case errors.Is(err, application.ErrIdempotencyConflict):
 		problem(w, 409, "IDEMPOTENCY_CONFLICT", "Kunci sudah dipakai", "Kunci ini sudah dipakai untuk pesanan yang berbeda.")
 	case errors.Is(err, application.ErrOrderingClosed), errors.Is(err, application.ErrNoOpenSession):
@@ -317,7 +318,7 @@ func (c *customerAPI) getOrder(w http.ResponseWriter, r *http.Request) {
 		problem(w, 404, "NOT_FOUND", "Pesanan tidak ditemukan", "Pesanan tidak tersedia untuk sesi ini.")
 		return
 	}
-	respond(w, r, 200, customerViewWithPayment{view, c.instructions(r.Context())})
+	respond(w, r, 200, c.withPayment(r.Context(), view))
 }
 
 // submission lets a guest whose reply was lost ask "did my order go through?".
@@ -330,7 +331,7 @@ func (c *customerAPI) submission(w http.ResponseWriter, r *http.Request) {
 	view, err := c.services.Query.CustomerOrder(r.Context(), r.PathValue("id"), s.ID, time.Now().UTC())
 	switch {
 	case err == nil:
-		respond(w, r, 200, map[string]any{"state": "created", "order": customerViewWithPayment{view, c.instructions(r.Context())}})
+		respond(w, r, 200, map[string]any{"state": "created", "order": c.withPayment(r.Context(), view)})
 	case errors.Is(err, application.ErrOrderNotFound):
 		respond(w, r, 404, map[string]any{"state": "not_found"})
 	default:

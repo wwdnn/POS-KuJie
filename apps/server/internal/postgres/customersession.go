@@ -27,19 +27,19 @@ func (r *CustomerSessionRepository) TableExists(ctx context.Context, tableID str
 
 func (r *CustomerSessionRepository) SaveSession(ctx context.Context, id, tableID string, tokenHash []byte, createdAt, expiresAt time.Time) error {
 	_, err := r.transactions.Exec(ctx, `insert into customer_sessions(id,table_id,token_hash,created_at,expires_at)
-		values($1,$2,$3,$4,$5)`, id, tableID, tokenHash, createdAt, expiresAt)
+		values($1,nullif($2,''),$3,$4,$5)`, id, tableID, tokenHash, createdAt, expiresAt)
 	return err
 }
 
 // Both lookups filter on expiry and revocation in SQL rather than in Go, so
 // no caller can forget the check and hand an expired session a live table.
 func (r *CustomerSessionRepository) SessionByID(ctx context.Context, id string, now time.Time) (application.CustomerSession, error) {
-	return r.one(ctx, `select id,table_id from customer_sessions
+	return r.one(ctx, `select id,coalesce(table_id,'') from customer_sessions
 		where id=$1 and revoked_at is null and expires_at > $2`, id, now)
 }
 
 func (r *CustomerSessionRepository) SessionByTokenHash(ctx context.Context, tokenHash []byte, now time.Time) (application.CustomerSession, error) {
-	return r.one(ctx, `select id,table_id from customer_sessions
+	return r.one(ctx, `select id,coalesce(table_id,'') from customer_sessions
 		where token_hash=$1 and revoked_at is null and expires_at > $2`, tokenHash, now)
 }
 

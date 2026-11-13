@@ -31,6 +31,8 @@ func NewServices(pool *pgxpool.Pool, media application.MediaFiles) *application.
 		Order:              application.NewOrderService(transactions, NewOrderRepository(transactions)),
 		Payment:            application.NewPaymentService(transactions, NewPaymentRepository(transactions)),
 		Query:              application.NewQueryService(transactions, NewQueryRepository(transactions)),
+		Quarantine:         application.NewQuarantineService(transactions, NewQuarantineRepository(transactions)),
+		Reserve:            application.NewReserveService(transactions, NewReserveRepository(transactions)),
 		Refund:             application.NewRefundService(transactions, NewRefundRepository(transactions)),
 		Settings:           application.NewSettingsService(transactions, NewSettingsRepository(transactions)),
 		Sync:               application.NewSyncService(transactions, NewSyncRepository(transactions)),

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/thekujie/server/internal/application"
@@ -36,7 +37,7 @@ func (r *OrderRepository) LockOpenSession(ctx context.Context) (domain.Operation
 
 func (r *OrderRepository) LockCustomerSession(ctx context.Context, customerSessionID string) (string, error) {
 	var tableID string
-	err := r.transactions.QueryRow(ctx, `select table_id from customer_sessions where id=$1 and revoked_at is null and expires_at>now() for update`, customerSessionID).Scan(&tableID)
+	err := r.transactions.QueryRow(ctx, `select coalesce(table_id,'') from customer_sessions where id=$1 and revoked_at is null and expires_at>now() for update`, customerSessionID).Scan(&tableID)
 	return tableID, err
 }
 
@@ -134,7 +135,7 @@ func (r *OrderRepository) SaveOrder(ctx context.Context, order domain.Order) err
 		values($1,$2,$3,$4,nullif($5,''),$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
 		order.ID, order.Code, order.OperationalSessionID, order.CustomerSessionID, tableID, tableName, order.ServiceType,
 		order.Status, order.Payment, subtotal, order.TakeawayFeeRp, order.TotalRp, order.PaidRp, order.RemainingDueRp,
-		order.Checkout.StartedAt, order.Checkout.DeadlineAt, order.AccessUntil, order.Version, order.SubmissionHash)
+		nullTime(order.Checkout.StartedAt), nullTime(order.Checkout.DeadlineAt), order.AccessUntil, order.Version, order.SubmissionHash)
 	if err != nil {
 		return err
 	}
@@ -154,3 +155,11 @@ func (r *OrderRepository) SaveOrder(ctx context.Context, order domain.Order) err
 }
 
 var _ application.OrderRepository = (*OrderRepository)(nil)
+
+// nullTime maps the zero time (reserve order not yet confirmed, FR19) to NULL.
+func nullTime(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	return &t
+}

@@ -22,6 +22,7 @@ type DispatchRepository interface {
 	RequirementExists(ctx context.Context, orderID, groupID string) (bool, error)
 	SaveDispatch(ctx context.Context, dispatch domain.WorkDispatch) error
 	DispatchesForOrder(ctx context.Context, orderID string) ([]domain.WorkDispatch, error)
+	PaperNumberUsed(ctx context.Context, code string) (bool, error)
 	ExistingNote(ctx context.Context, noteID string) (*domain.EmergencyNote, error)
 	SaveNote(ctx context.Context, note domain.EmergencyNote) error
 }
@@ -118,4 +119,13 @@ func (s *DispatchService) AddNote(ctx context.Context, note domain.EmergencyNote
 		return nil
 	})
 	return result, err
+}
+
+// PaperNumberUsed reports whether the code is taken in the open session (same key as the unique index).
+func (s *DispatchService) PaperNumberUsed(ctx context.Context, code string) (used bool, err error) {
+	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
+		used, err = s.repository.PaperNumberUsed(ctx, code)
+		return err
+	})
+	return used, err
 }
