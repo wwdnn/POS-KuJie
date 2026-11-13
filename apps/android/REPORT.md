@@ -268,3 +268,15 @@ Ukur: `dumpsys gfxinfo` reset + 12 pindah tab (`input tap`, jeda 1 dtk), SM-A325
 Penyebab: tiap pindah panel dihancurkan lalu dibangun ulang + render penuh (History/Cash 200-230 ms, layout 600-1700 ms), dan refresh/poll merender ulang state identik.
 Perbaikan (`ui/MainActivity.kt`): panel dibangun sekali lalu hanya disembunyikan; tampil ulang menampilkan data lama seketika lalu `load()` di belakang; render dilewati bila panel tak tampil atau state tak berubah; POS tidak dirender ulang bila state/status/canOpen sama.
 Sisa: janky ~72% (frame 30-40 ms pada panel berat, 60 Hz), pembangunan pertama tiap panel (POS ~800 ms sekali), daftar masih ScrollView penuh. Lanjutan: RecyclerView/render bertahap untuk History/Cash.
+
+## Performa interaksi POS
+Diukur di SM-A325F (60Hz), skrip `scenario.py` (tap terskrip, framestats; frame = FrameCompleted-IntendedVsync). Build non-debuggable + `cmd package compile -m speed`.
+
+| Skenario | Sebelum (debug, p50/p90/p99 ms) | Debug→non-debug saja | Sesudah (p50/p90/p99, >50ms, >100ms) |
+|---|---|---|---|
+| A dialog+opsi+qty | 786/1427/1973 | 265/340/375 | 30/38/38, 0, 0 |
+| B tombol + | 800/1427/1900 | 286/380/388 | 28/38/38, 0, 0 |
+| C search kopi | 38/593/1101 | 31/233/344 | 28/55/235, 6, 3 |
+| D tambah+bayar | 691/1307/1333 | 230/425/538 | 32/100/137, 6, 2 |
+
+Akar: tiap perubahan state merender ulang seluruh PosPanel (measure 150-420ms). Perbaikan: render inkremental per section, cache kartu menu, cache Typeface. Sisa: frame tetap ~30ms (dua vsync) pada A/B, C dan D masih punya frame >100ms (buka/tutup dialog Pembayaran, measure window pertama).

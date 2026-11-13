@@ -38,8 +38,10 @@ class PosUi(val context: Context) {
     fun px(dp: Number) = (dp.toFloat() * density).toInt()
     fun sp(size: Number) = size.toFloat()
     /** Mockup font weights 400/600/700/800/900 map to bundled Nunito instances. */
-    fun font(weight: Int): Typeface = context.resources.getFont(
-        when { weight >= 900 -> R.font.nunito_900; weight >= 800 -> R.font.nunito_800; weight >= 700 -> R.font.nunito_700; weight >= 600 -> R.font.nunito_600; else -> R.font.nunito_400 })
+    fun font(weight: Int): Typeface {
+        val w = when { weight >= 900 -> 900; weight >= 800 -> 800; weight >= 700 -> 700; weight >= 600 -> 600; else -> 400 }
+        return fonts.getOrPut(w) { context.resources.getFont(when (w) { 900 -> R.font.nunito_900; 800 -> R.font.nunito_800; 700 -> R.font.nunito_700; 600 -> R.font.nunito_600; else -> R.font.nunito_400 }) }
+    }
 
     fun color(@ColorRes id: Int) = context.getColor(id)
     fun rupiah(value: Long): String = money.format(value).replace("Rp ", "Rp").replace(" ", "")
@@ -293,6 +295,7 @@ class PosUi(val context: Context) {
 
     private companion object {
         const val HEADER_TAG = "modal-header"
+        val fonts = HashMap<Int, Typeface>()
         val cache = object : android.util.LruCache<String, android.graphics.Bitmap>(ImageSizing.cacheBytes(Runtime.getRuntime().maxMemory())) {
             override fun sizeOf(key: String, value: android.graphics.Bitmap) = value.byteCount
         }

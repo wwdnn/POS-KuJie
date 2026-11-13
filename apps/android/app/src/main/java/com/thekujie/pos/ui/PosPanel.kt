@@ -70,7 +70,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
 
     private var chipRow: View? = null
 
-    private fun refreshGrid() { val state = lastState ?: return; gridHolder.removeAllViews(); gridHolder.addView(grid(state), ui.lp(-1, -2)) }
+    private fun refreshGrid() { val state = lastState ?: return; val view = grid(state); gridHolder.removeAllViews(); gridHolder.addView(view, ui.lp(-1, -2)) }
 
     /** Mockup kc-head: session status chip lives in the top bar next to the account chip. */
     private fun placeHeaderChip(chip: View?) {
@@ -100,11 +100,44 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
 
     fun render(state: PosState) {
         if (!built) build()
-        search.keepFocusAcross { draw(state) }
+        // Dialog-only state changes (item picks, qty, pay fields) must not touch the panel: only the parts whose inputs changed are rebuilt.
+        if (shellReady && status == shellStatus && lastState?.accepting == state.accepting && state.accepting) update(state)
+        else search.keepFocusAcross { draw(state) }
+    }
+
+    private var shellReady = false
+    private var shellStatus: com.thekujie.pos.domain.SessionStatus? = null
+    private var sessionKey: Any? = null
+    private var chipsKey: Any? = null
+    private var gridKey: Any? = null
+    private var cartKey: Any? = null
+    private val chipsHolder by lazy { FrameLayout(activity) }
+    private val cartHolder by lazy { FrameLayout(activity) }
+
+    /** Incremental pass: each section is rebuilt only when its own inputs differ from the last render. */
+    private fun update(state: PosState) {
+        lastState = state
+        refreshSections(state)
+        syncDialogs(state)
+        if (state.message.isNotEmpty() && state.message != lastMessage && state.item == null) toast(state.message)
+        lastMessage = state.message
+        closingDialogs(state)
+    }
+
+    private fun refreshSections(state: PosState) {
+        val session = state.accepting to state.openingCashRp
+        if (session != sessionKey) { sessionKey = session; placeHeaderChip(sessionBar(state)) }
+        val chips = state.catalog.categories to state.categoryId
+        if (chips != chipsKey) { chipsKey = chips; chipsHolder.removeAllViews(); chipsHolder.addView(ui.chips(listOf("" to "Semua") + state.catalog.categories.map { it.id to it.name }, state.categoryId) { controller.selectCategory(it) }) }
+        val grid = Triple(state.catalog.items, state.catalog.categories, state.categoryId)
+        if (grid != gridKey) { gridKey = grid; refreshGrid() }
+        val cart = listOf(state.cart, state.takeaway, state.settings, state.busy)
+        if (cart != cartKey) { cartKey = cart; cartHolder.removeAllViews(); cartHolder.addView(cart(state), FrameLayout.LayoutParams(-1, -1)) }
     }
 
     private fun draw(state: PosState) {
         lastState = state
+        shellReady = false; shellStatus = status; sessionKey = null; chipsKey = null; gridKey = null; cartKey = null
         body.removeAllViews()
         if (status != com.thekujie.pos.domain.SessionStatus.AKTIF || !state.accepting) {
             placeHeaderChip(null)
@@ -131,11 +164,12 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         val top = if (short) 10 else 12
         body.setPadding(ui.px(side), ui.px(top), ui.px(side), ui.px(if (short) 8 else if (compact) 15 else 22))
         body.orientation = LinearLayout.VERTICAL
-        placeHeaderChip(sessionBar(state))
         val menuScroll = left(state)
         val leftPane = ui.column().apply { addView(menuScroll, ui.lp(-1, 0, weight = 1f)) }
-        val panes = ui.row(leftPane.also { it.layoutParams = ui.lp(0, -1, weight = 1f) }, cart(state).also { it.layoutParams = ui.lp(ui.px(cartDp), -1, start = 18) }, gravity = Gravity.TOP)
+        val panes = ui.row(leftPane.also { it.layoutParams = ui.lp(0, -1, weight = 1f) }, cartHolder.also { (it.parent as? ViewGroup)?.removeView(it); it.layoutParams = ui.lp(ui.px(cartDp), -1, start = 18) }, gravity = Gravity.TOP)
         body.addView(panes.also { it.layoutParams = ui.lp(-1, 0, weight = 1f) }, ui.lp(-1, 0, weight = 1f))
+        shellReady = true
+        refreshSections(state)
         syncDialogs(state)
         if (state.message.isNotEmpty() && state.message != lastMessage && state.item == null) toast(state.message)
         lastMessage = state.message
@@ -200,7 +234,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         clearButton.layoutParams = ui.lp(ui.px(48), ui.px(48))
         search.gravity = Gravity.CENTER_VERTICAL
         if (search.text.isNullOrEmpty()) box.setPadding(ui.px(12), 0, ui.px(12), 0)
-        val chips = ui.chips(listOf("" to "Semua") + state.catalog.categories.map { it.id to it.name }, state.categoryId) { controller.selectCategory(it) }
+        val chips = chipsHolder.also { (it.parent as? ViewGroup)?.removeView(it) }
         // Chips are 40dp visual inside a 48dp tap row, so 4dp margins give the 8dp visual rhythm header > search > chips > grid.
         column.addView(box, ui.lp(-1, ui.px(48)))
         column.addView(chips, ui.lp(-1, -2, top = 4))
@@ -208,7 +242,6 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         chipRow = chips
         // Search and chips stay fixed; only the grid scrolls.
         gridHolder.removeAllViews(); (gridHolder.parent as? ViewGroup)?.removeView(gridHolder)
-        gridHolder.addView(grid(state), ui.lp(-1, -2))
         gridHolder.setPadding(0, 0, 0, 0)
         // Card height = (grid area - row gap) / 2 so two full rows always fit; more rows scroll under a fading edge.
         val scroll = ScrollView(activity).apply { isVerticalScrollBarEnabled = false; isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(ui.px(20)); overScrollMode = View.OVER_SCROLL_NEVER; addView(gridHolder) }
@@ -248,12 +281,23 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         items.chunked(columns).forEachIndexed { r, rowItems ->
             val row = ui.row(gravity = Gravity.TOP)
             for (c in 0 until columns) {
-                val cell: View = rowItems.getOrNull(c)?.let { card(it, state) } ?: View(activity)
+                val cell: View = rowItems.getOrNull(c)?.let { cachedCard(it, state) } ?: View(activity)
                 row.addView(cell, ui.lp(0, ui.px(cardDp), start = if (c == 0) 0 else COL_GAP, weight = 1f))
             }
             grid.addView(row, ui.lp(-1, -2, top = if (r == 0) 0 else ROW_GAP))
         }
         return grid
+    }
+
+    /** Cards survive filtering: re-parenting a measured card skips text layout, which dominated every keystroke. */
+    private val cards = HashMap<String, View>()
+    private var cardsKey: Any? = null
+    private fun cachedCard(entry: MenuEntry, state: PosState): View {
+        val key = listOf(state.catalog.items, state.catalog.categories, cardDp)
+        if (key != cardsKey) { cardsKey = key; cards.clear() }
+        val view = cards.getOrPut(entry.id) { card(entry, state) }
+        (view.parent as? ViewGroup)?.removeView(view)
+        return view
     }
 
     private fun card(entry: MenuEntry, state: PosState): View {
