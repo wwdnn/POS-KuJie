@@ -175,13 +175,20 @@ class SettingsPanel(
         background = ui.shape(if (on) R.color.ks_online_bg else R.color.ks_warn_bg, radius = 8); setPadding(ui.px(8), ui.px(4), ui.px(8), ui.px(4))
     }
 
-    private fun listRow(title: String, sub: String, badge: View, actions: List<View>, content: View? = null): View = ui.column(
+    /** [perRow] > 0 wraps the actions into rows of equal-width buttons (narrow grid cards). */
+    private fun listRow(title: String, sub: String, badge: View, actions: List<View>, content: View? = null, perRow: Int = 0): View = ui.column(
         ui.row(
             ui.column(ui.text(title, 13, R.color.ink, 800), ui.text(sub, 11, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 2) }).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
             badge.also { it.layoutParams = ui.lp(-2, -2, start = 8) },
         ),
         *listOfNotNull(content?.also { it.layoutParams = ui.lp(-1, -2, top = 8) }).toTypedArray(),
-        ui.row(ui.spacer(), *actions.toTypedArray()).also { it.layoutParams = ui.lp(-1, -2, top = 8) },
+        *(if (perRow <= 0) listOf(ui.row(ui.spacer(), *actions.toTypedArray()).also { it.layoutParams = ui.lp(-1, -2, top = 8) })
+        else actions.chunked(perRow).map { group ->
+            ui.row().apply {
+                weightSum = perRow.toFloat()
+                for (i in 0 until perRow) addView(group.getOrNull(i)?.also { it.layoutParams = ui.lp(0, ui.px(48), weight = 1f, start = if (i == 0) 0 else 8) } ?: View(activity), ui.lp(0, ui.px(48), weight = 1f, start = if (i == 0) 0 else 8))
+            }.also { it.layoutParams = ui.lp(-1, -2, top = 8) }
+        }).toTypedArray(),
     ).apply { background = ui.shape(R.color.ks_value_bg, R.color.line, 10); setPadding(ui.px(13), ui.px(12), ui.px(13), ui.px(10)) }
 
     private fun list(rows: List<View>, empty: String): View {
@@ -189,6 +196,18 @@ class SettingsPanel(
         if (rows.isEmpty()) body.addView(ui.text(empty, 12, R.color.muted))
         rows.forEachIndexed { i, row -> body.addView(row, ui.lp(-1, -2, top = if (i == 0) 0 else 8)) }
         return body
+    }
+
+    /** Equal-width columns, rows top-aligned; same pattern as the Menu grid. */
+    private fun cardGrid(cards: List<View>, empty: String, cols: Int): View {
+        if (cards.isEmpty()) return list(cards, empty)
+        val grid = ui.column()
+        cards.chunked(cols).forEachIndexed { r, group ->
+            val row = ui.row(gravity = Gravity.TOP).apply { weightSum = cols.toFloat(); isBaselineAligned = false }
+            for (c in 0 until cols) row.addView(group.getOrNull(c) ?: View(activity), ui.lp(0, -2, weight = 1f).apply { if (c > 0) marginStart = ui.px(12) })
+            grid.addView(row, ui.lp(-1, -2, top = if (r == 0) 0 else 12))
+        }
+        return grid
     }
 
     private fun withAdd(body: View, label: String, show: Boolean, extra: View? = null, onAdd: () -> Unit): View =
@@ -537,11 +556,11 @@ class SettingsPanel(
                     confirm("Buat ulang QR meja ${t.name}?", "QR lama tidak berlaku lagi. Cetak dan pasang QR baru di meja.", "Buat ulang") { branding.regenerateQr(t) }
                 }
             }
-            listRow("Meja ${t.name}", if (t.qrUrl == null) "Belum punya QR" else "Pindai dengan kamera ponsel", badge, actions, ui.row(qr).apply { gravity = Gravity.CENTER })
+            listRow("Meja ${t.name}", if (t.qrUrl == null) "Belum punya QR" else "Pindai dengan kamera ponsel", badge, actions, ui.row(qr).apply { gravity = Gravity.CENTER }, perRow = 2)
         }
         val sheet = b.tables.filter { it.active && it.qrUrl != null }.mapNotNull { t -> qrCache[t.qrUrl!!]?.let { t.name to it } }
         val exportAll = outline("Ekspor semua (PDF)", "Ekspor QR semua meja aktif ke PDF") { if (sheet.isEmpty()) PosToast.show(activity, "Belum ada meja aktif dengan QR.") else saveAllQr(sheet) }
-        withAdd(list(rows, "Belum ada meja."), "Tambah meja", b.admin, exportAll) { tableForm(null) }
+        withAdd(cardGrid(rows, "Belum ada meja.", TABLE_COLUMNS), "Tambah meja", b.admin, exportAll) { tableForm(null) }
     }
 
     /** Add ([table] null: server assigns id and QR) or rename a table. */
@@ -692,5 +711,5 @@ class SettingsPanel(
         }
     }
 
-    companion object { const val PICK_QRIS = 4721; const val PICK_LOGO = 4722; const val SAVE_QR = 4723; const val SAVE_QR_ALL = 4724 }
+    companion object { const val TABLE_COLUMNS = 3; const val PICK_QRIS = 4721; const val PICK_LOGO = 4722; const val SAVE_QR = 4723; const val SAVE_QR_ALL = 4724 }
 }
