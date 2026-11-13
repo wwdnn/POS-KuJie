@@ -31,6 +31,17 @@ class HistoryPanel(
     private val search = EditText(activity)
     private var built = false
     private var rows: ScrollView? = null
+    private var titleBlock: View? = null
+    private var toolbarView: View? = null
+    private var headerView: View? = null
+    private var typing = false
+
+    /** Keyboard up leaves ~100dp: keep only the search box and the result rows so matches show without pressing Enter. */
+    private fun applyTyping() {
+        val gone = if (typing) View.GONE else View.VISIBLE
+        titleBlock?.visibility = gone; toolbarView?.visibility = gone; headerView?.visibility = gone
+        dynamic.setPadding(dynamic.paddingLeft, ui.px(if (typing) 4 else 10), dynamic.paddingRight, ui.px(if (typing) 4 else if (compact) 15 else 22))
+    }
     private var compact = false
     private var dialog: Dialog? = null
     private var refundDialog: Dialog? = null
@@ -64,6 +75,7 @@ class HistoryPanel(
             dynamic.addView(heading(), ui.lp(-1, -2))
             dynamic.addView(table(state), ui.lp(-1, 0, top = 8, weight = 1f))
             rows?.post { rows?.scrollY = keepY }
+            applyTyping()
         }
         val detail = state.detail
         if (detail == null) { if (shown != null) dismiss() } else if (detail !== shown) { shown = detail; showDetail(detail) }
@@ -74,6 +86,10 @@ class HistoryPanel(
         val side = if (activity.resources.displayMetrics.let { it.widthPixels / it.density } <= 900f) 15 else 22
         host.removeAllViews()
         // Heading + toolbar stay fixed; only the rows scroll (see table()).
+        host.addOnLayoutChangeListener { _, _, t, _, b, _, _, _, _ ->
+            val now = (b - t) < ui.px(150)
+            if (now != typing) { typing = now; applyTyping() }
+        }
         host.addView(dynamic.apply { setPadding(ui.px(side), ui.px(10), ui.px(side + 16), ui.px(side)) }, FrameLayout.LayoutParams(-1, -1))
     }
 
@@ -82,7 +98,8 @@ class HistoryPanel(
     private fun heading(): View {
         val icon = ui.icon(R.drawable.ic_history, R.color.leaf, 21).apply { background = ui.shape(R.color.kh_icon_bg, radius = 13); setPadding(ui.px(11), ui.px(11), ui.px(11), ui.px(11)); layoutParams = ui.lp(ui.px(43), ui.px(43)) }
         val title = ui.column(ui.text("Riwayat", 24, R.color.ink, 900, lh = 1.2f), ui.text(HistoryRules.today(), 11, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 4) })
-        return ui.row(icon, title.also { it.layoutParams = ui.lp(0, -2, start = 11, weight = 1f) }, searchBox().also { it.layoutParams = ui.lp(ui.px(if (compact) 250 else 330), ui.px(48), start = 12) })
+        titleBlock = ui.row(icon, title.also { it.layoutParams = ui.lp(-2, -2, start = 11) })
+        return ui.row(titleBlock!!, ui.spacer(), searchBox().also { it.layoutParams = ui.lp(ui.px(if (compact) 250 else 330), ui.px(48), start = 12) })
     }
 
     private fun searchBox(): View {
@@ -123,7 +140,8 @@ class HistoryPanel(
         if (state.nextCursor != null) list.addView(ui.tall(ui.text(if (state.loadingMore) "Memuat…" else "Muat lagi", 12, R.color.leaf, 800, Gravity.CENTER).apply { setOnClickListener { controller.more() }; layoutParams = ui.lp(-1, ui.px(48)) }, fillWidth = true), ui.lp(-1, -2))
         val scroll = ScrollView(activity).apply { isVerticalScrollBarEnabled = false; addView(list) }
         rows = scroll
-        return ui.column(toolbar, headerRow(), scroll.also { it.layoutParams = LinearLayout.LayoutParams(-1, 0, 1f) }).apply {
+        toolbarView = toolbar; headerView = headerRow()
+        return ui.column(toolbar, headerView!!, scroll.also { it.layoutParams = LinearLayout.LayoutParams(-1, 0, 1f) }).apply {
             background = ui.shape(R.color.paper, R.color.kh_box_line, 17); clipChildren = true; outlineProvider = ui.roundOutline(17); clipToOutline = true
         }
     }

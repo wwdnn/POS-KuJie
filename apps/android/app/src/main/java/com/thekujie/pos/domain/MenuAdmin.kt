@@ -3,7 +3,7 @@ package com.thekujie.pos.domain
 /** Admin view of the menu: inactive menus included, plus the pick lists the editor needs. */
 data class AdminCatalog(val catalog: Catalog, val workGroups: List<MasterRow>)
 
-data class UploadedPhoto(val mediaId: String, val thumbUrl: String)
+data class UploadedPhoto(val mediaId: String, val imageUrl: String)
 class PickedPhoto(val bytes: ByteArray, val mime: String)
 
 /** Network was down before the request left: nothing was applied, the admin can retry. */

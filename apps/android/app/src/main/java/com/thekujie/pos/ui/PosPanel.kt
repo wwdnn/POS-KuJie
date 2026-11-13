@@ -331,14 +331,15 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         val artIcon = if (drink) R.drawable.ic_coffee else R.drawable.ic_utensils
         val ok = entry.available && entry.active
         val textOnly = cardDp < MIN_CARD_DP
-        // Icon sits under the photo: it shows while the photo loads or if it fails, identical on every card.
-        val art = FrameLayout(activity).apply { background = GradientDrawable().apply { setColor(artBg); cornerRadius = ui.px(12).toFloat() } }
-        art.addView(icon(artIcon, R.color.leaf, 28).apply { setColorFilter(artIconColor) }, FrameLayout.LayoutParams(ui.px(28), ui.px(28), Gravity.CENTER))
-        if (entry.imageUrl.isNotEmpty()) {
+        // Photo is the media; the icon is only for menus without a photo (or a failed load). Loading shows the soft block.
+        val hasPhoto = entry.imageUrl.isNotEmpty()
+        val art = FrameLayout(activity).apply { background = GradientDrawable().apply { setColor(if (hasPhoto) ui.color(R.color.soft) else artBg); cornerRadius = ui.px(12).toFloat() } }
+        fun placeholder() = art.addView(icon(artIcon, R.color.leaf, 28).apply { setColorFilter(artIconColor) }, 0, FrameLayout.LayoutParams(ui.px(28), ui.px(28), Gravity.CENTER))
+        if (hasPhoto) {
             val photo = ImageView(activity).apply { scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true; outlineProvider = ui.roundOutline(12); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
             art.addView(photo, FrameLayout.LayoutParams(-1, -1))
-            ui.loadImage(entry.imageUrl, photo)
-        }
+            ui.loadImage(entry.imageUrl, photo, onFail = { art.background = GradientDrawable().apply { setColor(artBg); cornerRadius = ui.px(12).toFloat() }; placeholder() })
+        } else placeholder()
         // Plus: 32dp look, 48dp tap area, overlaid on the art corner so it costs no card height.
         if (ok && !textOnly) art.addView(ui.tall(ui.text("+", 20, R.color.paper, 900, Gravity.CENTER).apply { background = ui.shape(R.color.leaf, radius = 16).also { it.shape = GradientDrawable.OVAL }; layoutParams = ui.lp(ui.px(32), ui.px(32)); setOnClickListener { controller.openItem(entry) } }, gravity = Gravity.CENTER).also { it.contentDescription = "Tambah ${entry.name}" }, FrameLayout.LayoutParams(ui.px(48), ui.px(48), Gravity.END or Gravity.BOTTOM))
         val tall = cardDp >= 125
@@ -611,7 +612,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
             groups = state.groupsOf(draft.entry)
             val category = state.catalog.categories.find { it.id == draft.entry.categoryId }?.name.orEmpty()
             val heading = ui.row(
-                icon(R.drawable.ic_utensils, R.color.pos_session_text, 20),
+                ui.photoTile(draft.entry.imageUrl, 40, 40, 12, R.drawable.ic_utensils, R.color.pos_session_text),
                 ui.text(draft.entry.name, 20, R.color.ink, 900).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }.also { it.layoutParams = ui.lp(-2, -2, start = 10) },
                 ui.text("$category · ${ui.rupiah(draft.entry.priceRp)} / porsi", 12, R.color.muted).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }.also { it.layoutParams = ui.lp(0, -2, start = 10, weight = 1f) },
                 gravity = Gravity.CENTER_VERTICAL,

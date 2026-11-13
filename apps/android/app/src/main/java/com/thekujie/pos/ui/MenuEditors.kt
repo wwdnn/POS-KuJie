@@ -148,7 +148,7 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
             options.forEach { (id, name) ->
                 val on = id == selected()
                 flow.addView(ui.row(radioDot(on), ui.text(name, 13, if (on) R.color.leaf else R.color.ink, 800).also { it.layoutParams = ui.lp(-2, -2, start = 8) }).apply {
-                    background = ui.shape(if (on) R.color.cash_in_bg else R.color.paper, if (on) R.color.menu_radio_line else R.color.line, 24, 1.5f)
+                    background = ui.shape(if (on) R.color.cash_in_bg else R.color.paper, if (on) R.color.menu_radio_line else R.color.ks_btn_line, 24, 1.5f)
                     setPadding(ui.px(14), 0, ui.px(16), 0); minimumHeight = ui.px(48); isClickable = true; contentDescription = name
                     setOnClickListener { onPick(id); error.visibility = View.GONE; draw() }
                 })
@@ -186,7 +186,7 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
         val pDesc = ui.text(d.description.ifBlank { "Deskripsi singkat tampil di sini." }, 11, if (d.description.isBlank()) R.color.pos_hint else R.color.muted, lh = 1.25f).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }
         fun live() { pName.text = name.text.toString().ifBlank { "Nama menu" }; pName.setTextColor(ui.color(if (name.text.isBlank()) R.color.pos_hint else R.color.ink))
             pPrice.text = ui.rupiah(digits()); val ds = desc.text.toString(); pDesc.text = ds.ifBlank { "Deskripsi singkat tampil di sini." }; pDesc.setTextColor(ui.color(if (ds.isBlank()) R.color.pos_hint else R.color.muted)) }
-        val icon = ui.row(ui.icon(R.drawable.ic_utensils, R.color.leaf, 22), gravity = Gravity.CENTER).apply { background = ui.shape(R.color.paper, R.color.line, 12, 1.5f); layoutParams = ui.lp(ui.px(44), ui.px(44)) }
+        val icon = ui.photoTile(d.imageUrl, 44, 44, 12, R.drawable.ic_utensils, R.color.leaf)
         val toggle = if (d.isNew) null else btn(if (d.active) "Nonaktifkan menu" else "Aktifkan menu", false) { capture(); state.catalog.items.find { it.id == d.id }?.let(controller::askActive) }
             ?.also { v -> ((v as ViewGroup).getChildAt(v.childCount - 1) as TextView).setTextColor(ui.color(R.color.menu_deactivate)); v.background = null; v.layoutParams = ui.lp(-1, ui.px(48), top = 2) }
         val reason = ui.text("", 10, R.color.menu_amber_text, 700, lh = 1.2f).also { it.layoutParams = ui.lp(-1, -2, top = 4) }
@@ -220,14 +220,14 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
             fun lab(t: String, req: Boolean) = label(t, if (req) "Wajib" else null).also { labels.add(it) }
             // One field per row (user rule); only the short pair Harga + Urutan shares a row. Order: nama, harga, deskripsi, kategori, dikerjakan oleh, foto.
             val nameRow = fb(lab("Nama menu", true), name, 1f, 0)
-            val priceRow = ui.row(fb(lab("Harga dasar", true), priceBox, 1.4f, 0), fb(lab("Urutan", false), order, 1f, 12), gravity = Gravity.TOP)
+            val priceRow = ui.row(fb(lab("Harga dasar", true), priceBox, 1f, 0), fb(lab("Urutan", false), order, 0f, 12).also { it.layoutParams = ui.lp(ui.px(96), -2, start = 12) }, gravity = Gravity.TOP)
             val fields = fb(lab("Deskripsi", false), desc, 1f, 0)
             fun group(title: String, chips: View) = ui.column(lab(title, true), chips.also { it.layoutParams = ui.lp(-1, -2, top = 2) })
             content.addView(nameRow, ui.lp(-1, -2, top = 8))
             content.addView(priceRow, ui.lp(-1, -2, top = 12))
-            content.addView(fields, ui.lp(-1, -2, top = 12))
             content.addView(group("Kategori", radioChips(cats, { d.categoryId }, dummy) { d = d.copy(categoryId = it); validate() }), ui.lp(-1, -2, top = 12))
             content.addView(group("Dikerjakan oleh", radioChips(works, { d.workGroupId }, dummy) { d = d.copy(workGroupId = it); validate() }), ui.lp(-1, -2, top = 12))
+            content.addView(fields, ui.lp(-1, -2, top = 12))
             val photo = ui.row(ui.text(if (d.mediaId.isEmpty() && d.imageUrl.isEmpty()) "Belum ada foto" else "Foto terpilih · tersimpan saat Simpan menu", 12, R.color.muted).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
                 btn(if (d.mediaId.isEmpty() && d.imageUrl.isEmpty()) "Pilih foto" else "Ganti foto", false) { capture(); controller.gallery() }.also { it.layoutParams = ui.lp(-2, ui.px(48)) })
             content.addView(lab("Foto menu", false), ui.lp(-1, -2, top = 12)); content.addView(photo, ui.lp(-1, -2, top = 2))
@@ -255,7 +255,7 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
         }
         validate()
         content.setPadding(0, 0, 0, ui.px(8))
-        val scroll = android.widget.ScrollView(activity).apply { isVerticalScrollBarEnabled = true; isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(ui.px(20)); addView(content); setPadding(ui.px(16), ui.px(4), ui.px(8), 0); clipToPadding = false; layoutParams = ui.lp(-1, 0, weight = 1f) }
+        val scroll = android.widget.ScrollView(activity).apply { isVerticalScrollBarEnabled = true; isScrollbarFadingEnabled = false; scrollBarSize = ui.px(4); isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(ui.px(36)); addView(content); setPadding(ui.px(16), ui.px(4), ui.px(8), 0); clipToPadding = false; layoutParams = ui.lp(-1, 0, weight = 1f) }
         val left = ui.column(scroll).apply { layoutParams = ui.lp(0, -1, weight = 1f) }
         val bodyRow = ui.row(left, side, gravity = Gravity.TOP).apply { setPadding(0, ui.px(8), ui.px(16), ui.px(12)) }
         val header = ui.row(ui.text(if (d.isNew) "Buat menu baru" else d.name.ifBlank { "Ubah menu" }, 20, R.color.ink, 900, lh = 1.2f).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },

@@ -331,3 +331,12 @@ Akar Bayar: `PayDialog.prewarm` kini menambah window transparan+tak tersentuh (a
 
 ### Gate
 - `:app:testDebugUnitTest :app:lintDebug`: rc=0. Build fast terpasang. Keranjang kosong, sesi Menerima pesanan.
+
+## Poles dan foto menu
+
+- Foto menu jadi media utama kartu POS (`photoTile`: CENTER_CROP = object-fit cover, clip ke outline, tanpa fitXY). Ikon hanya untuk menu tanpa foto / gagal muat; saat memuat tampil blok `soft`.
+- Klien baca `image_url` (varian card) dengan fallback `thumb_url`; upload mengembalikan `imageUrl`.
+- Bukti HP (uji landscape/portrait/square via editor menu, lalu foto uji dilepas dari DB): `polish1/pos_portrait.png`, `m_portrait.png`, `m_landscape.png`, `pos_land.png`.
+- Form menu: Urutan lebar tetap 96dp, border chip `ks_btn_line`, scrollbar tipis + fade bawah.
+- Riwayat: saat keyboard naik, judul/toolbar disembunyikan sehingga hasil cari terlihat di atas keyboard (`polish1/h_search2.png`).
+- Belum dikerjakan: keranjang/Kelola menu thumbnail foto penuh, Rupiah panjang, pra-bangun tab saat idle, empty/loading state, bukti auto-refresh Antrean.

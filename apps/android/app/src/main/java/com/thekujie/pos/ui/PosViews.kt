@@ -236,20 +236,21 @@ class PosUi(val context: Context) {
      * Photo is optional: empty URL keeps the placeholder. Relative paths resolve against the API host.
      * Decoded at thumbnail size on a worker; a reused [into] (new token in its tag) drops the stale result.
      */
-    fun loadImage(path: String, into: ImageView) {
+    fun loadImage(path: String, into: ImageView, onFail: () -> Unit = {}) {
         if (path.isEmpty()) return
         val url = if (path.startsWith("http")) path else BuildConfig.API_BASE_URL.trimEnd('/') + path
         val token = Any()
         if (into.tag != null) into.setImageDrawable(null)
         into.tag = token
-        cache.get(url)?.let { into.setImageBitmap(it); return }
         val target = (if (into.width > 0) maxOf(into.width, into.height) else maxOf(into.layoutParams?.width ?: 0, into.layoutParams?.height ?: 0))
             .takeIf { it > 0 } ?: px(160)
+        val key = url + "@" + ImageSizing.bucket(target)
+        cache.get(key)?.let { into.setImageBitmap(it); return }
         images.execute {
             if (into.tag !== token) return@execute
-            val bitmap = runCatching { decodeSampled(URL(url).openStream().use { it.readBytes() }, target) }.getOrNull() ?: return@execute
-            cache.put(url, bitmap)
-            into.post { if (into.tag === token) into.setImageBitmap(bitmap) }
+            val bitmap = runCatching { decodeSampled(URL(url).openStream().use { it.readBytes() }, target) }.getOrNull()
+            if (bitmap != null) cache.put(key, bitmap)
+            into.post { if (into.tag === token) if (bitmap != null) into.setImageBitmap(bitmap) else onFail() }
         }
     }
 
@@ -261,6 +262,18 @@ class PosUi(val context: Context) {
             if (bounds.outMimeType == "image/jpeg") inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
         }
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+    }
+
+    /** Small photo tile (CENTER_CROP, rounded clip) with the icon only when there is no photo or it fails to load. */
+    fun photoTile(imageUrl: String, wDp: Int, hDp: Int, radius: Int, iconRes: Int, @ColorRes iconColor: Int): View {
+        val tile = FrameLayout(context).apply { layoutParams = lp(px(wDp), px(hDp)) }
+        fun fallback() { tile.background = shape(R.color.paper, R.color.line, radius, 1.5f); tile.addView(icon(iconRes, iconColor, 22), 0, FrameLayout.LayoutParams(px(22), px(22), Gravity.CENTER)) }
+        if (imageUrl.isEmpty()) { fallback(); return tile }
+        tile.background = shape(R.color.soft, radius = radius)
+        val img = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true; outlineProvider = roundOutline(radius) }
+        tile.addView(img, FrameLayout.LayoutParams(-1, -1))
+        loadImage(imageUrl, img, onFail = { fallback() })
+        return tile
     }
 
     fun emptyState(iconRes: Int, heading: String, message: String, minHeight: Int, small: Boolean = false): View = column(

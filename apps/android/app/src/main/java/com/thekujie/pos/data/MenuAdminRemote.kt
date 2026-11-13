@@ -18,7 +18,7 @@ object MenuAdminJson {
     private fun rows(a: JSONArray?) = (0 until (a?.length() ?: 0)).map { a!!.getJSONObject(it) }
 
     fun menu(it: JSONObject) = MenuEntry(
-        it.getString("menu_id"), it.getString("name"), it.getLong("price_rp"), it.optString("category_id"), it.optString("thumb_url"),
+        it.getString("menu_id"), it.getString("name"), it.getLong("price_rp"), it.optString("category_id"), it.optString("image_url").ifEmpty { it.optString("thumb_url") },
         it.optJSONArray("option_group_ids")?.let { a -> (0 until a.length()).map(a::getString) }.orEmpty(),
         it.optBoolean("available", true), it.optString("work_group_id"), it.optLong("version"),
         active = it.optBoolean("active", true), displayOrder = it.optInt("display_order"), description = it.optString("description"), mediaId = it.optString("media_id"),
@@ -42,7 +42,7 @@ object MenuAdminJson {
         .put("options", JSONArray().also { a -> d.options.forEach { a.put(JSONObject().put("option_id", it.id).put("name", it.name.trim()).put("price_rp", it.priceRp).put("active", true)) } })
 
     fun upload(root: JSONObject): UploadedPhoto = root.getJSONObject("data").let {
-        UploadedPhoto(it.getJSONObject("media").getString("media_id"), it.optString("thumb_url"))
+        UploadedPhoto(it.getJSONObject("media").getString("media_id"), it.optString("image_url").ifEmpty { it.optString("thumb_url") })
     }
 
     /** One `file` part, the only one the server reads. */

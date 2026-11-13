@@ -160,7 +160,7 @@ class MenuController(
         if (!claim({ it.busy }, { it.copy(busy = true, formError = "") })) return
         background {
             runCatching { repo().upload(photo) }.fold({ up ->
-                menuDraft = draft.copy(mediaId = up.mediaId, imageUrl = up.thumbUrl)
+                menuDraft = draft.copy(mediaId = up.mediaId, imageUrl = up.imageUrl)
                 update { it.copy(busy = false, screen = MenuScreen.MENU, rev = it.rev + 1) }
             }, { e -> update { it.copy(busy = false, formError = if (e is AdminOffline) "Hubungkan tablet sebelum mengunggah." else message(e, "Foto belum terunggah."), rev = it.rev + 1) } })
         }
