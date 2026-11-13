@@ -325,7 +325,7 @@ var staffActionCashier = map[string]bool{
 	"cash.create_account": false, "catalog.set_menu_active": false, "catalog.copy_option_group": false,
 	"catalog.upsert_category": false, "catalog.upsert_work_group": false, "catalog.upsert_menu": false,
 	"catalog.upsert_option_group": false, "table.set_active": false, "table.regenerate_qr": false,
-	"table.upsert": false, "settings.update_rounding": false,
+	"table.upsert": false, "settings.update_rounding": false, "group.ticket_update": false,
 }
 
 func roleMayAct(role domain.Role, actionType string) bool {
@@ -549,6 +549,17 @@ func (a *API) applyStaffAction(ctx context.Context, u domain.StaffUser, actionTy
 		}
 		t, err := a.services.CatalogAdmin.UpsertTable(ctx, domain.Table{ID: p.ID, Name: p.Name, Code: p.Code, Version: p.Version}, p.Active)
 		return tableResult(ctx, t, err)
+	case "group.ticket_update":
+		var p struct {
+			GroupID          string `json:"group_id"`
+			Title            string `json:"title"`
+			Footer           string `json:"footer"`
+			ExpectedRevision *int64 `json:"expected_revision"`
+		}
+		if err := json.Unmarshal(payload, &p); err != nil || p.ExpectedRevision == nil {
+			return nil, application.ErrInvalidAction
+		}
+		return marshalResult(a.services.Branding.SetTicketTemplate(ctx, p.GroupID, p.Title, p.Footer, *p.ExpectedRevision, u.ID))
 	case "menu.set_availability":
 		var p struct {
 			MenuID          string `json:"menu_id"`

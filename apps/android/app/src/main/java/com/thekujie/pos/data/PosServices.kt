@@ -50,7 +50,7 @@ class Repositories(val remote: StaffRemoteDataSource, database: PosDatabase, ale
     val cashBook: CashBookRepository = CashBookRepositoryImpl(remote, engine)
     val history: HistoryRepository = HistoryRepositoryImpl(remote, engine)
     val print: PrintRepository = PrintRepositoryImpl(database)
-    val settingsAdmin: SettingsAdminRepository = SettingsAdminRepositoryImpl(remote)
+    val settingsAdmin: SettingsAdminRepository = SettingsAdminRepositoryImpl(remote, database, engine)
     val sync: SyncRepository = SyncRepositoryImpl(engine)
     val branding: com.thekujie.pos.application.BrandingRepository = BrandingRepositoryImpl(remote, com.thekujie.pos.data.MenuAdminRemote(remote), templateCache)
     val menuAdmin: com.thekujie.pos.application.MenuAdminRepository = com.thekujie.pos.data.repository.MenuAdminRepositoryImpl(remote)
@@ -90,7 +90,7 @@ object PosServices {
         repositories ?: Repositories(
             StaffRemoteDataSource(ApiClient(BuildConfig.API_BASE_URL, SecureTokenStore(context), onSignedOut)),
             Room.databaseBuilder(context.applicationContext, PosDatabase::class.java, "the-kujie-pos.db")
-                .addMigrations(PosDatabase.MIGRATION_3_4, PosDatabase.MIGRATION_4_5, PosDatabase.MIGRATION_5_6, PosDatabase.MIGRATION_6_7).build(),
+                .addMigrations(PosDatabase.MIGRATION_3_4, PosDatabase.MIGRATION_4_5, PosDatabase.MIGRATION_5_6, PosDatabase.MIGRATION_6_7, PosDatabase.MIGRATION_7_8).build(),
             com.thekujie.pos.domain.OrderAlertPipeline(com.thekujie.pos.alerts.OrderNotifier(context.applicationContext)) { com.thekujie.pos.alerts.AlertPrefs(context).enabled },
             cache,
         ).also { repositories = it }

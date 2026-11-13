@@ -112,6 +112,7 @@ class SyncEngine(
             database.runInTransaction {
                 val known = page.orders.filter { database.localOrderDao().find(it.id) != null }.mapTo(HashSet()) { it.id }
                 page.orders.forEach(::applyOrder)
+                page.templates.forEach { database.ticketTemplateDao().upsert(TicketTemplateEntity(it.groupId, it.title, it.footer, it.revision)) }
                 // Ledger rows (pending) commit with the cursor: a replayed page cannot alert twice, a crash before notify keeps them pending.
                 com.thekujie.pos.domain.OrderAlertRules.detect(page.signals.map { it.copy(known = it.orderId in known) }, bootstrap, ledger)
                 database.syncStateDao().put(SyncState(1, cursor, newEpoch))

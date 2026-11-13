@@ -60,6 +60,8 @@ class PrintActions(
     /** Active receipt template (cached, never blocks on the network) and the signed-in cashier's name. */
     private val template: () -> com.thekujie.pos.domain.ReceiptTemplate = { com.thekujie.pos.domain.ReceiptTemplate.LEGACY },
     private val cashier: () -> String = { "" },
+    /** Cached kitchen template of a group; null (offline, never synced) keeps the old group-id header. */
+    private val ticketTemplate: (String) -> com.thekujie.pos.domain.TicketTemplate? = { null },
 ) {
     /** Opens Android Bluetooth settings (wired by the shell); a no-op in tests. */
     var openBluetoothSettings: () -> Unit = {}
@@ -94,7 +96,7 @@ class PrintActions(
 
     fun ticket(order: WorkOrder, groupId: String) = runner {
         withPrinter { address ->
-            print.printFor(order.id, groupId, PrintJobKind.KITCHEN_TICKET, TicketBuilder.kitchenTicket(order, groupId, false), order.queueNumber, address)
+            print.printFor(order.id, groupId, PrintJobKind.KITCHEN_TICKET, TicketBuilder.kitchenTicket(order, groupId, false, runCatching { ticketTemplate(groupId) }.getOrNull()), order.queueNumber, address)
         }
     }
 

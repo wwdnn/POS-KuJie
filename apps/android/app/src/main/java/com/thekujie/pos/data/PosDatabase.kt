@@ -64,7 +64,7 @@ interface MasterDataDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) fun upsertTables(values: List<TableEntity>)
 }
 
-@Database(entities = [StaffUser::class, OperationalSession::class, MenuCategory::class, MenuItem::class, OptionGroup::class, Option::class, CashAccount::class, TableEntity::class, SyncOutbox::class, SyncState::class, LocalOrder::class, PrintTicket::class, Draft::class, DeviceCounter::class, OrderAlertSeen::class], version = 7, exportSchema = true)
+@Database(entities = [StaffUser::class, OperationalSession::class, MenuCategory::class, MenuItem::class, OptionGroup::class, Option::class, CashAccount::class, TableEntity::class, SyncOutbox::class, SyncState::class, LocalOrder::class, PrintTicket::class, Draft::class, DeviceCounter::class, OrderAlertSeen::class, TicketTemplateEntity::class], version = 8, exportSchema = true)
 abstract class PosDatabase : RoomDatabase() {
     abstract fun staffDao(): StaffDao
     abstract fun sessionDao(): SessionDao
@@ -76,8 +76,16 @@ abstract class PosDatabase : RoomDatabase() {
     abstract fun draftDao(): DraftDao
     abstract fun counterDao(): CounterDao
     abstract fun orderAlertDao(): OrderAlertDao
+    abstract fun ticketTemplateDao(): TicketTemplateDao
 
     companion object {
+        const val TICKET_TEMPLATES_SQL = "CREATE TABLE IF NOT EXISTS `ticket_templates` (`groupId` TEXT NOT NULL, `title` TEXT NOT NULL, `footer` TEXT NOT NULL, `revision` INTEGER NOT NULL, PRIMARY KEY(`groupId`))"
+
+        /** v7 -> v8: per work group kitchen ticket template. New table only; filled by the next sync pull. */
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) { db.execSQL(TICKET_TEMPLATES_SQL) }
+        }
+
         /** v6 -> v7: ledger rows become pending/delivered. Existing rows were already handled: delivered = 1. */
         val MIGRATION_6_7 = object : Migration(6, 7) {
             override fun migrate(db: SupportSQLiteDatabase) {

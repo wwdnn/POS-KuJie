@@ -109,6 +109,51 @@ func (r *BrandingRepository) SaveReceiptTemplate(ctx context.Context, t applicat
 	return t, true, orphanUnusedMedia(ctx, r.transactions)
 }
 
+// TicketTemplates: left join work_groups->ticket_template on PK, O(G).
+func (r *BrandingRepository) TicketTemplates(ctx context.Context) ([]application.TicketTemplate, error) {
+	rows, err := r.transactions.Query(ctx, `select g.id, g.name, coalesce(nullif(t.title,''), g.name), coalesce(t.footer,''),
+			coalesce(t.revision,0), coalesce(t.updated_by,''), coalesce(t.updated_at,'epoch')
+		from work_groups g left join ticket_template t on t.group_id=g.id order by g.name, g.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []application.TicketTemplate{}
+	for rows.Next() {
+		var t application.TicketTemplate
+		if err := rows.Scan(&t.GroupID, &t.GroupName, &t.Title, &t.Footer, &t.Revision, &t.UpdatedBy, &t.UpdatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+func (r *BrandingRepository) LockTicketGroup(ctx context.Context, groupID string) (int64, bool, error) {
+	var id string
+	err := r.transactions.QueryRow(ctx, `select id from work_groups where id=$1 for update`, groupID).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, err
+	}
+	var revision int64
+	err = r.transactions.QueryRow(ctx, `select revision from ticket_template where group_id=$1`, groupID).Scan(&revision)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, true, nil
+	}
+	return revision, true, err
+}
+
+func (r *BrandingRepository) SaveTicketTemplate(ctx context.Context, t application.TicketTemplate, by string) (application.TicketTemplate, error) {
+	t.UpdatedBy = by
+	err := r.transactions.QueryRow(ctx, `insert into ticket_template(group_id,title,footer,revision,updated_by) values($1,$2,$3,$4,$5)
+		on conflict(group_id) do update set title=excluded.title, footer=excluded.footer, revision=excluded.revision, updated_by=excluded.updated_by, updated_at=now()
+		returning updated_at`, t.GroupID, t.Title, t.Footer, t.Revision, by).Scan(&t.UpdatedAt)
+	return t, err
+}
+
 func mediaFK(err error) error {
 	var pg *pgconn.PgError
 	if errors.As(err, &pg) && pg.Code == "23503" {

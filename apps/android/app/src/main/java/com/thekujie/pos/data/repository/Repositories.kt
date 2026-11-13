@@ -23,6 +23,7 @@ import com.thekujie.pos.data.ApiFailure
 import com.thekujie.pos.data.StaffRemoteDataSource
 import com.thekujie.pos.data.StaffUser
 import com.thekujie.pos.data.SyncEngine
+import com.thekujie.pos.data.TicketTemplateEntity
 import com.thekujie.pos.domain.Catalog
 import com.thekujie.pos.domain.CashSaleDraft
 import com.thekujie.pos.domain.ClosingDraft
@@ -283,7 +284,7 @@ class SyncRepositoryImpl(private val engine: SyncEngine) : SyncRepository {
     }
 }
 
-class SettingsAdminRepositoryImpl(private val remote: StaffRemoteDataSource) : SettingsAdminRepository {
+class SettingsAdminRepositoryImpl(private val remote: StaffRemoteDataSource, private val database: PosDatabase, private val engine: SyncEngine) : SettingsAdminRepository {
     private fun roleName(role: StaffRole) = if (role == StaffRole.ADMIN) "admin" else "cashier"
 
     /** Maps the server's VERSION_CONFLICT so the controller can tell "stale edit" from other failures. */
@@ -308,6 +309,18 @@ class SettingsAdminRepositoryImpl(private val remote: StaffRemoteDataSource) : S
         remote.staffAction(actionId, "catalog.upsert_work_group", JSONObject().put("group_id", row.id).put("name", row.name)
             .put("active", row.active).put("version", row.version))
     }
+
+    override fun ticketTemplates(): List<com.thekujie.pos.domain.TicketTemplate> {
+        runCatching { engine.pull() }
+        return database.ticketTemplateDao().all().map { it.toDomain() }
+    }
+
+    override fun saveTicketTemplate(actionId: String, template: com.thekujie.pos.domain.TicketTemplate, expectedRevision: Long) = versioned {
+        val saved = remote.ticketUpdate(actionId, template, expectedRevision)
+        database.ticketTemplateDao().upsert(TicketTemplateEntity(saved.groupId, saved.title, saved.footer, saved.revision))
+    }
+
+    override fun cachedTicketTemplate(groupId: String): com.thekujie.pos.domain.TicketTemplate? = database.ticketTemplateDao().find(groupId)?.toDomain()
 
     override fun updateRounding(actionId: String, mode: String, multipleRp: Long, takeawayFeeRp: Long) =
         remote.staffAction(actionId, "settings.update_rounding", JSONObject().put("cash_rounding_mode", mode)

@@ -7,6 +7,8 @@ import com.thekujie.pos.domain.SettingsRules
 import com.thekujie.pos.domain.PaperRules
 import com.thekujie.pos.domain.StaffRole
 import com.thekujie.pos.domain.SyncJob
+import com.thekujie.pos.domain.TicketRules
+import com.thekujie.pos.domain.TicketTemplate
 import com.thekujie.pos.domain.VersionConflict
 
 enum class SettingsSection(val adminOnly: Boolean) {
@@ -19,6 +21,7 @@ data class SettingsState(
     val users: List<ManagedUser> = emptyList(),
     val categories: List<MasterRow> = emptyList(),
     val workGroups: List<MasterRow> = emptyList(),
+    val ticketTemplates: Map<String, TicketTemplate> = emptyMap(),
     val settings: PosSettings? = null,
     val pendingSync: Int = 0,
     val online: Boolean = true,
@@ -52,7 +55,7 @@ class SettingsController(
     /** Same write retried after a failure keeps its action id so a lost reply cannot apply twice. */
     private val actionIds = HashMap<String, String>()
 
-    private class Snapshot(val users: List<ManagedUser>, val categories: List<MasterRow>, val groups: List<MasterRow>, val settings: PosSettings, val pending: Int, val jobs: List<SyncJob>, val conflicts: Int)
+    private class Snapshot(val users: List<ManagedUser>, val categories: List<MasterRow>, val groups: List<MasterRow>, val settings: PosSettings, val pending: Int, val jobs: List<SyncJob>, val conflicts: Int, val tickets: List<TicketTemplate>)
 
     fun load() {
         val seq = synchronized(this) { ++loadSeq }
@@ -63,9 +66,10 @@ class SettingsController(
                     if (canWrite) admin.categories() else emptyList(),
                     if (canWrite) admin.workGroups() else emptyList(),
                     catalog.settings(), sync.pendingCount(), sync.jobs(), sync.conflictCount(),
+                    if (canWrite) admin.ticketTemplates() else emptyList(),
                 )
             }.fold(
-                { data -> if (!stale(seq)) update { it.copy(users = data.users, categories = data.categories, workGroups = data.groups, settings = data.settings, pendingSync = data.pending, jobs = data.jobs, conflicts = data.conflicts, loaded = true, error = "") } },
+                { data -> if (!stale(seq)) update { it.copy(users = data.users, categories = data.categories, workGroups = data.groups, ticketTemplates = data.tickets.associateBy { t -> t.groupId }, settings = data.settings, pendingSync = data.pending, jobs = data.jobs, conflicts = data.conflicts, loaded = true, error = "") } },
                 { error -> if (!stale(seq)) update { it.copy(loaded = true, error = message(error, "Gagal memuat setting.")) } },
             )
         }
@@ -151,6 +155,16 @@ class SettingsController(
 
     fun setMasterActive(section: SettingsSection, row: MasterRow, active: Boolean) =
         writeMaster(section, row.copy(active = active), "active:${row.id}:$active:${row.version}", if (active) "Diaktifkan." else "Dinonaktifkan.", dialog = false)
+
+    /** Group ticket header/footer. Sent with the revision the form was read at (0 when never synced); stale -> reload like any master write. */
+    fun saveTicket(groupId: String, titleRaw: String, footerRaw: String) {
+        val title = TicketRules.clean(titleRaw); val footer = TicketRules.clean(footerRaw)
+        TicketRules.error(title, footer)?.let { return reject(it) }
+        val base = state.ticketTemplates[groupId]
+        write("ticket:$groupId:$title:$footer:${base?.revision ?: 0}", "Tidak dapat menyimpan tiket.", "Template tiket disimpan.") { actionId ->
+            admin.saveTicketTemplate(actionId, TicketTemplate(groupId, title, footer, base?.revision ?: 0), base?.revision ?: 0)
+        }
+    }
 
     fun saveRounding(mode: String, multipleRp: Long, takeawayFeeRp: Long) {
         if (mode !in setOf("none", "up", "down")) return reject("Pilih aturan pembulatan.")

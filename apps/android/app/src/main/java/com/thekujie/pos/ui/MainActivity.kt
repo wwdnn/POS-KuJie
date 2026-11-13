@@ -80,7 +80,7 @@ class MainActivity : Activity() {
         val repositories = PosServices.repositories(this)
         // Print pipeline lives in PosServices (one per process); recoverInterrupted runs on its worker at creation.
         val services = PosServices.printing(this).also { printing = it }
-        printActions = PrintActions(services.controller, services.device, repositories.orders, executor.runner(), { repositories.branding.cachedTemplate() }, { controller.state.staff?.name.orEmpty() }).also { it.openBluetoothSettings = { startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)) } }
+        printActions = PrintActions(services.controller, services.device, repositories.orders, executor.runner(), { repositories.branding.cachedTemplate() }, { controller.state.staff?.name.orEmpty() }, { id -> repositories.settingsAdmin.cachedTicketTemplate(id) }).also { it.openBluetoothSettings = { startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)) } }
         executor.execute { runCatching { repositories.branding.receiptTemplate() } } // warm the printing template cache; offline keeps the last one
         printSeq = services.controller.state.value.outcomeSeq
         unsubscribePrint = services.controller.state.collect { next -> runOnUiThread { if (!isFinishing && !isDestroyed) onPrint(next) } }

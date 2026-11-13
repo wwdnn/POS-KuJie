@@ -180,6 +180,13 @@ class StaffRemoteDataSource(internal val client: ApiClient) {
         }
     }.orThrow()
 
+    /** `group.ticket_update` (admin): answers the stored template so the caller can cache the new revision. */
+    fun ticketUpdate(actionId: String, template: com.thekujie.pos.domain.TicketTemplate, expectedRevision: Long): com.thekujie.pos.domain.TicketTemplate {
+        val body = JSONObject().put("action_id", actionId).put("type", "group.ticket_update")
+            .put("payload", TicketJson.payload(template, expectedRevision)).put("occurred_at", Instant.now().toString())
+        return client.call("POST", "/api/v1/staff/actions", body) { root -> TicketJson.parse(root.optJSONObject("data") ?: root) }.orThrow()
+    }
+
     /** Idempotent action envelope; same [actionId] and payload replays the first answer. */
     fun staffAction(actionId: String, type: String, payload: JSONObject) {
         val body = JSONObject().put("action_id", actionId).put("type", type).put("payload", payload).put("occurred_at", Instant.now().toString())

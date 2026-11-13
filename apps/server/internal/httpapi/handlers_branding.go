@@ -20,6 +20,20 @@ func (a *API) mountBranding(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/staff/settings/qris", a.postQRIS)
 	mux.HandleFunc("GET /api/v1/staff/settings/receipt-template", a.getReceiptTemplate)
 	mux.HandleFunc("PUT /api/v1/staff/settings/receipt-template", a.putReceiptTemplate)
+	mux.HandleFunc("GET /api/v1/staff/settings/tickets", a.getTickets)
+}
+
+// getTickets: all staff (cashier prints the tickets). One join, O(G).
+func (a *API) getTickets(w http.ResponseWriter, r *http.Request) {
+	if _, _, ok := a.auth(w, r); !ok {
+		return
+	}
+	tickets, err := a.services.Branding.TicketTemplates(r.Context())
+	if err != nil {
+		problem(w, 500, "INTERNAL_ERROR", "Kesalahan server", "Template tiket tidak dapat dibaca.")
+		return
+	}
+	respond(w, r, 200, map[string]any{"tickets": tickets})
 }
 
 type baseKey struct{}

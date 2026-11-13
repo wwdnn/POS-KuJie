@@ -42,6 +42,9 @@ private class FakeAdmin : SettingsAdminRepository {
     override fun workGroups() = groups
     override fun saveCategory(actionId: String, row: MasterRow) { actionIds += actionId; run("cat:${row.id}:${row.name}:${row.active}:v${row.version}:o${row.displayOrder}") }
     override fun saveWorkGroup(actionId: String, row: MasterRow) { actionIds += actionId; run("grp:${row.id}:${row.name}:${row.active}:v${row.version}") }
+    var templates = listOf(com.thekujie.pos.domain.TicketTemplate("bar", "Bar", "", 2))
+    override fun ticketTemplates() = templates
+    override fun saveTicketTemplate(actionId: String, template: com.thekujie.pos.domain.TicketTemplate, expectedRevision: Long) { actionIds += actionId; run("tpl:${template.groupId}:${template.title}:${template.footer}:r$expectedRevision") }
     override fun updateRounding(actionId: String, mode: String, multipleRp: Long, takeawayFeeRp: Long) { actionIds += actionId; run("round:$mode:$multipleRp:$takeawayFeeRp") }
 }
 
@@ -170,5 +173,23 @@ class SettingsControllerTest {
         val repo = FakeAdmin(); val c = controller(true, repo)
         c.resetPassword(repo.users[1], "rahasia123", "rahasia123")
         assertEquals("reset:u2", repo.calls.last()); assertEquals("Kata sandi diatur ulang.", c.state.message)
+    }
+
+    @Test fun ticketSaveSendsRevisionAndTrimmedText() {
+        val repo = FakeAdmin(); val c = controller(true, repo)
+        c.saveTicket("bar", "  BAR  ", " hai ")
+        assertEquals(listOf("tpl:bar:BAR:hai:r2"), repo.calls)
+    }
+
+    @Test fun ticketInvalidNeverHitsNetworkAndStaleReloads() {
+        val repo = FakeAdmin(); val c = controller(true, repo)
+        c.saveTicket("bar", "", ""); assertTrue(repo.calls.isEmpty()); assertTrue(c.state.formError.isNotEmpty())
+        repo.failure = VersionConflict("x"); c.saveTicket("bar", "Baru", "")
+        assertTrue(c.state.message.contains("dimuat ulang"))
+    }
+
+    @Test fun cashierCannotSaveTicket() {
+        val repo = FakeAdmin(); val c = controller(false, repo)
+        c.saveTicket("bar", "X", ""); assertTrue(repo.calls.isEmpty())
     }
 }

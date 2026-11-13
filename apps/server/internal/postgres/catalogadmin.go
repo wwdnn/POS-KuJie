@@ -52,6 +52,11 @@ func (r *CatalogAdminRepository) UpsertWorkGroup(ctx context.Context, group doma
 	_, err := r.transactions.Exec(ctx, `insert into work_groups(id,name,active,version) values($1,$2,$3,$4)
 		on conflict(id) do update set name=excluded.name, active=excluded.active, version=excluded.version`,
 		group.ID, group.Name, group.Active, group.Version)
+	if err != nil {
+		return err
+	}
+	// New group gets its ticket layout row in the same transaction (title = group name).
+	_, err = r.transactions.Exec(ctx, `insert into ticket_template(group_id,title,footer,revision,updated_by) values($1,$2,'',1,'system') on conflict(group_id) do nothing`, group.ID, group.Name)
 	return err
 }
 

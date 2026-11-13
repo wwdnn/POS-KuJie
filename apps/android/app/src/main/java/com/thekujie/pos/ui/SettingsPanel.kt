@@ -21,6 +21,7 @@ import com.thekujie.pos.domain.ManagedUser
 import com.thekujie.pos.domain.MasterRow
 import com.thekujie.pos.domain.PrinterStatus
 import com.thekujie.pos.domain.StaffRole
+import com.thekujie.pos.domain.TicketRules
 import com.thekujie.pos.domain.SyncJobStatus
 
 /** What Setting > Printer needs from the shell: live printer status, a permission prompt, a test print, and the last job. */
@@ -210,6 +211,7 @@ class SettingsPanel(
         val rows = items.map { r ->
             listRow(r.name, if (r.active) "Dipakai di menu" else "Disembunyikan dari kasir dan pelanggan", pill(if (r.active) "Aktif" else "Nonaktif", r.active), listOf(
                 outline("Ubah", "Ubah ${r.name}") { masterForm(section, label, r) },
+            ) + (if (section == SettingsSection.WORK_GROUPS) listOf(outline("Tiket", "Template tiket ${r.name}") { ticketForm(state, r) }) else emptyList()) + listOf(
                 outline(if (r.active) "Nonaktifkan" else "Aktifkan", (if (r.active) "Nonaktifkan " else "Aktifkan ") + r.name, danger = r.active) {
                     if (r.active) confirm("Nonaktifkan ${r.name}?", "Menu yang memakainya tetap tersimpan; ${label} ini tidak ditawarkan lagi.", "Nonaktifkan") { controller.setMasterActive(section, r, false) } else controller.setMasterActive(section, r, true)
                 },
@@ -313,6 +315,26 @@ class SettingsPanel(
         val name = field(if (label == "kategori") "Contoh: Dessert" else "Contoh: Bakery", "Nama $label", row?.name.orEmpty())
         open(if (row == null) "Tambah $label" else "Ubah $label", "", listOf(caption("Nama $label"), name), "Simpan") {
             controller.saveMaster(section, row, name.text.toString())
+        }
+    }
+
+    private fun ticketForm(state: SettingsState, row: MasterRow) {
+        val saved = state.ticketTemplates[row.id]
+        val title = field("Judul di tiket", "Judul tiket", saved?.title ?: row.name)
+        val footer = field("Contoh: Terima kasih", "Footer tiket", saved?.footer.orEmpty())
+        val preview = ui.text("", 11, R.color.ink, 600).apply { typeface = android.graphics.Typeface.MONOSPACE; background = ui.shape(R.color.ks_value_bg, radius = 10); setPadding(ui.px(12), ui.px(10), ui.px(12), ui.px(10)); layoutParams = ui.lp(-1, -2, top = 6) }
+        fun repaint() {
+            val t = TicketRules.clean(title.text.toString()); val f = TicketRules.clean(footer.text.toString())
+            preview.text = com.thekujie.pos.domain.TicketBuilder.previewKitchen(row.id, com.thekujie.pos.domain.TicketTemplate(row.id, t, f, saved?.revision ?: 0)).joinToString("\n")
+        }
+        val watcher = object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { repaint() }
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        }
+        title.addTextChangedListener(watcher); footer.addTextChangedListener(watcher); repaint()
+        open("Tiket ${row.name}", "Judul maks ${TicketRules.TITLE_MAX}, footer maks ${TicketRules.FOOTER_MAX} karakter", listOf(caption("Judul"), title, caption("Footer (opsional)"), footer, caption("Pratinjau"), preview), "Simpan") {
+            controller.saveTicket(row.id, title.text.toString(), footer.text.toString())
         }
     }
 

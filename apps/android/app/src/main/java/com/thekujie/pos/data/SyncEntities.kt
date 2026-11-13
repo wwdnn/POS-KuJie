@@ -113,3 +113,24 @@ interface PrintDao {
     @Query("UPDATE print_queue SET printedAt = :at WHERE id = :id") fun markPrinted(id: String, at: Long)
     @Query("UPDATE print_queue SET reprint = 1 WHERE id = :id") fun markReprint(id: String)
 }
+
+@Entity(tableName = "ticket_templates")
+data class TicketTemplateEntity(@PrimaryKey val groupId: String, val title: String, val footer: String, val revision: Long) {
+    fun toDomain() = com.thekujie.pos.domain.TicketTemplate(groupId, title, footer, revision)
+}
+
+@Dao
+interface TicketTemplateDao {
+    @Query("SELECT * FROM ticket_templates WHERE groupId = :groupId LIMIT 1") fun find(groupId: String): TicketTemplateEntity?
+    @Query("SELECT * FROM ticket_templates") fun all(): List<TicketTemplateEntity>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) fun upsert(value: TicketTemplateEntity)
+}
+
+/** Wire shapes of `ticket_template.upsert` (change_log) and `group.ticket_update` (action). Pure so JVM tests pin them. */
+object TicketJson {
+    fun parse(o: org.json.JSONObject): com.thekujie.pos.domain.TicketTemplate =
+        com.thekujie.pos.domain.TicketTemplate(o.getString("group_id"), o.optString("title"), o.optString("footer"), o.optLong("revision"))
+
+    fun payload(t: com.thekujie.pos.domain.TicketTemplate, expectedRevision: Long): org.json.JSONObject =
+        org.json.JSONObject().put("group_id", t.groupId).put("title", t.title).put("footer", t.footer).put("expected_revision", expectedRevision)
+}

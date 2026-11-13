@@ -14,7 +14,7 @@ data class SettingsDto(val cashRoundingMode: String, val roundingMultipleRp: Lon
 data class ClosingCheck(val barriers: List<com.thekujie.pos.domain.ClosingBarrier>)
 data class CashCount(val countId: String)
 data class CashSaleResult(val queueNumber: Int?)
-data class SyncPage(val epoch: String, val nextCursor: String, val hasMore: Boolean, val orders: List<LocalOrder>, val signals: List<com.thekujie.pos.domain.OrderSignal> = emptyList())
+data class SyncPage(val epoch: String, val nextCursor: String, val hasMore: Boolean, val orders: List<LocalOrder>, val signals: List<com.thekujie.pos.domain.OrderSignal> = emptyList(), val templates: List<com.thekujie.pos.domain.TicketTemplate> = emptyList())
 
 object ApiParsers {
     fun settings(root: JSONObject): SettingsDto = root.getJSONObject("data").let {
@@ -103,7 +103,10 @@ object ApiParsers {
             .map { it.getJSONObject("data") }
         val orders = raw.map { order(it, now) }
         val signals = raw.zip(orders) { json, o -> com.thekujie.pos.domain.OrderSignal(o.id, o.code, json.optString("source"), o.orderStatus, o.tableName, o.customerLabel) }
-        return SyncPage(data.getString("epoch"), data.getString("next_cursor"), data.getBoolean("has_more"), orders, signals)
+        val templates = (0 until changes.length()).map { changes.getJSONObject(it) }
+            .filter { it.getString("type") == "ticket_template.upsert" }
+            .mapNotNull { runCatching { TicketJson.parse(it.getJSONObject("data")) }.getOrNull() }
+        return SyncPage(data.getString("epoch"), data.getString("next_cursor"), data.getBoolean("has_more"), orders, signals, templates)
     }
 
     private fun order(order: JSONObject, now: Long) = LocalOrder(

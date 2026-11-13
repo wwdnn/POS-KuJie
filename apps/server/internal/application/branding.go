@@ -84,6 +84,11 @@ type BrandingRepository interface {
 	MediaBytes(ctx context.Context, id string) (bytes int, ok bool, err error)
 	// SaveReceiptTemplate writes only when the stored revision equals expected (0 = no row); false = conflict.
 	SaveReceiptTemplate(ctx context.Context, t ReceiptTemplate, expected int64, by string) (ReceiptTemplate, bool, error)
+	// TicketTemplates lists every work group with its ticket layout (title falls back to the group name).
+	TicketTemplates(ctx context.Context) ([]TicketTemplate, error)
+	// LockTicketGroup locks the group row; exists=false when the group is gone, revision 0 when it has no template row.
+	LockTicketGroup(ctx context.Context, groupID string) (revision int64, exists bool, err error)
+	SaveTicketTemplate(ctx context.Context, t TicketTemplate, by string) (TicketTemplate, error)
 }
 
 type BrandingService struct {
@@ -254,4 +259,66 @@ func mediaIDPattern(id string) bool {
 		}
 	}
 	return true
+}
+
+// TicketTemplate is the per work group kitchen/bar ticket layout. Revision 0 = group without a row.
+type TicketTemplate struct {
+	GroupID   string    `json:"group_id"`
+	GroupName string    `json:"group_name,omitempty"`
+	Title     string    `json:"title"`
+	Footer    string    `json:"footer"`
+	Revision  int64     `json:"revision"`
+	UpdatedBy string    `json:"updated_by"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+const (
+	MaxTicketTitleRunes  = 40
+	MaxTicketFooterRunes = 100
+)
+
+// TicketTemplates reads every group's ticket layout: one join, O(G) over tens of rows, no lock.
+func (s *BrandingService) TicketTemplates(ctx context.Context) (result []TicketTemplate, err error) {
+	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
+		result, err = s.repository.TicketTemplates(ctx)
+		return err
+	})
+	return result, err
+}
+
+// SetTicketTemplate edits one group's ticket title/footer under optimistic revision. Runs inside the
+// action envelope's transaction (publication already locked); emits change_log ticket_template.upsert
+// so cashier devices receive it. O(1): PK row lock + upsert.
+func (s *BrandingService) SetTicketTemplate(ctx context.Context, groupID, title, footer string, expected int64, actorID string) (result TicketTemplate, err error) {
+	title, footer = strings.TrimSpace(title), strings.TrimSpace(footer)
+	if groupID == "" || expected < 0 || utf8.RuneCountInString(title) < 1 || utf8.RuneCountInString(title) > MaxTicketTitleRunes || hasControl(title, false) ||
+		utf8.RuneCountInString(footer) > MaxTicketFooterRunes || hasControl(footer, true) {
+		return result, ErrInvalidCatalog
+	}
+	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
+		revision, exists, err := s.repository.LockTicketGroup(ctx, groupID)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			return ErrInvalidCatalog
+		}
+		if revision != expected {
+			return ErrVersionConflict
+		}
+		saved, err := s.repository.SaveTicketTemplate(ctx, TicketTemplate{GroupID: groupID, Title: title, Footer: footer, Revision: revision + 1}, actorID)
+		if err != nil {
+			return err
+		}
+		body, err := json.Marshal(saved)
+		if err != nil {
+			return err
+		}
+		if _, err := s.actions.SaveChange(ctx, Change{EntityType: "ticket_template", EntityID: groupID, Operation: "ticket_template.upsert", Payload: body}); err != nil {
+			return err
+		}
+		result = saved
+		return nil
+	})
+	return result, err
 }

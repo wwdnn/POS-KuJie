@@ -104,20 +104,28 @@ object TicketBuilder {
 
     private fun clean(s: String) = TextRules.stripControl(s)
 
-    fun kitchenTicket(order: WorkOrder, groupName: String, reprint: Boolean): List<String> {
+    /** [template] null (never synced, offline first run): header is the group id, no footer, exactly the pre-template ticket. */
+    fun kitchenTicket(order: WorkOrder, groupName: String, reprint: Boolean, template: TicketTemplate? = null): List<String> {
         val lines = mutableListOf<String>()
         if (reprint) lines.add("*** CETAK ULANG ***")
         lines.add(order.queueNumber?.let { "ANTREAN $it" } ?: clean(order.code))
         lines.addAll(placeLines(order.tableName, order.customerLabel, order.serviceType == "takeaway", "BAWA PULANG", WIDTH))
-        lines.add("== ${clean(groupName)} ==")
+        val title = template?.title?.let { TextRules.trim(clean(it)) }.orEmpty().ifEmpty { clean(groupName) }
+        lines.addAll(TextRules.chunk("== $title ==", WIDTH))
         for (item in order.items) {
             if (item.groupId.ifBlank { "umum" } != groupName) continue
             lines.add("${item.quantity}x ${clean(item.name)}")
             if (item.notes.isNotBlank()) lines.add("   catatan: ${clean(item.notes)}")
             item.options.forEach { lines.add("   + ${clean(it)}") }
         }
+        template?.footer?.let { TextRules.trim(clean(it)) }?.takeIf { it.isNotEmpty() }?.let { lines.addAll(TextRules.chunk(it, WIDTH)) }
         return lines
     }
+
+    /** Fixed sample order for the Setting > Kelompok kerja preview; same renderer as the real print. */
+    fun previewKitchen(groupId: String, template: TicketTemplate?): List<String> = kitchenTicket(
+        WorkOrder("preview", "P-0042", 12, "5", listOf(WorkItem("Kopi susu", 2, "", listOf("Es"), groupId), WorkItem("Roti bakar cokelat keju", 1, "kurang manis", emptyList(), groupId))),
+        groupId, false, template)
 
     /** Staff-driven reprint of a stored ticket: same lines, same queue number, marker on top once. */
     fun withReprintMarker(lines: List<String>): List<String> =

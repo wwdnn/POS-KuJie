@@ -141,4 +141,10 @@ interface SettingsAdminRepository {
     fun saveCategory(actionId: String, row: MasterRow)
     fun saveWorkGroup(actionId: String, row: MasterRow)
     fun updateRounding(actionId: String, mode: String, multipleRp: Long, takeawayFeeRp: Long)
+    /** Synced templates (pulls first, offline keeps the last ones). */
+    fun ticketTemplates(): List<com.thekujie.pos.domain.TicketTemplate> = emptyList()
+    /** Stale [expectedRevision] throws [VersionConflict]. */
+    fun saveTicketTemplate(actionId: String, template: com.thekujie.pos.domain.TicketTemplate, expectedRevision: Long) {}
+    /** What printing uses; never touches the network. */
+    fun cachedTicketTemplate(groupId: String): com.thekujie.pos.domain.TicketTemplate? = null
 }
