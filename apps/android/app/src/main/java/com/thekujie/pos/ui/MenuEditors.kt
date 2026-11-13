@@ -223,10 +223,12 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
             val priceRow = ui.row(fb(lab("Harga dasar", true), priceBox, 1f, 0), fb(lab("Urutan", false), order, 0f, 12).also { it.layoutParams = ui.lp(ui.px(96), -2, start = 12) }, gravity = Gravity.TOP)
             val fields = fb(lab("Deskripsi", false), desc, 1f, 0)
             fun group(title: String, chips: View) = ui.column(lab(title, true), chips.also { it.layoutParams = ui.lp(-1, -2, top = 2) })
-            content.addView(nameRow, ui.lp(-1, -2, top = 8))
-            content.addView(priceRow, ui.lp(-1, -2, top = 12))
-            content.addView(group("Kategori", radioChips(cats, { d.categoryId }, dummy) { d = d.copy(categoryId = it); validate() }), ui.lp(-1, -2, top = 12))
-            content.addView(group("Dikerjakan oleh", radioChips(works, { d.workGroupId }, dummy) { d = d.copy(workGroupId = it); validate() }), ui.lp(-1, -2, top = 12))
+            content.addView(nameRow, ui.lp(-1, -2, top = 2))
+            content.addView(priceRow, ui.lp(-1, -2, top = 4))
+            // Both required choosers share one row so they stay above the fold on a 411dp-high screen.
+            content.addView(ui.row(
+                group("Kategori", radioChips(cats, { d.categoryId }, dummy) { d = d.copy(categoryId = it); validate() }).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
+                group("Dikerjakan oleh", radioChips(works, { d.workGroupId }, dummy) { d = d.copy(workGroupId = it); validate() }).also { it.layoutParams = ui.lp(0, -2, start = 12, weight = 1f) }, gravity = Gravity.TOP), ui.lp(-1, -2, top = 4))
             content.addView(fields, ui.lp(-1, -2, top = 12))
             val photo = ui.row(ui.text(if (d.mediaId.isEmpty() && d.imageUrl.isEmpty()) "Belum ada foto" else "Foto terpilih · tersimpan saat Simpan menu", 12, R.color.muted).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
                 btn(if (d.mediaId.isEmpty() && d.imageUrl.isEmpty()) "Pilih foto" else "Ganti foto", false) { capture(); controller.gallery() }.also { it.layoutParams = ui.lp(-2, ui.px(48)) })
@@ -255,7 +257,7 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
         }
         validate()
         content.setPadding(0, 0, 0, ui.px(8))
-        val scroll = android.widget.ScrollView(activity).apply { isVerticalScrollBarEnabled = true; isScrollbarFadingEnabled = false; scrollBarSize = ui.px(4); isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(ui.px(36)); addView(content); setPadding(ui.px(16), ui.px(4), ui.px(8), 0); clipToPadding = false; layoutParams = ui.lp(-1, 0, weight = 1f) }
+        val scroll = android.widget.ScrollView(activity).apply { isVerticalScrollBarEnabled = true; isScrollbarFadingEnabled = false; scrollBarSize = ui.px(4); isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(ui.px(8)); addView(content); setPadding(ui.px(16), ui.px(4), ui.px(8), 0); clipToPadding = false; layoutParams = ui.lp(-1, 0, weight = 1f) }
         val left = ui.column(scroll).apply { layoutParams = ui.lp(0, -1, weight = 1f) }
         val bodyRow = ui.row(left, side, gravity = Gravity.TOP).apply { setPadding(0, ui.px(8), ui.px(16), ui.px(12)) }
         val header = ui.row(ui.text(if (d.isNew) "Buat menu baru" else d.name.ifBlank { "Ubah menu" }, 20, R.color.ink, 900, lh = 1.2f).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },

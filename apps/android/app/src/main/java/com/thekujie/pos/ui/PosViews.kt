@@ -236,7 +236,7 @@ class PosUi(val context: Context) {
      * Photo is optional: empty URL keeps the placeholder. Relative paths resolve against the API host.
      * Decoded at thumbnail size on a worker; a reused [into] (new token in its tag) drops the stale result.
      */
-    fun loadImage(path: String, into: ImageView, onFail: () -> Unit = {}) {
+    fun loadImage(path: String, into: ImageView, onFail: () -> Unit = {}, onLoaded: () -> Unit = {}) {
         if (path.isEmpty()) return
         val url = if (path.startsWith("http")) path else BuildConfig.API_BASE_URL.trimEnd('/') + path
         val token = Any()
@@ -245,12 +245,12 @@ class PosUi(val context: Context) {
         val target = (if (into.width > 0) maxOf(into.width, into.height) else maxOf(into.layoutParams?.width ?: 0, into.layoutParams?.height ?: 0))
             .takeIf { it > 0 } ?: px(160)
         val key = url + "@" + ImageSizing.bucket(target)
-        cache.get(key)?.let { into.setImageBitmap(it); return }
+        cache.get(key)?.let { into.setImageBitmap(it); onLoaded(); return }
         images.execute {
             if (into.tag !== token) return@execute
             val bitmap = runCatching { decodeSampled(URL(url).openStream().use { it.readBytes() }, target) }.getOrNull()
             if (bitmap != null) cache.put(key, bitmap)
-            into.post { if (into.tag === token) if (bitmap != null) into.setImageBitmap(bitmap) else onFail() }
+            into.post { if (into.tag === token) if (bitmap != null) { into.setImageBitmap(bitmap); onLoaded() } else onFail() }
         }
     }
 

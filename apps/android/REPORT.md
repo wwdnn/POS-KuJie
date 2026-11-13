@@ -334,9 +334,25 @@ Akar Bayar: `PayDialog.prewarm` kini menambah window transparan+tak tersentuh (a
 
 ## Poles dan foto menu
 
-- Foto menu jadi media utama kartu POS (`photoTile`: CENTER_CROP = object-fit cover, clip ke outline, tanpa fitXY). Ikon hanya untuk menu tanpa foto / gagal muat; saat memuat tampil blok `soft`.
-- Klien baca `image_url` (varian card) dengan fallback `thumb_url`; upload mengembalikan `imageUrl`.
-- Bukti HP (uji landscape/portrait/square via editor menu, lalu foto uji dilepas dari DB): `polish1/pos_portrait.png`, `m_portrait.png`, `m_landscape.png`, `pos_land.png`.
-- Form menu: Urutan lebar tetap 96dp, border chip `ks_btn_line`, scrollbar tipis + fade bawah.
-- Riwayat: saat keyboard naik, judul/toolbar disembunyikan sehingga hasil cari terlihat di atas keyboard (`polish1/h_search2.png`).
-- Belum dikerjakan: keranjang/Kelola menu thumbnail foto penuh, Rupiah panjang, pra-bangun tab saat idle, empty/loading state, bukti auto-refresh Antrean.
+Sesi ini (HP RR8RC0EWJ4R, build fast, jujur):
+
+| Item | Status | Bukti |
+|---|---|---|
+| Foto kartu POS | Selesai: media 4:3 (cap 168dp, mockup `.kc-art`), CENTER_CROP, nama+harga di scrim bawah foto, ikon hanya tanpa foto/gagal muat. Layar 1080px: 2 baris penuh, kartu 254px tinggi x 409px lebar | polish2/pos_photo3.png |
+| Foto di thumbnail Kelola menu, preview editor | Terverifikasi (foto uji landscape tidak gepeng) | polish2/editor_photo.png, menu_photo_card.png |
+| Foto di dialog item, keranjang, Antrean/Riwayat | Tidak dikerjakan | - |
+| Cache bitmap | Tetap LruCache, plafon dinaikkan-turun ke 16 MB, decode di thread pool, token request di tag | ImageSizing.kt |
+| Tes JVM | `ImageSizingTest.cardHeightIsFourThreeWhenRoomAndTwoRowsWhenNot` | gate |
+| Form menu: Kategori + Dikerjakan oleh | Selesai: satu baris, terlihat tanpa scroll (y 845-971 dari area 246-994) | polish2/editor2.png |
+| Tab pertama lambat (warm-up IdleHandler) | Dicoba, TIDAK berhasil (Riwayat tetap ~730-820ms), dibatalkan, MainActivity dikembalikan | polish2/cold_*.json |
+| Ubah (warna) | Sesuai mockup (#E6F1FF/#2468B5, piksel 230,241,255) | menu_cards.png |
+| Rupiah panjang, empty/loading, auto-refresh Antrean, spasi takeaway, Bayar | Tidak dikerjakan | - |
+
+Perf scenario (frame ms):
+
+| Skenario | Sebelum p90 / max / >100 | Sesudah p90 / max / >100 |
+|---|---|---|
+| A | 36.8 / 36.8 / 0 | 38.8 / 38.8 / 0 |
+| B | 37.3 / 37.3 / 0 | 36.9 / 36.9 / 0 |
+| C (search) | 44.9 / 97.4 / 0 | 45.0 / 110.9 / 1 (run ulang 3x: p90 36.8-39.4, max 44.9-76.6, >100: 0) |
+| D (Bayar) | 123 / 147.7 / 6 | 128 / 142.8 / 6 (tidak disentuh) |

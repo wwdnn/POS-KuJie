@@ -11,7 +11,7 @@ class ImageSizingTest {
         assertEquals(1, ImageSizing.sampleSize(0, 0, 100))
     }
     @Test fun cacheBytesClamped() {
-        assertEquals(20 * 1024 * 1024, ImageSizing.cacheBytes(512L * 1024 * 1024))
+        assertEquals(16 * 1024 * 1024, ImageSizing.cacheBytes(512L * 1024 * 1024))
         assertEquals(16 * 1024 * 1024 / 8, ImageSizing.cacheBytes(16L * 1024 * 1024))
         assertEquals(1024 * 1024, ImageSizing.cacheBytes(4L * 1024 * 1024))
     }
@@ -19,5 +19,13 @@ class ImageSizingTest {
         assertEquals(64, ImageSizing.bucket(44))
         assertEquals(512, ImageSizing.bucket(366))
         assertEquals(128, ImageSizing.bucket(128))
+    }
+    @Test fun cardHeightIsFourThreeWhenRoomAndTwoRowsWhenNot() {
+        // roomy: 150dp-wide card -> 4:3 media (105dp) + chrome, capped by two-row fit
+        assertEquals(114, ImageSizing.cardHeightDp(150f, 400f, 8))
+        // 411dp window: area 210dp -> two full rows win
+        assertEquals(101, ImageSizing.cardHeightDp(150f, 210f, 8))
+        // media never exceeds the mockup 168dp cap
+        assertEquals(168 + ImageSizing.CHROME_DP, ImageSizing.cardHeightDp(400f, 2000f, 8))
     }
 }
