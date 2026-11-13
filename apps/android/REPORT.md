@@ -399,3 +399,9 @@ Terbukti di HP (final1/c1,c2,c4,c6,o2 .png + bounds): (2) label jam bar chart Ka
 Kode + gate hijau (`testDebugUnitTest lintDebug assembleRelease` rc=0), belum dibuktikan di HP: (7) reveal field error (MenuEditors/CashPanel), (8) editor grup satu field per baris + Simpan live, (12) badge Perlu admin turun setelah resolve/reconcile (SyncEngine.settleQuarantine, state "resolved").
 Tidak dikerjakan: (9) rupiah panjang, (10) foto tombol +, (11) skeleton, (13) tes JVM baru (tidak ada tes baru ditambah), performa (a)-(e),(g) tidak diukur.
 (f) R8: assembleRelease sukses, APK unsigned (app-release-unsigned.apk); tidak dipasang: tanda tangan beda dengan build terpasang, install -r butuh uninstall (dilarang). Smoke R8 belum jalan.
+
+## Putaran profil (final3)
+- Tidak ada angka baru: HP jatuh ke LoginActivity saat profil (token ditolak/sesi hilang; bukan oleh agen ini), login tak boleh diketik agen. Item A/B (HP) tidak dikerjakan; angka sebelum tetap dari final2/REPORT.md.
+- simpleperf di HP ini (profileable shell): cpu-clock/cpu-cycles hanya 1-35 sampel (paranoid -1 tapi event ditolak per-thread, `-p` Permission denied), tidak cukup untuk profil. `am profile` (ART sampling) hanya menangkap dispatch input; render lewat RenderThread/measure tidak terlihat. Akar 191ms measure belum teridentifikasi.
+- `<profileable>` sementara sudah dibuang (src/fast/AndroidManifest.xml bersih).
+- Tes baru: `domain/RemainingLogicTest` (validasi grup/opsi, total rekap kas, JSON rusak). Gate testDebugUnitTest+lintDebug+assembleRelease rc=0.
