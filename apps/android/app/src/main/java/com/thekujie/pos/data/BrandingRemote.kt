@@ -45,7 +45,7 @@ object BrandingJson {
     /** Create sends an empty id (server assigns it and generates the QR token) and code is always empty from the client:
      *  on rename the server keeps the stored token, on create it generates one; the token never reaches this device. */
     fun upsertPayload(id: String, name: String, expectedVersion: Long) =
-        JSONObject().put("id", id).put("name", name).put("code", "").put("active", true).put("version", expectedVersion)
+        JSONObject().put("table_id", id).put("name", name).put("code", "").put("active", true).put("version", expectedVersion)
 
     /** `file` part plus the optional `merchant_name` field. */
     fun qrisMultipart(boundary: String, photo: PickedPhoto, merchant: String): ByteArray {

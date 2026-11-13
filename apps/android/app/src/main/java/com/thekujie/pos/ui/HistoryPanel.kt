@@ -62,7 +62,7 @@ class HistoryPanel(
         search.keepFocusAcross {
             dynamic.removeAllViews()
             dynamic.addView(heading(), ui.lp(-1, -2))
-            dynamic.addView(table(state), ui.lp(-1, 0, top = 14, weight = 1f))
+            dynamic.addView(table(state), ui.lp(-1, 0, top = 8, weight = 1f))
             rows?.post { rows?.scrollY = keepY }
         }
         val detail = state.detail
@@ -74,7 +74,7 @@ class HistoryPanel(
         val side = if (activity.resources.displayMetrics.let { it.widthPixels / it.density } <= 900f) 15 else 22
         host.removeAllViews()
         // Heading + toolbar stay fixed; only the rows scroll (see table()).
-        host.addView(dynamic.apply { setPadding(ui.px(side), ui.px(18), ui.px(side + 16), ui.px(side)) }, FrameLayout.LayoutParams(-1, -1))
+        host.addView(dynamic.apply { setPadding(ui.px(side), ui.px(10), ui.px(side + 16), ui.px(side)) }, FrameLayout.LayoutParams(-1, -1))
     }
 
     // ---------- page
@@ -89,14 +89,14 @@ class HistoryPanel(
         search.apply {
             if (text.toString() != controller.state.query) setText(controller.state.query)
             hint = "Cari nomor transaksi atau meja"; contentDescription = "Cari riwayat"; setSingleLine(); background = null; setPadding(0, 0, 0, 0)
-            textSize = ui.sp(12); typeface = ui.font(800); setTextColor(ui.color(R.color.ink)); setHintTextColor(ui.color(R.color.pos_hint)); inputType = InputType.TYPE_CLASS_TEXT
+            textSize = ui.sp(12); typeface = ui.font(800); setTextColor(ui.color(R.color.ink)); setHintTextColor(ui.color(R.color.muted)); inputType = InputType.TYPE_CLASS_TEXT
             imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI or android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
             setOnEditorActionListener { v, _, _ -> v.clearFocus(); (activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(v.windowToken, 0); true }
             if (tag == null) { tag = true; cancelSearch = onDebouncedTextChange(SEARCH_DELAY_MS, controller::search) }
             (parent as? android.view.ViewGroup)?.removeView(this)
         }
         return ui.row(ui.icon(R.drawable.ic_search, R.color.ink, 15), search.also { it.layoutParams = ui.lp(0, -2, start = 8, weight = 1f) }).apply {
-            background = ui.shape(R.color.paper, R.color.line, 14); setPadding(ui.px(12), 0, ui.px(12), 0); ui.focusOnTap(this, search)
+            background = ui.shape(R.color.paper, R.color.ks_btn_line, 14); setPadding(ui.px(12), 0, ui.px(12), 0); ui.focusOnTap(this, search)
         }
     }
 
@@ -109,7 +109,7 @@ class HistoryPanel(
                 badge?.takeIf { it > 0 }?.let { ui.text("$it", 11, R.color.kh_refund_tab, 600, Gravity.CENTER).apply { background = ui.shape(R.color.kh_badge_bg, radius = 6); minWidth = ui.px(21); minHeight = ui.px(21) }.also { v -> v.layoutParams = ui.lp(-2, -2, start = 6) } },
             ).toTypedArray(), gravity = Gravity.CENTER)
             return row.apply {
-                background = ui.shape(if (on) (if (refund) R.color.kh_refund_tab_on else R.color.kh_tab_on) else R.color.paper, radius = 10)
+                background = if (on) ui.shape(if (refund) R.color.kh_refund_tab_on else R.color.kh_tab_on, R.color.ks_btn_line, 10) else ui.shape(R.color.paper, radius = 10)
                 setPadding(ui.px(12), ui.px(8), ui.px(12), ui.px(8)); minimumHeight = ui.px(48); isClickable = true; setOnClickListener { pick() }
             }
         }
@@ -117,7 +117,7 @@ class HistoryPanel(
             tab("Semua transaksi", !state.refundOnly, false, null) { controller.filter(false) }.also { it.layoutParams = ui.lp(-2, ui.px(48)) },
             tab("Refund menunggu", state.refundOnly, true, state.pending) { controller.filter(true) }.also { it.layoutParams = ui.lp(-2, ui.px(48), start = 6) },
             ui.spacer(), ui.text("${state.rows.size} transaksi", 11, R.color.muted),
-        ).apply { setPadding(ui.px(15), ui.px(7), ui.px(15), ui.px(7)) }
+        ).apply { setPadding(ui.px(15), ui.px(3), ui.px(15), ui.px(3)) }
         val list = ui.column().apply { background = ui.shape(R.color.paper) }
         if (state.rows.isEmpty() && state.loaded) list.addView(empty(state)) else state.rows.forEach { list.addView(row(it), ui.lp(-1, -2)) }
         if (state.nextCursor != null) list.addView(ui.tall(ui.text(if (state.loadingMore) "Memuat…" else "Muat lagi", 12, R.color.leaf, 800, Gravity.CENTER).apply { setOnClickListener { controller.more() }; layoutParams = ui.lp(-1, ui.px(48)) }, fillWidth = true), ui.lp(-1, -2))
@@ -130,7 +130,7 @@ class HistoryPanel(
 
     private fun cell(view: View, weight: Float, width: Int = 0) = view.also { it.layoutParams = LinearLayout.LayoutParams(if (weight > 0f) 0 else ui.px(width), -2, weight) }
 
-    private fun th(label: String, end: Boolean = false) = ui.text(label, 11, R.color.kh_th_text, 600, if (end) Gravity.END else Gravity.START).apply { setPadding(ui.px(if (compact) 10 else 14), ui.px(12), ui.px(if (compact) 10 else 14), ui.px(12)) }
+    private fun th(label: String, end: Boolean = false) = ui.text(label, 11, R.color.kh_th_text, 600, if (end) Gravity.END else Gravity.START).apply { setPadding(ui.px(if (compact) 10 else 14), ui.px(8), ui.px(if (compact) 10 else 14), ui.px(8)) }
 
     private fun headerRow(): View = ui.row(
         cell(th("Transaksi"), 22f), cell(th("Pesanan"), 17f), cell(th("Pembayaran"), 16f), cell(th("Status"), 23f), cell(th("Total", true), 22f), cell(th(""), 0f, 40),
@@ -154,7 +154,7 @@ class HistoryPanel(
         val vpad = if (activity.resources.displayMetrics.let { it.heightPixels / it.density } <= 420f) 11 else 17
         fun td(vararg v: View) = ui.column(*v).apply { setPadding(ui.px(pad), ui.px(vpad), ui.px(pad), ui.px(vpad)); gravity = Gravity.CENTER_VERTICAL }
         fun small(text: String) = ui.text(text, 11, R.color.kh_small).also { it.layoutParams = ui.lp(-2, -2, top = 6) }
-        val open = ui.icon(R.drawable.ic_chevron_right, R.color.kh_open_icon, 16).apply { background = ui.shape(R.color.kh_open_bg, radius = 9); setPadding(ui.px(8), ui.px(13), ui.px(8), ui.px(13)); layoutParams = ui.lp(ui.px(32), ui.px(42)) }
+        val open = ui.icon(R.drawable.ic_chevron_right, R.color.kh_open_icon, 16).apply { background = ui.shape(R.color.kh_open_bg, R.color.ks_btn_line, 9); setPadding(ui.px(8), ui.px(13), ui.px(8), ui.px(13)); layoutParams = ui.lp(ui.px(32), ui.px(42)) }
         val line = ui.row(
             cell(td(ui.text(t.code, if (compact) 12 else 14, R.color.kh_recordid, 800), small("${HistoryRules.date(t)} · ${HistoryRules.time(t)} WIB")), 22f),
             cell(td(ui.text(HistoryRules.place(t), 13, R.color.ink, 600), small(HistoryRules.queue(t))), 17f),
@@ -162,7 +162,7 @@ class HistoryPanel(
             cell(td(*listOfNotNull(statusChip(t).also { it.layoutParams = ui.lp(-2, -2) }, if (HistoryRules.refundWaiting(t)) ui.text(ui.rupiah(t.refundPendingRp), 11, R.color.kh_att_text, 600).also { it.layoutParams = ui.lp(-2, -2, top = 5) } else null).toTypedArray()), 23f),
             cell(td(ui.text(ui.rupiah(t.totalRp), if (compact) 15 else 17, R.color.ink, 800, Gravity.END).also { it.layoutParams = ui.lp(-1, -2) }), 22f),
             cell(ui.column(open).apply { gravity = Gravity.CENTER; setPadding(0, 0, ui.px(7), 0) }, 0f, 40),
-        ).apply { minimumHeight = ui.px(if (vpad < 17) 64 else 81); isClickable = true; setOnClickListener { controller.open(t) }; contentDescription = "Lihat transaksi ${t.code}, ${ui.rupiah(t.totalRp)}" }
+        ).apply { minimumHeight = ui.px(if (vpad < 17) 56 else 81); isClickable = true; setOnClickListener { controller.open(t) }; contentDescription = "Lihat transaksi ${t.code}, ${ui.rupiah(t.totalRp)}" }
         return ui.column(line, View(activity).apply { setBackgroundColor(ui.color(R.color.kh_td_line)); layoutParams = ui.lp(-1, 1) })
     }
 

@@ -205,10 +205,10 @@ class BrandingJsonTest {
 
     @Test fun upsertPayloadMatchesServerContract() {
         val create = BrandingJson.upsertPayload("", "Teras 3", 0L)
-        assertEquals("", create.getString("id")); assertEquals("Teras 3", create.getString("name")); assertEquals("", create.getString("code"))
+        assertEquals("", create.getString("table_id")); assertEquals("Teras 3", create.getString("name")); assertEquals("", create.getString("code"))
         assertTrue(create.getBoolean("active")); assertEquals(0L, create.getLong("version"))
         val rename = BrandingJson.upsertPayload("t1", "Baru", 3L)
-        assertEquals("t1", rename.getString("id")); assertEquals(3L, rename.getLong("version")); assertEquals("", rename.getString("code"))
+        assertEquals("t1", rename.getString("table_id")); assertEquals(3L, rename.getLong("version")); assertEquals("", rename.getString("code"))
     }
 
     @Test fun multipartHasFileAndMerchant() {
