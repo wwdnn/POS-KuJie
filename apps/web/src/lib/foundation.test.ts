@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, ApiError, ParseError } from './api';
-import { poll } from './polling';
+import { poll, pollVisible } from './polling';
 import { loadJSON, saveOrder } from './persistence';
 import { menuHref, parseRoute } from './routes';
 
@@ -64,6 +64,27 @@ describe('polling', () => {
         release();
         await vi.advanceTimersByTimeAsync(500);
         expect(task).toHaveBeenCalledTimes(2);
+    });
+});
+describe('pollVisible', () => {
+    const setHidden = (hidden: boolean) => { Object.defineProperty(document, 'hidden', { configurable: true, value: hidden }); document.dispatchEvent(new Event('visibilitychange')); };
+    afterEach(() => { setHidden(false); vi.useRealTimers(); });
+    it('berhenti saat tersembunyi, langsung jalan saat terlihat lagi', async () => {
+        vi.useFakeTimers();
+        const task = vi.fn(() => Promise.resolve());
+        const stop = pollVisible(task, 100);
+        await vi.advanceTimersByTimeAsync(250);
+        expect(task).toHaveBeenCalledTimes(2);
+        setHidden(true);
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(task).toHaveBeenCalledTimes(2);
+        setHidden(false);
+        expect(task).toHaveBeenCalledTimes(3);
+        await vi.advanceTimersByTimeAsync(100);
+        expect(task).toHaveBeenCalledTimes(4);
+        stop();
+        await vi.advanceTimersByTimeAsync(500);
+        expect(task).toHaveBeenCalledTimes(4);
     });
 });
 describe('persistence dan rute', () => {

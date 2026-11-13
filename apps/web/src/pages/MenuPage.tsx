@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { api, ApiError, ConnectionError, type Catalog, type MenuItem, type NewOrder, type Order, type ServiceStatus, type ServiceType, type Table } from '@/lib/api';
 import { loadConfirmed, loadJSON, loadPending, rememberKitchen, removedFor, saveConfirmed, savePending, saveOrder } from '@/lib/persistence';
-import { poll } from '@/lib/polling';
+import { poll, pollVisible } from '@/lib/polling';
 import { now as serverNow } from '@/lib/clock';
 import { menuHref as menuHrefFor } from '@/lib/routes';
 import { addItem, cartTotal, changeQuantity, type Cart } from '@/lib/cart';
@@ -16,6 +16,7 @@ import { CartView } from '@/components/customer/CartView';
 import { TableConfirm } from '@/components/customer/TableConfirm';
 
 type Props = { token: string; reserve?: boolean; showCart?: boolean; showOrders?: boolean; cart: Cart; setCart: (update: (current: Cart) => Cart) => void; cartDiscarded?: boolean };
+const CATALOG_POLL_MS = 15000;
 const RESERVE_TABLE: Table = { table_id: '', name: 'Reserve', code: 'reserve', active: true };
 export function MenuPage({ token, reserve = false, showCart = false, showOrders = false, cart, setCart, cartDiscarded = false }: Props) {
     const [table, setTable] = useState<Table | null>(null);
@@ -60,6 +61,15 @@ export function MenuPage({ token, reserve = false, showCart = false, showOrders 
         }).catch(reason => { if (!controller.signal.aborted) setError(reason instanceof ApiError && reason.status === 404 ? 'Kode QR tidak valid atau meja nonaktif.' : reason instanceof ConnectionError ? 'Koneksi bermasalah, menu belum bisa dimuat.' : 'Menu belum bisa dimuat.'); });
         return () => controller.abort();
     }, [token, retry, reserve]);
+    const ready = Boolean(table && catalog && status);
+    const lastCatalog = useRef('');
+    // Katalog segar tiap 15 dtk (jeda saat tab tersembunyi) agar menu Habis muncul tanpa muat ulang. Server belum mengirim ETag, jadi bandingkan isi di klien.
+    useEffect(() => {
+        if (!ready) return;
+        let active = true;
+        const stop = pollVisible(() => api.catalog().then(next => { const sig = JSON.stringify(next); if (active && sig !== lastCatalog.current) { lastCatalog.current = sig; setCatalog(next); } }), CATALOG_POLL_MS);
+        return () => { active = false; stop(); };
+    }, [ready, token]);
     useEffect(() => {
         if (!order || order.payment_status === 'verified' || order.order_status === 'expired') return;
         const clock = setInterval(() => setNow(serverNow()), 1000);

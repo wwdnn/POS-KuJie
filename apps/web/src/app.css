@@ -162,3 +162,6 @@ button:disabled { cursor: not-allowed; }
 #kujie-menu .kpay-removed ul{list-style:none;margin:6px 0;padding:0}
 #kujie-menu .kpay-removed li{display:flex;justify-content:space-between;gap:10px}
 #kujie-menu .kpay-removed p{margin:0}
+/* Menu di keranjang yang jadi habis: teks + garis, bukan warna saja. */
+#kujie-menu .kc-page .kc-row-soldout{border-color:var(--error)}
+#kujie-menu .kc-page .kc-soldout{align-self:flex-start;font-size:12px;font-weight:700;color:var(--error);border:1px solid var(--error);border-radius:6px;padding:2px 8px}
