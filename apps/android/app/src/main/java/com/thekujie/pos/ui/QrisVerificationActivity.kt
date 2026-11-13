@@ -188,9 +188,9 @@ class QrisVerificationActivity : Activity() {
             .setPositiveButton("Terima") { _, _ ->
                 val ref = inputs[0].text.toString().trim()
                 val amount = inputs[1].text.toString().toLongOrNull()
-                if (ref.isBlank() || amount == null || amount <= 0) { Toast.makeText(this, "Referensi dan nominal wajib diisi.", Toast.LENGTH_LONG).show(); return@setPositiveButton }
+                if (ref.isBlank() || amount == null || amount <= 0) { PosToast.show(this, "Referensi dan nominal wajib diisi."); return@setPositiveButton }
                 controller.latePayment(order, ref, amount)
-                if (amount > order.remainingDueRp) Toast.makeText(this, "Kelebihan pembayaran tercatat sebagai refund menunggu pengembalian.", Toast.LENGTH_LONG).show()
+                if (amount > order.remainingDueRp) PosToast.show(this, "Kelebihan pembayaran tercatat sebagai refund menunggu pengembalian.")
             }.show()
     }
 
@@ -202,13 +202,13 @@ class QrisVerificationActivity : Activity() {
 
     private fun doublePaymentDialog(order: QrisOrder) {
         AlertDialog.Builder(this).setTitle("Pembayaran ganda").setItems(arrayOf("Refund penuh", "Buat pesanan baru")) { _, choice ->
-            if (choice == 1) Toast.makeText(this, "Arahkan pelanggan membuat pesanan baru melalui pemesanan atau POS.", Toast.LENGTH_LONG).show()
+            if (choice == 1) PosToast.show(this, "Arahkan pelanggan membuat pesanan baru melalui pemesanan atau POS.")
             else {
                 val (view, inputs) = form("Referensi pembayaran kedua" to InputType.TYPE_CLASS_TEXT)
                 AlertDialog.Builder(this).setTitle("Refund penuh pembayaran kedua").setView(view).setNegativeButton("Kembali", null)
                     .setPositiveButton("Kaitkan") { _, _ ->
                         val ref = inputs[0].text.toString().trim()
-                        if (ref.isBlank()) Toast.makeText(this, "Referensi wajib diisi.", Toast.LENGTH_LONG).show()
+                        if (ref.isBlank()) PosToast.show(this, "Referensi wajib diisi.")
                         else controller.linkDouble(order, ref)
                     }.show()
             }
@@ -229,7 +229,7 @@ class QrisVerificationActivity : Activity() {
         AlertDialog.Builder(this).setTitle("Tandai refund selesai").setView(view).setNegativeButton("Kembali", null)
             .setPositiveButton("Selesai") { _, _ ->
                 val method = inputs[0].text.toString().trim()
-                if (method.isBlank()) { Toast.makeText(this, "Metode wajib diisi.", Toast.LENGTH_LONG).show(); return@setPositiveButton }
+                if (method.isBlank()) { PosToast.show(this, "Metode wajib diisi."); return@setPositiveButton }
                 controller.completeRefund(order, refund, method, inputs[1].text.toString().trim())
             }.show()
     }
@@ -240,8 +240,8 @@ class QrisVerificationActivity : Activity() {
             .setPositiveButton("Simpan") { _, _ ->
                 val issue = inputs[0].text.toString().trim()
                 val choice = inputs[1].text.toString().trim()
-                if (issue.isBlank() || choice.isBlank()) Toast.makeText(this, "Masalah dan pilihan pelanggan wajib diisi.", Toast.LENGTH_LONG).show()
-                else { controller.noteIssue(order, "$issue · $choice"); Toast.makeText(this, "Catatan sementara tersimpan. Panggil admin.", Toast.LENGTH_LONG).show() }
+                if (issue.isBlank() || choice.isBlank()) PosToast.show(this, "Masalah dan pilihan pelanggan wajib diisi.")
+                else { controller.noteIssue(order, "$issue · $choice"); PosToast.show(this, "Catatan sementara tersimpan. Panggil admin.") }
             }.show()
     }
 
@@ -252,7 +252,7 @@ class QrisVerificationActivity : Activity() {
                 val reason = inputs[0].text.toString().trim()
                 val kind = inputs[1].text.toString().trim()
                 val amount = inputs[2].text.toString().toLongOrNull()
-                if (reason.isBlank() || kind.isBlank() || amount == null || amount < 0) Toast.makeText(this, "Alasan, jenis, dan nominal wajib valid.", Toast.LENGTH_LONG).show()
+                if (reason.isBlank() || kind.isBlank() || amount == null || amount < 0) PosToast.show(this, "Alasan, jenis, dan nominal wajib valid.")
                 else controller.correct(order, reason, kind, amount, inputs[3].text.toString().trim())
             }.show()
     }

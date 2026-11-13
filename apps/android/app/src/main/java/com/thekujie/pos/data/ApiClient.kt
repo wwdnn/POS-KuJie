@@ -70,7 +70,7 @@ class ApiClient(
     ): ApiResult<T> {
         val sent = if (authenticated) tokens.get() else null
         if (authenticated && sent == null) return ApiResult.Unauthorized
-        val connection = try { URL(baseUrl + path).openConnection() as HttpURLConnection } catch (e: IOException) { return ApiResult.NetworkError(e) }
+        val connection = try { URL(baseUrl + path).openConnection() as HttpURLConnection } catch (e: IOException) { NetworkStatus.report(false); return ApiResult.NetworkError(e) }
         var written = false
         try {
             connection.requestMethod = method
@@ -86,6 +86,7 @@ class ApiClient(
             }
             written = method != "GET"
             val status = connection.responseCode
+            NetworkStatus.report(true)
             val text = (if (status in 200..299) connection.inputStream else connection.errorStream)
                 ?.bufferedReader()?.use { it.readText() }.orEmpty()
             if (status == 401 && sent != null) {
@@ -97,6 +98,7 @@ class ApiClient(
             if (status !in 200..299) return httpError(status, text)
             return try { ApiResult.Success(parse(JSONObject(text.ifBlank { "{}" }))) } catch (e: Exception) { ApiResult.ParseError(e) }
         } catch (e: IOException) {
+            NetworkStatus.report(false)
             return if (written) ApiResult.UnknownCommit else ApiResult.NetworkError(e)
         } finally {
             connection.disconnect()

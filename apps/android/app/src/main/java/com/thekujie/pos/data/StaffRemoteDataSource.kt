@@ -193,6 +193,39 @@ class StaffRemoteDataSource(internal val client: ApiClient) {
         client.call("POST", "/api/v1/staff/actions", body) { }.orThrow()
     }
 
+    // ---------- reserve, paper numbers, quarantine
+
+    fun reserves(query: String, cursor: String?, limit: Int = 100): com.thekujie.pos.domain.ReservePage = call("GET",
+        "/reserves?limit=$limit" + (if (query.isBlank()) "" else "&q=" + URLEncoder.encode(query.trim(), "UTF-8")) +
+            (cursor?.let { "&cursor=" + URLEncoder.encode(it, "UTF-8") } ?: "")) { root ->
+        val data = root.getJSONObject("data")
+        com.thekujie.pos.domain.ReservePage(QrisOrderParser.list(root), data.optString("next_cursor").takeIf { it.isNotBlank() && !data.isNull("next_cursor") })
+    }
+
+    /** `reserve.confirm` staff action; not part of the sync outbox. */
+    fun confirmReserve(id: String, expectedVersion: Long, unavailable: List<String>) {
+        staffAction(java.util.UUID.randomUUID().toString(), "reserve.confirm", JSONObject().put("order_id", id)
+            .put("expected_version", expectedVersion).put("unavailable_item_ids", org.json.JSONArray(unavailable)))
+    }
+
+    fun paperNumberUsed(code: String): Boolean = call("GET", "/paper-numbers/" + URLEncoder.encode(code.trim(), "UTF-8").replace("+", "%20")) { root ->
+        (root.optJSONObject("data") ?: root).optBoolean("used")
+    }
+
+    fun quarantine(status: String): List<com.thekujie.pos.domain.QuarantineItem> = call("GET", "/sync/quarantine?limit=100&status=" + URLEncoder.encode(status, "UTF-8")) { root ->
+        val items = root.getJSONObject("data").getJSONArray("items")
+        rows(items).map {
+            val payload = it.optJSONObject("payload")
+            com.thekujie.pos.domain.QuarantineItem(it.getString("action_id"), it.optString("type"), it.optString("reason"), it.optString("received_at"),
+                it.optString("status"), it.optString("resolution_note"),
+                payload?.let { p -> listOf("paper_code", "original_order_code", "order_id", "reason").map(p::optString).firstOrNull(String::isNotBlank) }.orEmpty())
+        }
+    }
+
+    fun resolveQuarantine(actionId: String, decision: String, note: String) {
+        staffAction(java.util.UUID.randomUUID().toString(), "sync.resolve_quarantine", JSONObject().put("action_id", actionId).put("decision", decision).put("note", note))
+    }
+
     private fun rows(array: org.json.JSONArray) = (0 until array.length()).map { array.getJSONObject(it) }
 
     private fun managed(value: JSONObject) = ManagedUser(

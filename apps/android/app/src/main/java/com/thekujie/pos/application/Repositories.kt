@@ -47,6 +47,8 @@ interface CatalogRepository {
 interface OrderRepository {
     fun list(status: String): List<QrisOrder>
     fun get(code: String): QrisOrder
+    /** FR25: paid reserve not yet released, oldest first; [query] filters on the server. Default reads the status list. */
+    fun paidReserves(query: String = "", cursor: String? = null): com.thekujie.pos.domain.ReservePage = com.thekujie.pos.domain.ReservePage(list("reserve_paid"), null)
 }
 
 interface PaymentRepository {
@@ -54,6 +56,8 @@ interface PaymentRepository {
     fun markNotFound(orderId: String): QrisOrder
     /** Paid reserve waits for staff; release gives the queue number (FR24, FR37). */
     fun releaseReserve(orderId: String, expectedVersion: Long)
+    /** FR20 `reserve.confirm`, online only. Throws OfflineException without a connection, VersionConflict on a stale version. */
+    fun confirmReserve(orderId: String, expectedVersion: Long, unavailableItemIds: List<String>) { error("Belum tersedia.") }
     fun cancelNotFound(orderId: String, reason: String): QrisOrder
     fun latePayment(orderId: String, reference: String, amountRp: Long): QrisOrder
     fun linkDoublePayment(orderId: String, reference: String): QrisOrder
@@ -126,6 +130,13 @@ interface SyncRepository {
     fun conflictCount(): Int = 0
     /** FR97: queue a paper-path note for matching; throws "Nomor kertas sudah dicatat." on a repeated number. */
     fun recordPaper(noteId: String, code: String, amountRp: Long, method: String, time: String, note: String) { error("Belum tersedia.") }
+}
+
+/** FR96: admin-only review of actions the server quarantined. Online only. */
+interface QuarantineRepository {
+    fun list(status: String): List<com.thekujie.pos.domain.QuarantineItem>
+    /** [decision] is "approved" or "rejected". */
+    fun resolve(actionId: String, decision: String, note: String)
 }
 
 /** Admin-only Setting writes. Failures throw; a stale version throws [com.thekujie.pos.domain.VersionConflict]. */

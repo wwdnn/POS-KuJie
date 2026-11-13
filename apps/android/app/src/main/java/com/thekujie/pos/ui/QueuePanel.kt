@@ -123,7 +123,7 @@ class QueuePanel(
         if (keys[1] != detailKey) { keys[1] = detailKey; detailHost.removeAllViews(); detailHost.addView(detail(state)) }
         if (keys[2] != dockKey) { keys[2] = dockKey; dockHost.removeAllViews(); dockHost.addView(dock(state)); layoutTop() }
         dialogs(state)
-        if (state.message.isNotEmpty() && state.message != lastMessage) { Toast.makeText(activity, state.message, Toast.LENGTH_SHORT).show(); controller.clearMessage() }
+        if (state.message.isNotEmpty() && state.message != lastMessage) { PosToast.show(activity, state.message); controller.clearMessage() }
         lastMessage = state.message
     }
 
@@ -359,7 +359,7 @@ class QueuePanel(
     private fun dockColumn(title: String, all: List<QrisOrder>, page: Int, reserve: Boolean): LinearLayout {
         val per = WorkQueueController.DOCK_PAGE
         val cards = all.drop(page * per).take(per)
-        val h3 = ui.row(ui.text(title, 12, R.color.kq_dock_h3, 900), ui.text(all.size.toString(), 11, R.color.leaf, 900, Gravity.CENTER).apply {
+        val h3 = ui.row(ui.text(title, 12, R.color.kq_dock_h3, 900).apply { if (reserve) { minimumHeight = ui.px(48); gravity = Gravity.CENTER_VERTICAL; text = "$title · lihat lunas"; isClickable = true; contentDescription = "Daftar reserve lunas"; setOnClickListener { controller.openReserveList() } } }, ui.text(all.size.toString(), 11, R.color.leaf, 900, Gravity.CENTER).apply {
             background = ui.shape(R.color.kq_count_bg, radius = 7); minimumWidth = ui.px(22); minimumHeight = ui.px(22); setPadding(ui.px(5), 0, ui.px(5), 0); layoutParams = ui.lp(-2, ui.px(22), start = 6)
         })
         val row = ui.row(gravity = Gravity.TOP)
@@ -400,7 +400,7 @@ class QueuePanel(
     /** ponytail: the server order carries no customer name, so the order code stands in for the reserve name until it does. */
     private fun reserveCard(order: QrisOrder): View {
         val paid = order.orderStatus == "reserve_paid"
-        val status = if (paid) "Lunas · Lepas ke antrean" else "Menunggu dapur"
+        val status = if (paid) "Lunas · Lepas ke antrean" else if (order.orderStatus == "awaiting_kitchen") "Menunggu konfirmasi dapur" else "Menunggu pembayaran"
         return dockCard(R.drawable.ic_calendar_clock, if (paid) R.color.kq_green_icon_bg else R.color.kq_amber_icon_bg, if (paid) R.color.leaf else R.color.kq_amber_icon,
             if (paid) R.color.kq_green_edge else R.color.kq_amber_edge, order.code, status, "Reserve ${order.code}, $status") { controller.openReserve(order) }
     }
@@ -425,6 +425,9 @@ class QueuePanel(
         popup(state.verify, verifyShown, { verifyShown = it }, { verifyDialog }, { verifyDialog = it }, ::verifyDialog)
         popup(state.missing, missingShown, { missingShown = it }, { missingDialog }, { missingDialog = it }, ::missingDialog)
         popup(state.reserve, reserveShown, { reserveShown = it }, { reserveDialog }, { reserveDialog = it }, ::reserveDialog)
+        if (state.reserveList && reserveListDialog == null) reserveListDialog = reserveListDialog(state).also { it.show() }
+        if (!state.reserveList) { reserveListDialog?.dismiss(); reserveListDialog = null; reserveListHost = null }
+        if (state.reserveList) fillReserveList(state)
         formError?.apply { text = state.formError; visibility = if (state.formError.isEmpty()) View.GONE else View.VISIBLE }
     }
 
@@ -507,9 +510,59 @@ class QueuePanel(
         val card = ui.card(ui.modalHeader(ui.text("Reserve · ${order.code}", 22, R.color.ink, 900)) { controller.closePopups() },
             ui.text("${order.code} · ${if (paid) "Lunas, menunggu dilepas" else "Menunggu konfirmasi dapur"}", 12, R.color.muted),
             notice.also { it.layoutParams = ui.lp(-1, -2, top = 14) }, info.also { it.layoutParams = ui.lp(-1, -2) }).apply { setPadding(ui.px(24), ui.px(24), ui.px(24), ui.px(8)); background = null }
+        if (order.orderStatus == "awaiting_kitchen") return kitchenDialog(order)
         val action = if (paid) primary("Lepas ke antrean") { controller.releaseReserve() } else outline("Tutup permintaan") { controller.closePopups() }
         return ui.dialog(card, 520, pinned = footer(null, action)).apply { setOnCancelListener { controller.closePopups() } }
     }
+
+    /** FR20: kitchen ticks the lines it cannot make, then confirms. Batal left, Konfirmasi right. */
+    private fun kitchenDialog(order: QrisOrder): Dialog {
+        val boxes = order.items.map { item ->
+            android.widget.CheckBox(activity).apply {
+                text = "Tidak tersedia"; textSize = ui.sp(12); typeface = ui.font(600); setTextColor(ui.color(R.color.kq_confirm_text)); minHeight = ui.px(48); minimumHeight = ui.px(48)
+                buttonTintList = android.content.res.ColorStateList.valueOf(ui.color(R.color.leaf)); contentDescription = "Tidak tersedia: ${item.name}"
+            } to item
+        }
+        val lines = ui.column(*boxes.mapIndexed { i, (box, item) ->
+            ui.row(ui.column(ui.text("${item.quantity}× ${item.name}", 13, R.color.ink, 800), *(if (item.notes.isBlank()) emptyArray() else arrayOf(ui.text(item.notes, 11, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 2) }))).also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, box,
+                gravity = Gravity.CENTER_VERTICAL).apply { setPadding(0, ui.px(6), 0, ui.px(6)); layoutParams = ui.lp(-1, -2, top = if (i == 0) 0 else 2) }
+        }.toTypedArray())
+        val card = ui.card(ui.modalHeader(ui.text("Konfirmasi dapur · ${order.code}", 22, R.color.ink, 900)) { controller.closePopups() },
+            ui.text("Menunggu konfirmasi dapur · ${ui.rupiah(order.totalDueRp)}", 12, R.color.muted),
+            ui.text("Centang item yang tidak bisa dibuat. Pelanggan baru diminta membayar setelah ini.", 11, R.color.muted).also { it.layoutParams = ui.lp(-1, -2, top = 10) },
+            lines.also { it.layoutParams = ui.lp(-1, -2, top = 8) }).apply { setPadding(ui.px(24), ui.px(24), ui.px(24), ui.px(8)); background = null }
+        val ok = primary("Konfirmasi") { controller.confirmReserve(boxes.filter { it.first.isChecked }.map { it.second.id }) }
+        return ui.dialog(card, 520, pinned = footer(outline("Batal") { controller.closePopups() }, ok)).apply { setOnCancelListener { controller.closePopups() } }
+    }
+
+    /** FR25: paid reserves not yet released, server search, load-more by keyset cursor. */
+    private fun reserveListDialog(state: QueueState): Dialog {
+        val q = field("Cari kode pesanan", "Cari reserve")
+        q.setText(state.reserveQuery); q.imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH or android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
+        q.setOnEditorActionListener { _, _, _ -> controller.searchReserves(q.text.toString()); true }
+        reserveListHost = FrameLayout(activity)
+        val card = ui.card(ui.modalHeader(ui.text("Reserve lunas", 22, R.color.ink, 900)) { controller.closeReserveList() },
+            ui.text("Belum dilepas ke antrean", 12, R.color.muted),
+            ui.row(q.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, outline("Cari") { controller.searchReserves(q.text.toString()) }).also { it.layoutParams = ui.lp(-1, -2, top = 10) },
+            reserveListHost!!.also { it.layoutParams = ui.lp(-1, -2, top = 10) }).apply { setPadding(ui.px(24), ui.px(24), ui.px(24), ui.px(8)); background = null }
+        return ui.dialog(card, 560, pinned = confirmFooter({ controller.closeReserveList() }, "Tutup", "Segarkan") { controller.searchReserves(q.text.toString()) }).apply { setOnCancelListener { controller.closeReserveList() } }
+    }
+
+    private fun fillReserveList(state: QueueState) {
+        val host = reserveListHost ?: return
+        host.removeAllViews()
+        val rows = state.reserveRows
+        host.addView(when {
+            rows == null -> ui.skeleton(2)
+            rows.isEmpty() -> ui.emptyState(R.drawable.ic_calendar_clock, if (state.reserveQuery.isEmpty()) "Belum ada reserve lunas" else "Tidak ada hasil", if (state.reserveQuery.isEmpty()) "Reserve yang sudah dibayar akan tampil di sini." else "Coba kode pesanan lain.", ui.px(120), small = true)
+            else -> ui.column(*rows.map { o -> ui.row(ui.column(ui.text(o.code, 13, R.color.ink, 900), ui.text("Lunas · ${ui.rupiah(o.totalDueRp)}", 11, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 2) }).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
+                outline("Lepas") { controller.closeReserveList(); controller.openReserve(o) }).apply { setPadding(0, ui.px(6), 0, ui.px(6)) } }.toTypedArray(),
+                *(if (state.reserveNext == null) emptyArray() else arrayOf(outline("Muat lebih banyak") { controller.searchReserves(state.reserveQuery, more = true) })))
+        })
+    }
+
+    private var reserveListHost: FrameLayout? = null
+    private var reserveListDialog: Dialog? = null
 
     private fun handoffDialog(entry: QueueEntry, groupId: String): Dialog {
         val g = entry.groups.firstOrNull { it.progress.groupId == groupId }

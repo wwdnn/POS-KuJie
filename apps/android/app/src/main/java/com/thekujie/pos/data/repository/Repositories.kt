@@ -134,12 +134,30 @@ class CashBookRepositoryImpl(private val remote: StaffRemoteDataSource, private 
 class OrderRepositoryImpl(private val remote: StaffRemoteDataSource) : OrderRepository {
     override fun list(status: String): List<QrisOrder> = remote.orders(status)
     override fun get(code: String): QrisOrder = remote.order(code)
+    override fun paidReserves(query: String, cursor: String?) = remote.reserves(query, cursor)
+}
+
+/** Maps transport failures of online-only actions to domain exceptions the controllers understand. */
+internal fun <T> onlineOnly(offline: String, block: () -> T): T = try { block() } catch (e: ApiFailure) {
+    when (val r = e.result) {
+        is ApiResult.NetworkError, ApiResult.UnknownCommit -> throw com.thekujie.pos.domain.OfflineException(offline)
+        is ApiResult.HttpError -> if (r.status == 403) throw SecurityException("Hanya admin yang boleh membuka ini.") else throw e
+        is ApiResult.Conflict -> if (r.code == "VERSION_CONFLICT") throw VersionConflict(e.message ?: "Data berubah.") else throw e
+        else -> throw e
+    }
+}
+
+class QuarantineRepositoryImpl(private val remote: StaffRemoteDataSource) : com.thekujie.pos.application.QuarantineRepository {
+    override fun list(status: String) = onlineOnly("Offline. Daftar karantina butuh koneksi ke server.") { remote.quarantine(status) }
+    override fun resolve(actionId: String, decision: String, note: String) = onlineOnly("Offline. Keputusan butuh koneksi ke server.") { remote.resolveQuarantine(actionId, decision, note) }
 }
 
 class PaymentRepositoryImpl(private val remote: StaffRemoteDataSource) : PaymentRepository {
     override fun verifyQris(orderId: String, reference: String, amountRp: Long) = remote.verifyQris(orderId, reference, amountRp)
     override fun markNotFound(orderId: String) = remote.markNotFound(orderId)
     override fun releaseReserve(orderId: String, expectedVersion: Long) = remote.releaseReserve(orderId, expectedVersion)
+    override fun confirmReserve(orderId: String, expectedVersion: Long, unavailableItemIds: List<String>) =
+        onlineOnly("Offline. Konfirmasi dapur butuh koneksi ke server.") { remote.confirmReserve(orderId, expectedVersion, unavailableItemIds) }
     override fun cancelNotFound(orderId: String, reason: String) = remote.cancelNotFound(orderId, reason)
     override fun latePayment(orderId: String, reference: String, amountRp: Long) = remote.latePayment(orderId, reference, amountRp)
     override fun linkDoublePayment(orderId: String, reference: String) = remote.linkDoublePayment(orderId, reference)
@@ -276,6 +294,8 @@ class SyncRepositoryImpl(private val engine: SyncEngine) : SyncRepository {
         val number = code.trim()
         // A retry of the same note id is the same row; only a different note reusing the number is a duplicate.
         if (engine.jobs(500).any { it.reason.startsWith("Perlu pencocokan") && it.ref.equals(number, ignoreCase = true) } && !engine.has(noteId)) error("Nomor kertas sudah dicatat.")
+        // FR97: ask the server first; offline (or any failure) goes on and a duplicate is settled at sync as PAPER_NUMBER_USED.
+        if (!engine.has(noteId) && runCatching { engine.paperNumberUsed(number) }.getOrDefault(false)) error("Nomor kertas sudah dicatat.")
         engine.enqueue("emergency.match_note", JSONObject()
             .put("note_id", noteId).put("original_order_code", number).put("paper_code", number)
             .put("items", "$note · $method · Rp$amountRp · $time")

@@ -52,6 +52,7 @@ class Repositories(val remote: StaffRemoteDataSource, database: PosDatabase, ale
     val print: PrintRepository = PrintRepositoryImpl(database)
     val settingsAdmin: SettingsAdminRepository = SettingsAdminRepositoryImpl(remote, database, engine)
     val sync: SyncRepository = SyncRepositoryImpl(engine)
+    val quarantine: com.thekujie.pos.application.QuarantineRepository = com.thekujie.pos.data.repository.QuarantineRepositoryImpl(remote)
     val branding: com.thekujie.pos.application.BrandingRepository = BrandingRepositoryImpl(remote, com.thekujie.pos.data.MenuAdminRemote(remote), templateCache)
     val menuAdmin: com.thekujie.pos.application.MenuAdminRepository = com.thekujie.pos.data.repository.MenuAdminRepositoryImpl(remote)
 }

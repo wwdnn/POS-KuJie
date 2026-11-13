@@ -35,7 +35,7 @@ object QrisOrderParser {
                     if (options == null) emptyList() else (0 until options.length()).map { optionIndex ->
                         val option = options.getJSONObject(optionIndex)
                         QrisOption(option.getString("name"), option.getLong("price_rp"))
-                    }, item.getLong("unit_price_rp"), item.getLong("line_total_rp")
+                    }, item.getLong("unit_price_rp"), item.getLong("line_total_rp"), item.optString("item_id")
                 )
             }, json.optLong("takeaway_fee_rp"), json.getLong("total_due_rp"),
             json.getLong("paid_rp"), json.getLong("remaining_due_rp"),

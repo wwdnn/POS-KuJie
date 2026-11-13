@@ -71,7 +71,7 @@ class MenuPanel(private val activity: Activity, private val controller: MenuCont
         scroller.post { scroller.scrollTo(0, top) }
         dialog(state)
         editors.render(state)
-        if (state.message.isNotEmpty() && state.message != lastMessage) { Toast.makeText(activity, state.message, Toast.LENGTH_SHORT).show(); controller.clearMessage() }
+        if (state.message.isNotEmpty() && state.message != lastMessage) { PosToast.show(activity, state.message); controller.clearMessage() }
         lastMessage = state.message
     }
 

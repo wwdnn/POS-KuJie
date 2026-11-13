@@ -70,7 +70,7 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
         error?.text = state.error
         recapError?.text = state.recapError
         if (recapBody != null) fillRecap(state)
-        if (state.message.isNotEmpty() && state.message != lastMessage) { Toast.makeText(activity, state.message, Toast.LENGTH_SHORT).show(); controller.clearMessage() }
+        if (state.message.isNotEmpty() && state.message != lastMessage) { PosToast.show(activity, state.message); controller.clearMessage() }
         lastMessage = state.message
         search.keepFocusAcross {
             dynamic.removeAllViews()
@@ -107,7 +107,7 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
         }, FrameLayout.LayoutParams(-1, -1))
     }
 
-    private fun soon(text: String) = Toast.makeText(activity, text, Toast.LENGTH_SHORT).show()
+    private fun soon(text: String) = PosToast.show(activity, text)
     private fun names() = controller.state.places
 
     // ---------- page

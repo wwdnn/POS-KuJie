@@ -1,7 +1,7 @@
 package com.thekujie.pos.domain
 
 data class QrisOption(val name: String, val priceRp: Long)
-data class QrisItem(val name: String, val quantity: Int, val notes: String, val options: List<QrisOption>, val unitPriceRp: Long, val lineTotalRp: Long)
+data class QrisItem(val name: String, val quantity: Int, val notes: String, val options: List<QrisOption>, val unitPriceRp: Long, val lineTotalRp: Long, val id: String = "")
 data class QrisOrder(
     val id: String,
     val code: String,

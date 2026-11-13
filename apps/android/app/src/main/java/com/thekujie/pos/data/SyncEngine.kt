@@ -23,6 +23,8 @@ class SyncEngine(
     private val database: PosDatabase,
     private val alerts: com.thekujie.pos.domain.OrderAlertPipeline? = null,
 ) {
+    fun paperNumberUsed(code: String): Boolean = remote.paperNumberUsed(code)
+
     private val ledger = RoomAlertLedger(database.orderAlertDao())
 
     /**
@@ -69,11 +71,14 @@ class SyncEngine(
         val archive = mutableListOf<String>()
         val rejected = mutableListOf<String>()
         val conflicts = mutableListOf<String>()
+        val flagged = mutableMapOf<String, String>() // FR96/FR97: quarantined or duplicate paper number, kept visible with its cause
         val now = System.currentTimeMillis()
         for (outcome in results) {
             outcomes[outcome.actionId] = outcome
             when {
                 outcome.applied -> archive.add(outcome.actionId)
+                outcome.outcome == "quarantined" -> flagged[outcome.actionId] = "quarantined"
+                outcome.needsReview && outcome.code == "PAPER_NUMBER_USED" -> flagged[outcome.actionId] = "paper_used"
                 outcome.needsReview -> conflicts.add(outcome.actionId)
                 outcome.needsRetry -> Unit
                 else -> rejected.add(outcome.actionId)
@@ -85,6 +90,7 @@ class SyncEngine(
             rejected.forEach { database.outboxDao().mark(it, "rejected") }
             // FR96: a conflict is kept visible for an admin, never archived away.
             conflicts.forEach { database.outboxDao().mark(it, "conflict") }
+            flagged.forEach { (id, state) -> database.outboxDao().mark(id, state) }
         }
         database.outboxDao().purgeArchived(now - SyncRules.ARCHIVE_MS)
         return outcomes
@@ -152,7 +158,8 @@ fun syncJobOf(type: String, payloadJson: String, state: String): SyncJob {
         else -> p.optString("purpose").ifBlank { p.optString("reason") }.ifBlank { type }
     }.ifBlank { type }
     val amount = maxOf(p.optLong("amount_rp"), p.optLong("accepted_total_rp"))
-    val reason = when (type) {
+    val reason = if (state == "quarantined") "Dikarantina: jam perangkat tidak cocok. Menunggu admin"
+    else if (state == "paper_used") "Nomor kertas sudah dipakai. Periksa catatan" else when (type) {
         "emergency.match_note" -> "Perlu pencocokan catatan kertas"
         "order.record_cash_sale" -> "Transaksi tunai"
         "cash.record_movement" -> "Catatan kas"
@@ -160,7 +167,7 @@ fun syncJobOf(type: String, payloadJson: String, state: String): SyncJob {
     }
     val status = when {
         state == "pending" -> SyncJobStatus.WAITING
-        state == "conflict" || state == "rejected" || paper -> SyncJobStatus.CONFLICT
+        state == "conflict" || state == "rejected" || state == "quarantined" || state == "paper_used" || paper -> SyncJobStatus.CONFLICT
         else -> SyncJobStatus.DONE
     }
     return SyncJob(ref, reason, amount, status)

@@ -379,3 +379,18 @@ Perf scenario (frame ms):
 | 7 Tes JVM | Selesai | `ImageSizingTest.fitSizeShrinksLongMoneyButNotBelowSixtyPercent` (logika `ImageSizing.fitSize`) |
 
 Gate: `:app:testDebugUnitTest :app:lintDebug :app:assembleRelease` rc=0 (setelah semua perubahan; instrumen dibuang). Keranjang kosong, mode Dine in, sesi Menerima pesanan.
+
+### Fungsional putaran 4 (HP RR8RC0EWJ4R, build fast; bukti: scratch/func2/)
+
+| Item | Status | Bukti / angka |
+|---|---|---|
+| 1 Reserve konfirmasi dapur | Terverifikasi di HP | Kartu "Menunggu konfirmasi dapur" + dialog `kitchenDialog` (checkbox Tidak tersedia, Batal kiri / Konfirmasi kanan), `reserve.confirm` online-only, 409 -> muat ulang + toast. Toast "Reserve dikonfirmasi · menunggu pembayaran." tampil (after_confirm.png). Belum diperiksa: pindah ke alur bayar setelah refresh (kartu masih "Menunggu konfirmasi" di screenshot 0.8s) |
+| 1b Auto-refresh 5s | Terverifikasi | Pesanan dibuat via customer API (mkreserve.py): badge Reserve 2 -> 3 tanpa tindakan dalam <=7s (dock_before/after.png) |
+| 1c Daftar reserve lunas FR25 | Sebagian | Controller `openReserveList/searchReserves` + tes; remote `GET /staff/reserves` ada. UI segmen belum dibuka/diverifikasi di HP |
+| 2 Karantina admin FR96 | Sebagian | Chip "Perlu diperiksa" hanya admin + `QuarantineDialog` (Periksa, catatan, Tolak/Setujui), 403 -> pesan. Terverifikasi di HP: empty state (quar.png). Bug: empty state tidak di tengah. Belum diuji dengan data karantina nyata (tak ada di DB) dan peran kasir. Push outcome `quarantined`/`paper_used` ditampilkan di SyncStatus (hanya tes/kode, belum di HP) |
+| 3 Nomor kertas unik | Sebagian | `recordPaper` cek `GET /paper-numbers/{code}` -> "Nomor kertas sudah dicatat."; offline lanjut. Tes JVM belum; belum diuji di HP |
+| 4 Banner offline | Terverifikasi di HP | `adb reverse --remove`: bar "Offline. Perubahan disimpan..." muncul [269,63,2320,136] dalam 8s via `NetworkStatus` (tanpa polling), hilang saat pulih (offline.png/online.png) |
+| 5 PosToast | Selesai (kode) | Semua `Toast.makeText` diganti `PosToast.show` (0 sisa); nada gagal merah. Toast sukses terlihat di HP; masalah: menutupi tombol paging kiri bawah sesaat (after_confirm.png) |
+| 6 EmergencyNoteActivity | Tidak dibuat | Activity sudah ada; docs tidak mengharuskan layar baru |
+
+Tes baru: `Func4Test` (karantina, 403, resolve, label). Gate `:app:testDebugUnitTest :app:lintDebug :app:assembleRelease` rc=0.

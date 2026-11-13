@@ -3,6 +3,7 @@ package com.thekujie.pos.ui
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
+import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.TextView
@@ -79,6 +80,8 @@ class MainActivity : Activity() {
         val start = savedInstanceState?.getString(KEY_DESTINATION)?.let { runCatching { Destination.valueOf(it) }.getOrNull() }
             ?: intent?.getStringExtra(OrderWatch.EXTRA_OPEN)?.let { runCatching { Destination.valueOf(it) }.getOrNull() }
         val repositories = PosServices.repositories(this)
+        quarantineRepo = repositories.quarantine
+        installOfflineBanner()
         // Print pipeline lives in PosServices (one per process); recoverInterrupted runs on its worker at creation.
         val services = PosServices.printing(this).also { printing = it }
         printActions = PrintActions(services.controller, services.device, repositories.orders, executor.runner(), { repositories.branding.cachedTemplate() }, { controller.state.staff?.name.orEmpty() }, { id -> repositories.settingsAdmin.cachedTicketTemplate(id) }).also { it.openBluetoothSettings = { startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)) } }
@@ -97,6 +100,34 @@ class MainActivity : Activity() {
     }
 
     private var watching = false
+    private var quarantineRepo: com.thekujie.pos.application.QuarantineRepository? = null
+    private var quarantineController: com.thekujie.pos.application.QuarantineController? = null
+    private var offlineBanner: TextView? = null
+
+    /** FR94: thin bar above every screen while the server is unreachable. Fed by real requests (NetworkStatus), no polling. */
+    private fun installOfflineBanner() {
+        val root = findViewById<android.widget.LinearLayout>(R.id.shell_root)
+        val column = if (root.orientation == android.widget.LinearLayout.VERTICAL) root else root.getChildAt(1) as android.widget.LinearLayout
+        val ui = PosUi(this)
+        val bar = ui.text("Offline. Perubahan disimpan dan dikirim saat tersambung.", 11, R.color.pos_attention_text, 800, Gravity.CENTER_VERTICAL).apply {
+            background = ui.shape(R.color.pos_attention_bg); minimumHeight = ui.px(28); setPadding(ui.px(22), ui.px(5), ui.px(22), ui.px(5))
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE; visibility = if (com.thekujie.pos.data.NetworkStatus.online) View.GONE else View.VISIBLE
+        }
+        column.addView(bar, 0, android.widget.LinearLayout.LayoutParams(-1, -2))
+        offlineBanner = bar
+        com.thekujie.pos.data.NetworkStatus.onChange = { up -> runOnUiThread { bar.visibility = if (up) View.GONE else View.VISIBLE } }
+    }
+
+    /** FR96: admin-only entry point; count comes from the server, so it only updates while online. */
+    private fun renderReview(state: ShellState) {
+        val chip = findViewById<TextView>(R.id.review_chip)
+        if (state.staff?.role != StaffRole.ADMIN) { chip.visibility = View.GONE; return }
+        val repo = quarantineRepo ?: return
+        val qc = quarantineController ?: com.thekujie.pos.application.QuarantineController(repo, executor.runner()).also { quarantineController = it }
+        chip.visibility = View.VISIBLE
+        chip.text = "Perlu diperiksa"
+        chip.setOnClickListener { QuarantineDialog(this, qc).show() }
+    }
 
     /** FR121: tapping a notification while the shell is open jumps to the right panel. */
     override fun onNewIntent(intent: Intent) {
@@ -353,6 +384,7 @@ class MainActivity : Activity() {
         if (state.signedOut) { OrderWatch.stop(this); startActivity(Intent(this, LoginActivity::class.java)); finish(); return }
         nav.forEach { (destination, id) -> findViewById<View>(id).isSelected = destination == state.destination }
         renderChip(state)
+        renderReview(state)
         if (state.staff != null && !watching) { watching = true; OrderWatch.start(this) } // FR121: permission prompt + watcher only once signed in
         findViewById<TextView>(R.id.user_avatar).text = state.staff?.name?.take(1)?.uppercase().orEmpty()
         findViewById<TextView>(R.id.user_name).text = state.staff?.name.orEmpty()
@@ -410,6 +442,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        com.thekujie.pos.data.NetworkStatus.onChange = {}
         unsubscribePrint()
         stopPos(); stopQueue(); stopMenu(); stopCash(); stopHistory(); stopSettings()
         super.onDestroy()

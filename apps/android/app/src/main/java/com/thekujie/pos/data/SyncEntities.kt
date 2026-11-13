@@ -88,7 +88,7 @@ interface OutboxDao {
     @Query("UPDATE sync_outbox SET state = :state WHERE actionId = :id") fun mark(id: String, state: String)
     @Query("SELECT * FROM sync_outbox ORDER BY sequence DESC LIMIT :limit") fun recent(limit: Int): List<SyncOutbox>
     /** FR96: conflicts and rejects stay until an admin handles them; a paper note stays until matched. */
-    @Query("SELECT COUNT(*) FROM sync_outbox WHERE state IN ('conflict','rejected') OR (type = 'emergency.match_note' AND state = 'archived')") fun conflictCount(): Int
+    @Query("SELECT COUNT(*) FROM sync_outbox WHERE state IN ('conflict','rejected','quarantined','paper_used') OR (type = 'emergency.match_note' AND state = 'archived')") fun conflictCount(): Int
 }
 
 @Dao

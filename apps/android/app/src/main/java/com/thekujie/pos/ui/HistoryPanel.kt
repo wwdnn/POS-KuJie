@@ -68,7 +68,7 @@ class HistoryPanel(
         if (state.done != lastDone) { lastDone = state.done; dismiss() }
         if (state.issueDone != lastIssue) { lastIssue = state.issueDone; issueDialog?.dismiss(); issueDialog = null }
         error?.text = state.error
-        if (state.message.isNotEmpty() && state.message != lastMessage) { Toast.makeText(activity, state.message, Toast.LENGTH_SHORT).show(); controller.clearMessage() }
+        if (state.message.isNotEmpty() && state.message != lastMessage) { PosToast.show(activity, state.message); controller.clearMessage() }
         lastMessage = state.message
         val keepY = rows?.scrollY ?: 0
         search.keepFocusAcross {
@@ -199,7 +199,7 @@ class HistoryPanel(
 
     private fun titleOf(text: String, size: Int = 22) = ui.text(text, size, R.color.ink, 900, lh = 1.2f)
 
-    private fun soon(text: String) = Toast.makeText(activity, text, Toast.LENGTH_SHORT).show()
+    private fun soon(text: String) = PosToast.show(activity, text)
     private fun field(hintText: String, description: String, lines: Int = 1) = EditText(activity).apply {
         hint = hintText; contentDescription = description; includeFontPadding = false
         if (lines == 1) setSingleLine() else { minLines = lines; gravity = Gravity.TOP }

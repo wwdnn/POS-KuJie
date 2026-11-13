@@ -3,6 +3,7 @@ package com.thekujie.pos.application
 import com.thekujie.pos.domain.CashSaleDraft
 import com.thekujie.pos.domain.queueCode
 import com.thekujie.pos.domain.PosRules
+import com.thekujie.pos.domain.VersionConflict
 import com.thekujie.pos.domain.QrisItem
 import com.thekujie.pos.domain.QrisOption
 import com.thekujie.pos.domain.QrisOrder
@@ -571,6 +572,11 @@ data class QueueState(
     val missing: QrisOrder? = null,
     val reserve: QrisOrder? = null,
     val formError: String = "",
+    /** FR25 list: paid reserves not yet released, searched on the server. */
+    val reserveList: Boolean = false,
+    val reserveQuery: String = "",
+    val reserveRows: List<QrisOrder>? = null,
+    val reserveNext: String? = null,
 ) {
     val current: QueueEntry? get() = entries.firstOrNull { it.order.id == selected } ?: entries.firstOrNull()
 }
@@ -595,9 +601,11 @@ class WorkQueueController(
                 val queued = fulfillment.queuedOrders().sortedBy { it.queueNumber ?: Int.MAX_VALUE }
                 val entries = queued.map { QueueRules.entry(it, fulfillment.progress(it.id)) }.filter { !it.complete }
                 val old = state
-                val waiting = runCatching { orders.list("awaiting_verification") }.getOrDefault(old.incoming + old.reserves.filter { it.orderStatus != "reserve_paid" })
-                val paid = runCatching { orders.list("reserve_paid") }.getOrDefault(old.reserves.filter { it.orderStatus == "reserve_paid" })
-                Snapshot(entries, waiting.filter { it.serviceType != "reserve" }, paid + waiting.filter { it.serviceType == "reserve" })
+                val waiting = runCatching { orders.list("awaiting_verification") }.getOrDefault(old.incoming + old.reserves.filter { it.orderStatus == "awaiting_verification" })
+                val paid = runCatching { orders.paidReserves().orders }.getOrDefault(old.reserves.filter { it.orderStatus == "reserve_paid" })
+                // FR19/FR20: reserve orders the kitchen has not confirmed yet come first.
+                val kitchen = runCatching { orders.list("awaiting_kitchen") }.getOrDefault(old.reserves.filter { it.orderStatus == "awaiting_kitchen" })
+                Snapshot(entries, waiting.filter { it.serviceType != "reserve" }, kitchen + paid + waiting.filter { it.serviceType == "reserve" })
             }.fold({ next ->
                 val old = state
                 if (old.loaded && !manual && old.entries == next.entries && old.incoming == next.incoming && old.reserves == next.reserves) return@fold
@@ -645,6 +653,38 @@ class WorkQueueController(
         settle("Pesanan dibatalkan dengan alasan.") {
             val marked = if (order.paymentStatus == "not_found") order else payments.markNotFound(order.id)
             payments.cancelNotFound(marked.id, note.trim())
+        }
+    }
+
+    /**
+     * FR20: kitchen confirms availability; [unavailable] are item ids to drop. Online only (not via sync).
+     * A stale version reloads the queue and says so; offline keeps the dialog open with the reason.
+     */
+    fun confirmReserve(unavailable: List<String>) {
+        val order = state.reserve ?: return
+        if (order.orderStatus != "awaiting_kitchen") return
+        if (!claim({ it.busy }, { it.copy(busy = true, formError = "") })) return
+        background {
+            runCatching { payments.confirmReserve(order.id, order.version, unavailable) }.fold({
+                update { it.copy(busy = false, reserve = null, message = if (unavailable.size >= order.items.size) "Semua item tidak tersedia · pesanan dibatalkan." else "Reserve dikonfirmasi · menunggu pembayaran.") }; refresh()
+            }, { e ->
+                if (e is VersionConflict) { update { it.copy(busy = false, reserve = null, message = "Pesanan berubah. Data dimuat ulang.") }; refresh(true) }
+                else update { it.copy(busy = false, formError = message(e, "Gagal mengonfirmasi reserve.")) }
+            })
+        }
+    }
+
+    fun openReserveList() { update { it.copy(reserveList = true, reserveQuery = "", reserveRows = null, reserveNext = null, formError = "") }; searchReserves("") }
+    fun closeReserveList() = update { it.copy(reserveList = false, reserveRows = null) }
+
+    /** FR25: server-side search over paid unreleased reserves; [more] appends the next keyset page. */
+    fun searchReserves(query: String, more: Boolean = false) {
+        val cursor = if (more) state.reserveNext else null
+        update { it.copy(reserveQuery = query.trim(), formError = "") }
+        background {
+            runCatching { orders.paidReserves(query.trim(), cursor) }.fold({ page ->
+                if (state.reserveQuery == query.trim()) update { it.copy(reserveRows = (if (more) it.reserveRows.orEmpty() else emptyList()) + page.orders, reserveNext = page.next) }
+            }, { e -> update { it.copy(reserveRows = it.reserveRows ?: emptyList(), formError = message(e, "Gagal memuat reserve.")) } })
         }
     }
 
