@@ -405,3 +405,16 @@ Tidak dikerjakan: (9) rupiah panjang, (10) foto tombol +, (11) skeleton, (13) te
 - simpleperf di HP ini (profileable shell): cpu-clock/cpu-cycles hanya 1-35 sampel (paranoid -1 tapi event ditolak per-thread, `-p` Permission denied), tidak cukup untuk profil. `am profile` (ART sampling) hanya menangkap dispatch input; render lewat RenderThread/measure tidak terlihat. Akar 191ms measure belum teridentifikasi.
 - `<profileable>` sementara sudah dibuang (src/fast/AndroidManifest.xml bersih).
 - Tes baru: `domain/RemainingLogicTest` (validasi grup/opsi, total rekap kas, JSON rusak). Gate testDebugUnitTest+lintDebug+assembleRelease rc=0.
+
+## Putaran HP: notifikasi + integrasi nyata (perfetto, 2026-11-14)
+Bukti: ~/.hermes/cache/scratch/hp1/, perf6/. Build fast, server dev 8081, sesi login bertahan.
+- OrderWatchService jalan, POST_NOTIFICATIONS granted. Channel `new_orders` IMPORTANCE_HIGH, suara default notifikasi, getar 0/300/150/300 (dumpsys).
+- Dine-in (P-00027, meja 1): notifikasi "Pesanan baru dari meja" / "P-00027 · 1" muncul <=1-2 dtk (foreground dan background). Klaim bayar: "Pembayaran menunggu verifikasi" 1,5 dtk setelah klaim (app di home). Ketuk notifikasi pesanan -> Antrean (foreground dan background, terbukti ulang); ketuk klaim -> QrisVerificationActivity daftar. Verifikasi di HP -> web GET order: queued, verified, queue_number 11, paid 18000 (n5_verified.png).
+- Takeaway (P-00028): kartu kasir Subtotal 18.000 + takeaway 2.000 = 20.000 = API (takeaway_fee_rp 2000, total_due_rp 20000). Kartu muncul di dock ~5 dtk (poll 5 dtk).
+- Reserve (P-00029): awaiting_kitchen tampil di dock "Reserve" dan memicu notifikasi "Pesanan baru dari meja" (source=table). Reserve selalu source=table di dev.
+- Offline: `adb reverse --remove` -> banner "Offline..." muncul 60,6 dtk (timeout request); pulih 2,5 dtk setelah reverse dipulihkan. Percobaan kedua tak memunculkan banner dalam 73 dtk (tak ada request jalan saat idle; banner digerakkan request nyata). Bukan bug kode, tapi deteksi lambat.
+- Bug notifikasi: tidak ada yang bisa direproduksi. Dugaan awal "ketuk notifikasi tak ke Antrean" ternyata artefak harness (ketuk notifikasi sebelum kartu muncul / uiautomator); log sementara DBGNI membuktikan extra=QUEUE diterima onNewIntent dan Antrean terbuka (dibuang).
+- Karantina: tidak diuji (tak ada entri; token staf 401 untuk skrip luar, dialog 'Perlu diperiksa' = "Tidak ada yang perlu diperiksa"). BELUM selesai.
+- Performa (perfetto, view/gfx/input/wm/am): Bayar framestats 8x sebelum: max 33-73ms, >50ms total 10. Trace: doFrame 44ms = relayoutWindow 21ms (system_server) + measure 15ms. Percobaan: satu update attributes (alpha+dim+flags) -> 8x max 39-91ms, >50ms total 8, relayoutWindow 28ms: tak membaik, DIREVERT. Antrean cold: am start -W 425-550ms; tab pertama doFrame ~190-210ms = measure 193ms (board build 24 + measure 26, detail build 37, dock build 18, TMP). Percobaan pre-measure host di luar frame: tak membaik, DIREVERT. Target Bayar p99<=50 dan tab pertama <100ms: TIDAK tercapai. Tidak ada perubahan kode produksi. Instrumen Trace dibuang.
+- Gate: testDebugUnitTest + lintDebug + assembleRelease rc=0.
+- Part 3 (auto-scroll error, editor grup, foto +, rupiah panjang): tidak dikerjakan (waktu).
