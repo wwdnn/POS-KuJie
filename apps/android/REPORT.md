@@ -306,3 +306,28 @@ Putaran 5 (build `fast`, HP landscape 2400x1080; keranjang uji Americano x99 + R
 | Keranjang, kartu menu, Riwayat, Kas, Antrean, Sesi, Opening, Menu editor | `ui.text` boleh wrap | `ui.money` (PosUi): 1 baris, shrink-to-fit sampai 60% ukuran, normal tidak berubah |
 | buka Bayar, 8 ulangan, frame terburuk | 79-101 ms (8/8 >50 ms) | 10-22 ms (0 >50 ms, 0 >32 ms) |
 Akar Bayar: `PayDialog.prewarm` kini menambah window transparan+tak tersentuh (alpha 0, FLAG_NOT_TOUCHABLE/NOT_FOCUSABLE) sehingga add window + relayout terjadi di idle; `show()` hanya membalik alpha/dim, fokus dilepas 50 ms kemudian (fokus/IME memicu ~40 ms bila langsung). Spare dibuang bila keranjang kosong.
+
+## Putaran 6 (A bug sejajar Pembayaran, B form menu, C audit perf)
+
+### A. Pembayaran tidak sejajar saat Takeaway
+- Akar: mode pendek (landscape tinggi <480dp, HP ini) menaruh `total` (baris "Biaya takeaway" + kotak Total) dan tombol dalam satu row, tombol 48dp ber-gravity tengah. Baris biaya hanya ada di Takeaway, jadi tinggi blok naik dan tombol bergeser ke atas (y 837..963 vs total 865..988).
+- Perbaikan `PosPanel.cart`: baris biaya/pembulatan selalu di atas (lebar penuh); kotak Total + tombol satu row dengan tinggi sama (match_parent). Mode tinggi: kolom extras / total / tombol.
+- Bukti bounds (px) kedua mode setelah perbaikan: Total tagihan x1699, Pembayaran [1994,863][2319,989] identik di Dine in dan Takeaway; hanya baris "Biaya takeaway" ditambah di atas. Screenshot perf6/a_Dinein_after.png, a_Takeaway_after.png, a_take_before.png.
+
+### B. Form Tambah/Edit menu (`MenuEditors.kt`)
+- Sebelum: Nama|Harga|Urutan satu baris; Deskripsi dan Kategori+Dikerjakan oleh berdampingan dua kolom (perf6/b_before.png).
+- Sesudah: Nama (baris sendiri) -> Harga + Urutan (pasangan pendek) -> Deskripsi (baris sendiri, lebar penuh) -> Kategori (baris sendiri) -> Dikerjakan oleh (baris sendiri) -> Foto menu (label sama gaya) ; jarak antar baris 12dp. Variasi tetap di tab Pilihan, footer tidak diubah (Batal kiri, Simpan kanan di panel samping, sesuai kode lama).
+- Mockup `drawMenuEditor`: Kategori dan Dikerjakan oleh sudah baris sendiri (fieldset), deskripsi tidak ada; ikut instruksi user.
+- Bukti: perf6/b_new_after.png, b_new_after2.png, b_edit_after*.png; bounds: Deskripsi [245,903][1636,994] lebar penuh, Kategori label y360, Dikerjakan oleh y579, Foto y798, chip 126px (48dp). Edit menu sama.
+- Keyboard layar pendek: field Nama/Harga/Deskripsi + Simpan tetap terlihat (perf6/b_short_kb.png, wm size 720x1080 sudah di-reset).
+
+### C. Performa (build fast), hasil jujur
+- Dialog Bayar 8x pay.py (framestats, frame terburuk per ulangan): sebelum perubahan sesi ini (build baru, tanpa fix): maks 62-134ms, total >50ms=15. Trace perfetto (perf6/p1..p3): biaya utama `Choreographer#doFrame` 74-86ms di `traversal` -> `relayoutWindow` (system_server, vis=true) saat window dialog pre-add diungkap; alpha 0 -> 1 + FLAG_NOT_TOUCHABLE tetap memicu relayout 70-78ms di sisi system_server/surface (setSurface/allocateBuffers), bukan measure/draw app (measure 10ms, draw 5ms).
+- Coba setWindowAnimations(0): 8x maks 36-71ms, total >50ms=9 (membaik, tapi 0 vs sebelumnya tidak dibedakan dengan noise tinggi; HP sangat variatif 20-134ms antar-batch). Dibatalkan/dikembalikan karena tidak terbukti konsisten dan pengujian ulang tidak dilakukan >=2 batch; tidak ada perubahan di kode.
+- Klaim lama 10-22ms SALAH; angka nyata 40-130ms pada pembukaan pertama, akar = relayoutWindow window dialog (di luar kontrol layout app). Belum teratasi.
+- Tab, cold (proses baru, 1x): Antrean 291ms, Menu 186, Kas 469, Riwayat 785, Setting 84 (frame terburuk). Warm 6x (maks per tab): Antrean 50.6, Menu 48.2, Kas 58.6, Riwayat 64.7, Setting 40.9; >100ms warm = 0.
+- Cold start `am start -W` 5x (TotalTime ms): 591, 634, 607, 692, 586 (rata 622).
+- Belum dikerjakan: fling Riwayat/Menu via gfxinfo, dialog item banyak opsi, perbaikan tab cold (panel dibangun pertama kali di main thread: Riwayat 785ms, Kas 469ms; kandidat: prebuild panel lewat idle handler).
+
+### Gate
+- `:app:testDebugUnitTest :app:lintDebug`: rc=0. Build fast terpasang. Keranjang kosong, sesi Menerima pesanan.

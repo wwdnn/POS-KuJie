@@ -395,22 +395,26 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
             else ui.row(ui.text("Total tagihan", 15, R.color.pos_change_text, 900), ui.spacer(), ui.money(ui.rupiah(totals.afterRp), 23, R.color.pos_change_text, 900))).apply {
             background = ui.shape(R.color.pos_total_bg, R.color.pos_change_line, 13); setPadding(ui.px(12), ui.px(if (short) 4 else 12), ui.px(12), ui.px(if (short) 4 else 12)); minimumHeight = ui.px(48); gravity = if (short) Gravity.CENTER_VERTICAL else gravity
         }
-        val total = ui.column()
-        if (state.takeaway && state.settings.takeawayFeeRp > 0) total.addView(extra("Biaya takeaway", ui.rupiah(state.settings.takeawayFeeRp)), ui.lp(-1, -2, top = 0))
-        if (totals.deltaRp != 0L) total.addView(extra("Pembulatan", (if (totals.deltaRp > 0) "+" else "−") + ui.rupiah(kotlin.math.abs(totals.deltaRp))), ui.lp(-1, -2, top = 4))
-        total.addView(totalBox, ui.lp(-1, -2, top = if (total.childCount == 0) 0 else 8))
+        val extras = ui.column()
+        if (state.takeaway && state.settings.takeawayFeeRp > 0) extras.addView(extra("Biaya takeaway", ui.rupiah(state.settings.takeawayFeeRp)), ui.lp(-1, -2, top = 0))
+        if (totals.deltaRp != 0L) extras.addView(extra("Pembulatan", (if (totals.deltaRp > 0) "+" else "−") + ui.rupiah(kotlin.math.abs(totals.deltaRp))), ui.lp(-1, -2, top = 4))
         val pay = ui.button("Pembayaran", 13, R.color.paper, R.color.leaf, radius = 13, padV = 10) { controller.openPay() }.apply {
             isEnabled = state.cart.isNotEmpty() && !state.busy
             if (!isEnabled) { background = ui.shape(R.color.soft_disabled, radius = 13); setTextColor(ui.color(R.color.ink)) }
         }
 
-        val bottom: View = if (short) ui.row(
-            total.apply { setPadding(0, 0, 0, 0) }.also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
-            pay.also { it.layoutParams = ui.lp(ui.px(124), ui.px(48), start = 8) },
+        // Extra rows always sit above and span the full width, so total box and button keep one position/width in both modes.
+        val bottom: View = if (short) ui.column(
+            extras.also { it.layoutParams = ui.lp(-1, -2) },
+            ui.row(
+                totalBox.also { it.layoutParams = ui.lp(0, -1, weight = 1f) },
+                pay.also { it.layoutParams = ui.lp(ui.px(124), -1, start = 8); it.minimumHeight = ui.px(48) },
+            ).also { it.layoutParams = ui.lp(-1, -2, top = if (extras.childCount == 0) 0 else 6) },
         ).apply { setPadding(0, ui.px(4), 0, 0) } else ui.column(
-            total.apply { setPadding(0, ui.px(10), 0, ui.px(10)) }.also { it.layoutParams = ui.lp(-1, -2) },
-            pay.also { it.layoutParams = ui.lp(-1, ui.px(48)) },
-        )
+            extras.also { it.layoutParams = ui.lp(-1, -2) },
+            totalBox.also { it.layoutParams = ui.lp(-1, -2, top = if (extras.childCount == 0) 0 else 8) },
+            pay.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 10) },
+        ).apply { setPadding(0, ui.px(10), 0, 0) }
         val bodyColumn = ui.column(
             service.also { it.layoutParams = ui.lp(-1, -2) },
             scroll.also { it.layoutParams = ui.lp(-1, 0, weight = 1f) },

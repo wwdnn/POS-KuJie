@@ -218,17 +218,19 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
             fun fb(label: View, input: View, weight: Float, start: Int): View = ui.column(label, input.also { it.layoutParams = ui.lp(-1, -2, top = 2) }).apply { layoutParams = ui.lp(0, -2, start = start, weight = weight) }
             val labels = mutableListOf<View>()
             fun lab(t: String, req: Boolean) = label(t, if (req) "Wajib" else null).also { labels.add(it) }
-            // Nama | Harga | Urutan share one row so a keyboard-sized frame still shows 3 fields.
-            val row1 = ui.row(fb(lab("Nama menu", true), name, 1.5f, 0), fb(lab("Harga dasar", true), priceBox, 1.1f, 8), fb(lab("Urutan", false), order, 0.6f, 8), gravity = Gravity.TOP)
+            // One field per row (user rule); only the short pair Harga + Urutan shares a row. Order: nama, harga, deskripsi, kategori, dikerjakan oleh, foto.
+            val nameRow = fb(lab("Nama menu", true), name, 1f, 0)
+            val priceRow = ui.row(fb(lab("Harga dasar", true), priceBox, 1.4f, 0), fb(lab("Urutan", false), order, 1f, 12), gravity = Gravity.TOP)
             val fields = fb(lab("Deskripsi", false), desc, 1f, 0)
             fun group(title: String, chips: View) = ui.column(lab(title, true), chips.also { it.layoutParams = ui.lp(-1, -2, top = 2) })
-            val radios = ui.column(group("Kategori", radioChips(cats, { d.categoryId }, dummy) { d = d.copy(categoryId = it); validate() }).also { it.layoutParams = ui.lp(-1, -2) },
-                group("Dikerjakan oleh", radioChips(works, { d.workGroupId }, dummy) { d = d.copy(workGroupId = it); validate() }).also { it.layoutParams = ui.lp(-1, -2, top = 6) })
-            content.addView(row1, ui.lp(-1, -2, top = 8))
-            content.addView(ui.row(fields.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, radios.also { it.layoutParams = ui.lp(0, -2, start = 12, weight = 1f) }, gravity = Gravity.TOP), ui.lp(-1, -2, top = 6))
+            content.addView(nameRow, ui.lp(-1, -2, top = 8))
+            content.addView(priceRow, ui.lp(-1, -2, top = 12))
+            content.addView(fields, ui.lp(-1, -2, top = 12))
+            content.addView(group("Kategori", radioChips(cats, { d.categoryId }, dummy) { d = d.copy(categoryId = it); validate() }), ui.lp(-1, -2, top = 12))
+            content.addView(group("Dikerjakan oleh", radioChips(works, { d.workGroupId }, dummy) { d = d.copy(workGroupId = it); validate() }), ui.lp(-1, -2, top = 12))
             val photo = ui.row(ui.text(if (d.mediaId.isEmpty() && d.imageUrl.isEmpty()) "Belum ada foto" else "Foto terpilih · tersimpan saat Simpan menu", 12, R.color.muted).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
                 btn(if (d.mediaId.isEmpty() && d.imageUrl.isEmpty()) "Pilih foto" else "Ganti foto", false) { capture(); controller.gallery() }.also { it.layoutParams = ui.lp(-2, ui.px(48)) })
-            content.addView(ui.text("Foto menu", 12, R.color.muted, 800), ui.lp(-1, -2, top = 8)); content.addView(photo, ui.lp(-1, -2, top = 2))
+            content.addView(lab("Foto menu", false), ui.lp(-1, -2, top = 12)); content.addView(photo, ui.lp(-1, -2, top = 2))
             watch(name) { live(); validate() }; watch(price) { live(); validate() }; watch(desc) { live() }
             // keyboard up: hide tab + labels so Nama, Harga, Urutan and Simpan stay visible; no re-parenting keeps the keyboard.
             arrange = { c ->
