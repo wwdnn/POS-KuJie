@@ -137,6 +137,7 @@ class MainActivity : Activity() {
         if (requestCode == MenuEditors.PICK_PHOTO && resultCode == RESULT_OK) menu?.onPhoto(data?.data)
         if (requestCode == SettingsPanel.PICK_QRIS || requestCode == SettingsPanel.PICK_LOGO) { if (resultCode == RESULT_OK) settings?.onPicked(requestCode, data?.data) }
         if (requestCode == SettingsPanel.SAVE_QR) settings?.onSaveTarget(if (resultCode == RESULT_OK) data?.data else null)
+        if (requestCode == SettingsPanel.SAVE_QR_ALL) settings?.onSaveSheetTarget(if (resultCode == RESULT_OK) data?.data else null)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {

@@ -175,11 +175,12 @@ class SettingsPanel(
         background = ui.shape(if (on) R.color.ks_online_bg else R.color.ks_warn_bg, radius = 8); setPadding(ui.px(8), ui.px(4), ui.px(8), ui.px(4))
     }
 
-    private fun listRow(title: String, sub: String, badge: View, actions: List<View>): View = ui.column(
+    private fun listRow(title: String, sub: String, badge: View, actions: List<View>, content: View? = null): View = ui.column(
         ui.row(
             ui.column(ui.text(title, 13, R.color.ink, 800), ui.text(sub, 11, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 2) }).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
             badge.also { it.layoutParams = ui.lp(-2, -2, start = 8) },
         ),
+        *listOfNotNull(content?.also { it.layoutParams = ui.lp(-1, -2, top = 8) }).toTypedArray(),
         ui.row(ui.spacer(), *actions.toTypedArray()).also { it.layoutParams = ui.lp(-1, -2, top = 8) },
     ).apply { background = ui.shape(R.color.ks_value_bg, R.color.line, 10); setPadding(ui.px(13), ui.px(12), ui.px(13), ui.px(10)) }
 
@@ -190,8 +191,8 @@ class SettingsPanel(
         return body
     }
 
-    private fun withAdd(body: View, label: String, show: Boolean, onAdd: () -> Unit): View =
-        if (!show) body else ui.column(ui.row(ui.spacer(), solid(label, onClick = onAdd)).also { it.layoutParams = ui.lp(-1, -2) }, body.also { it.layoutParams = ui.lp(-1, -2, top = 12) })
+    private fun withAdd(body: View, label: String, show: Boolean, extra: View? = null, onAdd: () -> Unit): View =
+        if (!show) body else ui.column(ui.row(ui.spacer(), *listOfNotNull(extra).toTypedArray(), solid(label, onClick = onAdd)).also { it.layoutParams = ui.lp(-1, -2) }, body.also { it.layoutParams = ui.lp(-1, -2, top = 12) })
 
     private fun users(state: SettingsState): View {
         val rows = state.users.map { u ->
@@ -536,9 +537,11 @@ class SettingsPanel(
                     confirm("Buat ulang QR meja ${t.name}?", "QR lama tidak berlaku lagi. Cetak dan pasang QR baru di meja.", "Buat ulang") { branding.regenerateQr(t) }
                 }
             }
-            ui.column(listRow("Meja ${t.name}", if (t.qrUrl == null) "Belum punya QR" else "Pindai dengan kamera ponsel", badge, actions), ui.row(qr).apply { gravity = Gravity.CENTER; setPadding(0, ui.px(8), 0, 0) })
+            listRow("Meja ${t.name}", if (t.qrUrl == null) "Belum punya QR" else "Pindai dengan kamera ponsel", badge, actions, ui.row(qr).apply { gravity = Gravity.CENTER })
         }
-        withAdd(list(rows, "Belum ada meja."), "Tambah meja", b.admin) { tableForm(null) }
+        val sheet = b.tables.filter { it.active && it.qrUrl != null }.mapNotNull { t -> qrCache[t.qrUrl!!]?.let { t.name to it } }
+        val exportAll = outline("Ekspor semua (PDF)", "Ekspor QR semua meja aktif ke PDF") { if (sheet.isEmpty()) PosToast.show(activity, "Belum ada meja aktif dengan QR.") else saveAllQr(sheet) }
+        withAdd(list(rows, "Belum ada meja."), "Tambah meja", b.admin, exportAll) { tableForm(null) }
     }
 
     /** Add ([table] null: server assigns id and QR) or rename a table. */
@@ -655,6 +658,25 @@ class SettingsPanel(
             .putExtra(android.content.Intent.EXTRA_TITLE, "qr-meja-" + name.replace(Regex("[^A-Za-z0-9_-]"), "_") + ".png"), SAVE_QR)
     }
 
+    private var pendingSheet: List<Pair<String, com.thekujie.pos.domain.QrCode.Matrix>>? = null
+
+    /** One A4 PDF with the QR of every active table, ready to print and cut. */
+    private fun saveAllQr(tables: List<Pair<String, com.thekujie.pos.domain.QrCode.Matrix>>) {
+        pendingSheet = tables
+        activity.startActivityForResult(android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT).setType("application/pdf").addCategory(android.content.Intent.CATEGORY_OPENABLE)
+            .putExtra(android.content.Intent.EXTRA_TITLE, "qr-semua-meja.pdf"), SAVE_QR_ALL)
+    }
+
+    fun onSaveSheetTarget(uri: android.net.Uri?) {
+        val tables = pendingSheet ?: return
+        pendingSheet = null
+        uri ?: return
+        com.thekujie.pos.data.PosServices.network.execute {
+            val ok = runCatching { activity.contentResolver.openOutputStream(uri)!!.use { TableQrPdf.write(tables, it) } }.isSuccess
+            activity.runOnUiThread { PosToast.show(activity, if (ok) "QR ${tables.size} meja disimpan sebagai PDF." else "Gagal menyimpan PDF.") }
+        }
+    }
+
     fun onSaveTarget(uri: android.net.Uri?) {
         val matrix = pendingQr?.second ?: return
         pendingQr = null
@@ -670,5 +692,5 @@ class SettingsPanel(
         }
     }
 
-    companion object { const val PICK_QRIS = 4721; const val PICK_LOGO = 4722; const val SAVE_QR = 4723 }
+    companion object { const val PICK_QRIS = 4721; const val PICK_LOGO = 4722; const val SAVE_QR = 4723; const val SAVE_QR_ALL = 4724 }
 }
