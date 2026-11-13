@@ -39,7 +39,7 @@ class OpeningDialog(private val activity: Activity, private val staffName: Strin
         ui.text("Laci kasir", 18, R.color.so_ref_title, 900).also { it.layoutParams = ui.lp(-2, -2, top = 11) },
         ui.column(
             ui.text("Closing sebelumnya", 11, R.color.pos_session_sub, 400),
-            ui.text(previousRp?.let(ui::rupiah) ?: "\u2014", 24, R.color.so_ref_title, 800),
+            ui.money(previousRp?.let(ui::rupiah) ?: "\u2014", 24, R.color.so_ref_title, 800),
             ui.text(if (previousRp != null) "Closing terakhir" else "Belum ada sesi sebelumnya", 10, R.color.pos_session_sub, 400),
         ).also { it.layoutParams = ui.lp(-1, -2, top = 14) },
         ui.row(icon(R.drawable.ic_user, R.color.so_staff, 15), ui.column(ui.text(staffName, 12, R.color.so_staff, 400), ui.text("Petugas opening", 10, R.color.so_note, 400)).also { it.layoutParams = ui.lp(-2, -2, start = 7) }).also { it.layoutParams = ui.lp(-1, -2, top = 17) },
@@ -159,7 +159,7 @@ class OpeningDialog(private val activity: Activity, private val staffName: Strin
         val different = diff != 0L
         val form = ui.column(
             heading(2, "Periksa kas awal", "Pastikan hasil hitung sudah sesuai."),
-            ui.column(ui.text("Kas awal laci", 11, R.color.so_review_text, 400), ui.text(ui.rupiah(v), 32, R.color.ink, 800))
+            ui.column(ui.text("Kas awal laci", 11, R.color.so_review_text, 400), ui.money(ui.rupiah(v), 32, R.color.ink, 800))
                 .apply { background = ui.shape(R.color.so_review_bg, R.color.so_review_line, 12); setPadding(ui.px(16), ui.px(14), ui.px(16), ui.px(14)) }.also { it.layoutParams = ui.lp(-1, -2, top = 14) },
             delta(diff, different, if (different) R.drawable.ic_alert else R.drawable.ic_check_circle).also { it.layoutParams = ui.lp(-1, -2, top = 10) },
             ui.column(ui.text("Alasan selisih", 11, R.color.so_sub, 400), ui.text(if (note.isNotEmpty()) note else "Tidak ada selisih kas.", 12, R.color.so_note_input, 400).also { it.layoutParams = ui.lp(-1, -2, top = 7) }).also { it.layoutParams = ui.lp(-1, -2, top = 12) },

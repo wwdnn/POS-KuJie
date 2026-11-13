@@ -122,7 +122,7 @@ class SessionDialogs(private val activity: Activity, private val onClosing: () -
         ).apply { setPadding(0, ui.px(18), 0, ui.px(18)) }
         val row = ui.row(
             ui.text("Kas awal laci", 12, R.color.pos_note, 400).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
-            ui.text(ui.rupiah(state.openingCashRp), 12, R.color.pos_change_text, 700),
+            ui.money(ui.rupiah(state.openingCashRp), 12, R.color.pos_change_text, 700),
         ).apply { setPadding(0, ui.px(10), 0, ui.px(10)) }
         val note = ui.text("Sesi tetap sama saat ganti shift.", 10, R.color.pos_hint, 400).also { it.layoutParams = ui.lp(-1, -2, top = 12) }
         val actions = ui.column(
@@ -221,7 +221,7 @@ class SessionDialogs(private val activity: Activity, private val onClosing: () -
         views += listOf(
             ui.text("Uang fisik di laci", 11, R.color.ink, 800).also { it.layoutParams = ui.lp(-1, -2, top = 12) },
             money.also { it.layoutParams = ui.lp(-1, ui.px(60), top = 7) },
-            row("Saldo seharusnya", ui.text(ui.rupiah(step.expectedRp), 12, R.color.pos_change_text, 700)),
+            row("Saldo seharusnya", ui.money(ui.rupiah(step.expectedRp), 12, R.color.pos_change_text, 700)),
             row("Selisih", diff),
             ui.text("Alasan selisih  \u00b7 Jika berbeda", 11, R.color.ink, 800).also { it.layoutParams = ui.lp(-1, -2, top = 6) },
             note.also { it.layoutParams = ui.lp(-1, -2, top = 5) },

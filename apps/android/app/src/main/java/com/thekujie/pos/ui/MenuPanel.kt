@@ -204,7 +204,7 @@ class MenuPanel(private val activity: Activity, private val controller: MenuCont
         val n = entry.optionGroupIds.count { id -> state.catalog.groups.any { it.id == id } }
         val info = ui.column(
             ui.text(entry.name, 13, R.color.ink, 900, lh = 1.2f).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END; layoutParams = ui.lp(-1, -2) },
-            ui.text(ui.rupiah(entry.priceRp) + "  ·  $n pilihan", 13, R.color.menu_price, 900, lh = 1.2f).apply { maxLines = 1; layoutParams = ui.lp(-1, -2, top = 1) },
+            ui.money(ui.rupiah(entry.priceRp) + "  ·  $n pilihan", 13, R.color.menu_price, 900, lh = 1.2f).apply { maxLines = 1; layoutParams = ui.lp(-1, -2, top = 1) },
             ui.row(groupRow(entry, state, 10, 12, false), ui.text(" · " + cat + if (waiting) " · menunggu sinkron" else "", 10, if (waiting) R.color.menu_amber_text else R.color.menu_sub, lh = 1.2f).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }).also { it.layoutParams = ui.lp(-1, -2, top = 1) })
         val top = ui.row(photo(entry, state, 44, 44, 12, gray = !entry.active), info.also { it.layoutParams = ui.lp(0, -2, start = 8, weight = 1f) }).apply {
             isClickable = true; contentDescription = "Lihat detail ${entry.name}"; setOnClickListener { controller.detail(entry.id) }
@@ -243,7 +243,7 @@ class MenuPanel(private val activity: Activity, private val controller: MenuCont
             layoutParams = ui.lp(ui.px(36), ui.px(38))
         }), ui.lp(ui.px(48), ui.px(48)))
         val n = entry.optionGroupIds.count { id -> state.catalog.groups.any { it.id == id } }
-        val meta = ui.row(ui.text(ui.rupiah(entry.priceRp), 15, R.color.menu_price, 900), ui.spacer(), ui.text("$n pilihan", 10, R.color.menu_sub))
+        val meta = ui.row(ui.money(ui.rupiah(entry.priceRp), 15, R.color.menu_price, 900), ui.spacer(), ui.text("$n pilihan", 10, R.color.menu_sub))
         val bottom = ui.row().apply { setPadding(0, ui.px(10), 0, 0) }
         if (entry.active) bottom.addView(ui.tapArea(availability(entry, ok).also { it.layoutParams = ui.lp(-1, ui.px(41)) }, 48, fillWidth = true), ui.lp(0, -2, weight = 1f))
         else bottom.addView(ui.row(ui.icon(R.drawable.ic_eye_off, R.color.menu_foot, 16), ui.text("Nonaktif", 11, R.color.menu_foot).also { it.layoutParams = ui.lp(-2, -2, start = 5) }).apply { minimumHeight = ui.px(48) }, ui.lp(0, -2, weight = 1f))
@@ -293,7 +293,7 @@ class MenuPanel(private val activity: Activity, private val controller: MenuCont
         val pill = ui.text(if (!entry.active) "Nonaktif" else if (ok) "Tersedia" else "Habis", 10, if (ok) R.color.menu_pill_text else R.color.menu_amber_text, 800).apply {
             background = ui.shape(if (ok) R.color.menu_pill_bg else R.color.kq_amber_icon_bg, radius = 8); setPadding(ui.px(8), ui.px(5), ui.px(8), ui.px(5))
         }
-        val priceBlock = ui.column(ui.text("Harga dasar", 11, R.color.menu_price_sub), ui.text(ui.rupiah(entry.priceRp), 32, R.color.menu_price, 900, lh = 1.5f).also { it.layoutParams = ui.lp(-2, -2, top = 3) })
+        val priceBlock = ui.column(ui.text("Harga dasar", 11, R.color.menu_price_sub), ui.money(ui.rupiah(entry.priceRp), 32, R.color.menu_price, 900, lh = 1.5f).also { it.layoutParams = ui.lp(-2, -2, top = 3) })
             .apply { background = ui.shape(R.color.soft, radius = 14); setPadding(ui.px(14), ui.px(14), ui.px(14), ui.px(14)) }
         val meta = ui.row(groupRow(entry, state, 12, 17, false).also { (it as LinearLayout).getChildAt(1).let { t -> (t as TextView).setTextColor(ui.color(R.color.menu_meta)) } }, ui.spacer(), pill)
         val scrolling = ui.column(
@@ -337,7 +337,7 @@ class MenuPanel(private val activity: Activity, private val controller: MenuCont
             val head = ui.row(ui.icon(R.drawable.ic_tune, R.color.menu_group_icon, 17), ui.text(g.name, 12, R.color.ink, 800).also { it.layoutParams = ui.lp(-2, -2, start = 7) }, tag.also { it.layoutParams = ui.lp(-2, -2, start = 5) })
             val chips = FlowLayout(activity, ui.px(6))
             g.choices.forEach { o ->
-                chips.addView(ui.row(ui.text(o.name, 10, R.color.menu_chip_text, 600, lh = 1.3f), ui.text(if (o.priceRp > 0) "+" + ui.rupiah(o.priceRp) else "Gratis", 10, R.color.leaf, 800, lh = 1.3f).also { it.layoutParams = ui.lp(-2, -2, start = 7) }).apply {
+                chips.addView(ui.row(ui.text(o.name, 10, R.color.menu_chip_text, 600, lh = 1.3f), ui.money(if (o.priceRp > 0) "+" + ui.rupiah(o.priceRp) else "Gratis", 10, R.color.leaf, 800, lh = 1.3f).also { it.layoutParams = ui.lp(-2, -2, start = 7) }).apply {
                     background = ui.shape(R.color.menu_chip_bg, R.color.menu_chip_line, 8); setPadding(ui.px(8), ui.px(6), ui.px(8), ui.px(6))
                 })
             }

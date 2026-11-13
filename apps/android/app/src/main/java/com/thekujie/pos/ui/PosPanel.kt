@@ -233,6 +233,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         if (state.paying) { if (payDialog == null) { payDialog = (spare ?: PayDialog()).also { it.show() }; spare = null; qrisPreview?.load() }; payDialog?.refresh(state) }
         else {
             payDialog?.dismiss(); payDialog = null
+            if (state.itemCount == 0) { spare?.dismiss(); spare = null }
             // Build the next pay dialog off the tap path: constructing it costs ~40ms on the UI thread.
             if (spare == null && state.itemCount > 0 && !spareQueued) {
                 spareQueued = true
@@ -341,9 +342,9 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         // Plus: 32dp look, 48dp tap area, overlaid on the art corner so it costs no card height.
         if (ok && !textOnly) art.addView(ui.tall(ui.text("+", 20, R.color.paper, 900, Gravity.CENTER).apply { background = ui.shape(R.color.leaf, radius = 16).also { it.shape = GradientDrawable.OVAL }; layoutParams = ui.lp(ui.px(32), ui.px(32)); setOnClickListener { controller.openItem(entry) } }, gravity = Gravity.CENTER).also { it.contentDescription = "Tambah ${entry.name}" }, FrameLayout.LayoutParams(ui.px(48), ui.px(48), Gravity.END or Gravity.BOTTOM))
         val tall = cardDp >= 125
-        val price = ui.row(ui.text(ui.rupiah(entry.priceRp), 13, R.color.pos_price, 900, lh = 1.2f), ui.spacer(), *(if (ok) emptyArray() else arrayOf(ui.text("Habis", 11, R.color.pos_red_text, 800, Gravity.CENTER, lh = 1.1f).apply { background = ui.shape(R.color.pos_red_bg, radius = 8); setPadding(ui.px(8), ui.px(2), ui.px(8), ui.px(2)) })))
+        val price = ui.row(ui.money(ui.rupiah(entry.priceRp), 13, R.color.pos_price, 900, lh = 1.2f), ui.spacer(), *(if (ok) emptyArray() else arrayOf(ui.text("Habis", 11, R.color.pos_red_text, 800, Gravity.CENTER, lh = 1.1f).apply { background = ui.shape(R.color.pos_red_bg, radius = 8); setPadding(ui.px(8), ui.px(2), ui.px(8), ui.px(2)) })))
         val name = ui.text(entry.name, 13, R.color.ink, 900, lh = 1.2f).apply { maxLines = if (tall) 2 else 1; ellipsize = android.text.TextUtils.TruncateAt.END }
-        val card = if (textOnly) ui.row(name.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, ui.text(if (ok) ui.rupiah(entry.priceRp) else "Habis", 12, R.color.pos_price, 900, lh = 1.2f).also { it.layoutParams = ui.lp(-2, -2, start = 6) })
+        val card = if (textOnly) ui.row(name.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, ui.money(if (ok) ui.rupiah(entry.priceRp) else "Habis", 12, R.color.pos_price, 900, lh = 1.2f).also { it.layoutParams = ui.lp(-2, -2, start = 6) })
         else ui.column(
             art.also { it.layoutParams = ui.lp(-1, 0, weight = 1f) },
             name.also { it.layoutParams = ui.lp(-1, -2, top = 4) },
@@ -390,8 +391,8 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
 
         val totals = state.totals
         // Mockup .kc-total: info box (#eaf3df) with label left and a 23sp amount; takeaway fee row sits above it.
-        val totalBox = (if (short) ui.column(ui.text("Total tagihan", 11, R.color.pos_change_text, 800), ui.text(ui.rupiah(totals.afterRp), 22, R.color.pos_change_text, 900))
-            else ui.row(ui.text("Total tagihan", 15, R.color.pos_change_text, 900), ui.spacer(), ui.text(ui.rupiah(totals.afterRp), 23, R.color.pos_change_text, 900))).apply {
+        val totalBox = (if (short) ui.column(ui.text("Total tagihan", 11, R.color.pos_change_text, 800), ui.money(ui.rupiah(totals.afterRp), 22, R.color.pos_change_text, 900))
+            else ui.row(ui.text("Total tagihan", 15, R.color.pos_change_text, 900), ui.spacer(), ui.money(ui.rupiah(totals.afterRp), 23, R.color.pos_change_text, 900))).apply {
             background = ui.shape(R.color.pos_total_bg, R.color.pos_change_line, 13); setPadding(ui.px(12), ui.px(if (short) 4 else 12), ui.px(12), ui.px(if (short) 4 else 12)); minimumHeight = ui.px(48); gravity = if (short) Gravity.CENTER_VERTICAL else gravity
         }
         val total = ui.column()
@@ -421,7 +422,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         }
     }
 
-    private fun extra(label: String, value: String) = ui.row(ui.text(label, 11, R.color.muted), ui.spacer(), ui.text(value, 11, R.color.muted, 700))
+    private fun extra(label: String, value: String) = ui.row(ui.text(label, 11, R.color.muted), ui.spacer(), ui.money(value, 11, R.color.muted, 700))
 
     private fun segmentButton(label: String, iconRes: Int, on: Boolean, click: () -> Unit): View {
         val tint = if (on) R.color.paper else R.color.ink
@@ -434,7 +435,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
     private fun lineView(index: Int, line: com.thekujie.pos.domain.PosRules.CartLine): View {
         val title = ui.row(
             ui.text(line.name, 13, R.color.ink, 700).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
-            ui.text(ui.rupiah(line.lineTotalRp), 12, R.color.ink, 700),
+            ui.money(ui.rupiah(line.lineTotalRp), 12, R.color.ink, 700),
         )
         val note = listOf(line.optionLabel, line.notes).filter { it.isNotEmpty() }.joinToString(" · ")
         val edit = ui.button("Ubah pilihan", 11, R.color.pos_blue, R.color.pos_blue_bg, radius = 9, padH = 9, padV = 7) { controller.editLine(index) }
@@ -518,7 +519,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         (root.getChildAt(0) as View).setPadding(0, 0, 0, ui.px(5))
         if (!qris && result.changeRp > 0) root.addView(ui.row(
             ui.text("Serahkan kembalian", 12, R.color.pos_finish_text, 800).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
-            ui.text(ui.rupiah(result.changeRp), 26, R.color.pos_finish_text, 900),
+            ui.money(ui.rupiah(result.changeRp), 26, R.color.pos_finish_text, 900),
         ).apply { background = ui.shape(R.color.pos_finish_bg, R.color.pos_finish_line, 13); setPadding(ui.px(14), ui.px(10), ui.px(14), ui.px(10)) }, ui.lp(-1, -2, top = 10))
         root.addView(queue, ui.lp(-1, -2, top = 8))
         val printNote = ui.text("Tiket kerja belum dicetak", 11, R.color.muted).also { it.minimumHeight = ui.px(40); it.gravity = Gravity.CENTER_VERTICAL;  it.layoutParams = ui.lp(-2, -2, start = 6) }
@@ -544,7 +545,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
             actions.addView(first.also { it.layoutParams = ui.lp(-2, ui.px(48), start = 8) })
         }
         drawActions()
-        val line = { label: String, value: String -> ui.row(ui.text(label, 12, R.color.ink).also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, ui.text(value, 12, R.color.ink, 700)) }
+        val line = { label: String, value: String -> ui.row(ui.text(label, 12, R.color.ink).also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, ui.money(value, 12, R.color.ink, 700)) }
         val body = ui.column(
             line("Total", ui.rupiah(result.totalRp)).also { it.layoutParams = ui.lp(-1, -2, top = 2) },
             line(if (qris) "QRIS diterima" else "Tunai diterima", ui.rupiah(result.tenderedRp)),
@@ -664,7 +665,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
             group.choices.forEach { choice ->
                 val indicator = View(activity)
                 val label = ui.text(choice.name, 12, R.color.ink, 700)
-                val priceText = ui.text(if (choice.priceRp == 0L) "Gratis" else "+ ${ui.rupiah(choice.priceRp)}", 11, R.color.ink, 700)
+                val priceText = ui.money(if (choice.priceRp == 0L) "Gratis" else "+ ${ui.rupiah(choice.priceRp)}", 11, R.color.ink, 700)
                 val row = ui.row(indicator.also { it.layoutParams = ui.lp(ui.px(18), ui.px(18)) }, label.also { it.layoutParams = ui.lp(0, -2, start = 10, weight = 1f) }, priceText).apply {
                     setPadding(ui.px(11), ui.px(10), ui.px(11), ui.px(10)); minimumHeight = ui.px(48); isClickable = true
                     setOnClickListener { controller.pick(group, choice.id) }
@@ -742,18 +743,18 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         private val qrisError = ui.text("", 12, R.color.error)
         private val summary = ui.text("", 11, R.color.muted)
         private val footerTotal = ui.text("", 12, R.color.muted, 800, lh = 1.2f)
-        private val footerTitle = ui.text("Pembayaran", 14, R.color.ink, 900, lh = 1.2f)
+        private val footerTitle = ui.money("Pembayaran", 14, R.color.ink, 900, lh = 1.2f)
         private var shortScreen = false
-        private val cashTotal = ui.text("", 24, R.color.ink, 900)
+        private val cashTotal = ui.money("", 24, R.color.ink, 900)
         private val cashChangeLabel = ui.text("Kembalian", 11, R.color.pos_change_text)
-        private val cashChange = ui.text("—", 24, R.color.pos_change_text, 900)
+        private val cashChange = ui.money("—", 24, R.color.pos_change_text, 900)
         private val cashChangeBox = ui.column(cashChangeLabel, cashChange)
         private fun statBox(label: Any, value: View): View {
             val l = if (label is View) label else ui.text(label.toString(), 11, R.color.muted)
             return if (l === cashChangeLabel) cashChangeBox.apply { removeAllViews(); addView(cashChangeLabel); addView(value); background = ui.shape(R.color.pos_change_bg, R.color.pos_change_line, 14); setPadding(ui.px(12), ui.px(8), ui.px(12), ui.px(8)) }
             else ui.column(l, value).apply { background = ui.shape(R.color.soft, R.color.line, 14); setPadding(ui.px(12), ui.px(8), ui.px(12), ui.px(8)) }
         }
-        private val total = ui.text("", 32, R.color.paper, 900)
+        private val total = ui.money("", 32, R.color.paper, 900)
         private lateinit var changeBox: View
         private lateinit var sidePane: View
         private lateinit var cashFields: View
@@ -764,7 +765,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         private val qrisStatusIcon = ImageView(activity)
         private val qrisStatus = ui.text("", 12, R.color.pos_attention_text)
         private val changeLabel = ui.text("Kembalian", 11, R.color.pos_change_text)
-        private val change = ui.text("—", 27, R.color.pos_change_text, 900)
+        private val change = ui.money("—", 27, R.color.pos_change_text, 900)
         private val confirm = ui.button("Konfirmasi pembayaran", 12, R.color.paper, R.color.leaf, radius = 13, padH = 18, padV = 10) { controller.submit() }
         private val presets = ui.row()
         private var presetKey = ""
@@ -792,7 +793,19 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
             }
         }
 
-        fun show() = dialog.show()
+        private var hidden = false
+        fun show() {
+            if (hidden) {
+                // Window already added and laid out while invisible: reveal it instead of paying add + relayout on the tap.
+                hidden = false
+                dialog.window?.apply {
+                    setDimAmount(0.6f); attributes = attributes.apply { alpha = 1f }
+                    // Focus (IME/autofill start) costs ~40ms; take it one frame after the dialog is visible.
+                    decorView.postDelayed({ if (dialog.isShowing) dialog.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) }, 50)
+                }
+            }
+            dialog.show()
+        }
         fun dismiss() = dialog.dismiss()
 
         /** Lay the views out once before the tap so the first visible frame reuses text layouts and shapes. */
@@ -802,6 +815,12 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
             val w = minOf(ui.px(710), (dm.widthPixels * 0.94f).toInt())
             val decor = dialog.window?.decorView ?: return
             decor.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(dm.heightPixels, View.MeasureSpec.AT_MOST))
+            // Add the window now, fully transparent and untouchable, so show() on tap is only a flag flip.
+            dialog.window?.apply {
+                addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+                setDimAmount(0f); attributes = attributes.apply { alpha = 0f }
+            }
+            hidden = true; dialog.show()
         }
 
         private fun methodTab(label: String, iconRes: Int, method: String): View {
@@ -1007,7 +1026,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
             PosRules.quickAmounts(due).forEachIndexed { i, amount ->
                 presets.addView(ui.button(if (i == 0) "Uang pas" else ui.rupiah(amount), 12, R.color.pos_pay_label, R.color.paper, R.color.pos_pay_line, radius = 9, padH = 10, padV = 8) {
                     money.setText(group("$amount"))
-                }, ui.lp(-2, ui.px(48), start = if (i == 0) 0 else 6))
+                }.apply { maxLines = 1; setAutoSizeTextTypeUniformWithConfiguration(8, 12, 1, android.util.TypedValue.COMPLEX_UNIT_SP) }, ui.lp(-2, ui.px(48), start = if (i == 0) 0 else 6))
             }
         }
 

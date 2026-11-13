@@ -462,7 +462,7 @@ class QueuePanel(
     /** Mockup verifyOrder(): QRIS check; the amount, reference and tick are all required (FR66-FR68). */
     private fun verifyDialog(order: QrisOrder): Dialog {
         val paid = order.paidRp
-        val hero = ui.column(ui.text(order.code, 12, R.color.pos_blue), ui.text(ui.rupiah(order.remainingDueRp.coerceAtLeast(0)), 31, R.color.pos_blue, 900, lh = 1.2f).also { it.layoutParams = ui.lp(-2, -2, top = 4) },
+        val hero = ui.column(ui.text(order.code, 12, R.color.pos_blue), ui.money(ui.rupiah(order.remainingDueRp.coerceAtLeast(0)), 31, R.color.pos_blue, 900, lh = 1.2f).also { it.layoutParams = ui.lp(-2, -2, top = 4) },
             ui.text(if (paid > 0) "Sisa pembayaran · sudah diterima ${ui.rupiah(paid)}" else "Total tagihan", 11, R.color.kq_hero_small).also { it.layoutParams = ui.lp(-2, -2, top = 4) }).apply {
             background = ui.shape(R.color.kq_made_bg, R.color.kq_hero_line, 17); setPadding(ui.px(18), ui.px(16), ui.px(18), ui.px(16))
         }
@@ -501,7 +501,7 @@ class QueuePanel(
         val notice = ui.text(if (paid) "Belum memiliki nomor antrean. Pastikan pelanggan segera tiba sebelum melepas pesanan." else "Ketersediaan diperiksa dapur sebelum pelanggan diminta membayar.", 11, R.color.muted).apply {
             background = ui.shape(R.color.kq_dock_bg, radius = 12); setPadding(ui.px(12), ui.px(12), ui.px(12), ui.px(12))
         }
-        val info = ui.column(ui.text(ui.rupiah(order.totalDueRp), 16, R.color.ink, 900), ui.text(order.code, 12, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 8) }).apply {
+        val info = ui.column(ui.money(ui.rupiah(order.totalDueRp), 16, R.color.ink, 900), ui.text(order.code, 12, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 8) }).apply {
             background = ui.shape(R.color.paper, R.color.line, 19); setPadding(ui.px(16), ui.px(16), ui.px(16), ui.px(16))
         }
         val card = ui.card(ui.modalHeader(ui.text("Reserve · ${order.code}", 22, R.color.ink, 900)) { controller.closePopups() },

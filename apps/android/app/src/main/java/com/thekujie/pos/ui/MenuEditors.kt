@@ -182,7 +182,7 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
         }
         // side panel (live preview)
         val pName = ui.text(d.name.ifBlank { "Nama menu" }, 14, if (d.name.isBlank()) R.color.pos_hint else R.color.ink, 900, lh = 1.2f).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }
-        val pPrice = ui.text(ui.rupiah(d.priceRp), 14, R.color.menu_price, 800, lh = 1.2f)
+        val pPrice = ui.money(ui.rupiah(d.priceRp), 14, R.color.menu_price, 800, lh = 1.2f)
         val pDesc = ui.text(d.description.ifBlank { "Deskripsi singkat tampil di sini." }, 11, if (d.description.isBlank()) R.color.pos_hint else R.color.muted, lh = 1.25f).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }
         fun live() { pName.text = name.text.toString().ifBlank { "Nama menu" }; pName.setTextColor(ui.color(if (name.text.isBlank()) R.color.pos_hint else R.color.ink))
             pPrice.text = ui.rupiah(digits()); val ds = desc.text.toString(); pDesc.text = ds.ifBlank { "Deskripsi singkat tampil di sini." }; pDesc.setTextColor(ui.color(if (ds.isBlank()) R.color.pos_hint else R.color.muted)) }
@@ -308,7 +308,7 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
 
     private fun chips(g: OptionGroup): View {
         val flow = FlowLayout(activity, ui.px(6))
-        g.choices.forEach { o -> flow.addView(ui.row(ui.text(o.name, 10, R.color.menu_chip_text, 600), ui.text(if (o.priceRp > 0) "+" + ui.rupiah(o.priceRp) else "Gratis", 10, R.color.leaf, 800).also { it.layoutParams = ui.lp(-2, -2, start = 6) })
+        g.choices.forEach { o -> flow.addView(ui.row(ui.text(o.name, 10, R.color.menu_chip_text, 600), ui.money(if (o.priceRp > 0) "+" + ui.rupiah(o.priceRp) else "Gratis", 10, R.color.leaf, 800).also { it.layoutParams = ui.lp(-2, -2, start = 6) })
             .apply { background = ui.shape(R.color.menu_chip_bg, R.color.menu_chip_line, 8); setPadding(ui.px(8), ui.px(5), ui.px(8), ui.px(5)) }) }
         return flow
     }

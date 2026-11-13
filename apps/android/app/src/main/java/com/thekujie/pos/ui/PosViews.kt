@@ -59,6 +59,13 @@ class PosUi(val context: Context) {
         if (Build.VERSION.SDK_INT >= 28) lineHeight = px(size.toFloat() * lh)
     }
 
+    /** Money text: one line, shrinks to fit (down to 60% of [size]) instead of wrapping. */
+    fun money(value: CharSequence, size: Number, @ColorRes color: Int, weight: Int = 400, gravity: Int = Gravity.START, lh: Float = 1.5f) =
+        text(value, size, color, weight, gravity, lh).apply {
+            maxLines = 1; setHorizontallyScrolling(false)
+            setAutoSizeTextTypeUniformWithConfiguration((size.toFloat() * 0.6f).toInt().coerceAtLeast(8), size.toInt(), 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+        }
+
     fun row(vararg children: View, gravity: Int = Gravity.CENTER_VERTICAL) = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL; this.gravity = gravity; children.forEach(::addView)
     }

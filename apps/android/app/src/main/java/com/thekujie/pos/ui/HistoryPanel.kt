@@ -159,8 +159,8 @@ class HistoryPanel(
             cell(td(ui.text(t.code, if (compact) 12 else 14, R.color.kh_recordid, 800), small("${HistoryRules.date(t)} · ${HistoryRules.time(t)} WIB")), 22f),
             cell(td(ui.text(HistoryRules.place(t), 13, R.color.ink, 600), small(HistoryRules.queue(t))), 17f),
             cell(td(methodView(t)), 16f),
-            cell(td(*listOfNotNull(statusChip(t).also { it.layoutParams = ui.lp(-2, -2) }, if (HistoryRules.refundWaiting(t)) ui.text(ui.rupiah(t.refundPendingRp), 11, R.color.kh_att_text, 600).also { it.layoutParams = ui.lp(-2, -2, top = 5) } else null).toTypedArray()), 23f),
-            cell(td(ui.text(ui.rupiah(t.totalRp), if (compact) 15 else 17, R.color.ink, 800, Gravity.END).also { it.layoutParams = ui.lp(-1, -2) }), 22f),
+            cell(td(*listOfNotNull(statusChip(t).also { it.layoutParams = ui.lp(-2, -2) }, if (HistoryRules.refundWaiting(t)) ui.money(ui.rupiah(t.refundPendingRp), 11, R.color.kh_att_text, 600).also { it.layoutParams = ui.lp(-2, -2, top = 5) } else null).toTypedArray()), 23f),
+            cell(td(ui.money(ui.rupiah(t.totalRp), if (compact) 15 else 17, R.color.ink, 800, Gravity.END).also { it.layoutParams = ui.lp(-1, -2) }), 22f),
             cell(ui.column(open).apply { gravity = Gravity.CENTER; setPadding(0, 0, ui.px(7), 0) }, 0f, 40),
         ).apply { minimumHeight = ui.px(if (vpad < 17) 50 else 81); isClickable = true; setOnClickListener { controller.open(t) }; contentDescription = "Lihat transaksi ${t.code}, ${ui.rupiah(t.totalRp)}" }
         return ui.column(line, View(activity).apply { setBackgroundColor(ui.color(R.color.kh_td_line)); layoutParams = ui.lp(-1, 1) })
@@ -211,7 +211,7 @@ class HistoryPanel(
                     ui.text("${i.quantity}×", 12, R.color.kh_qty_text, 700, Gravity.CENTER).apply { background = ui.shape(R.color.kh_qty_bg, radius = 7); minWidth = ui.px(28); minHeight = ui.px(27) },
                     ui.column(*listOfNotNull(ui.text(i.name, 12, R.color.ink, 700, lh = 1.4f), if (note.isEmpty()) null else ui.text(note, 11, R.color.kh_small, lh = 1.5f).also { it.layoutParams = ui.lp(-1, -2, top = 5) }).toTypedArray())
                         .also { it.layoutParams = ui.lp(0, -2, start = 9, weight = 1f); it.setPadding(0, ui.px(4), 0, 0) },
-                    ui.text(ui.rupiah(i.lineTotalRp), 12, R.color.ink, 800).also { it.layoutParams = ui.lp(-2, -2, start = 9) },
+                    ui.money(ui.rupiah(i.lineTotalRp), 12, R.color.ink, 800).also { it.layoutParams = ui.lp(-2, -2, start = 9) },
                     gravity = Gravity.TOP,
                 ).apply { setPadding(0, ui.px(15), 0, ui.px(15)) }, divider(R.color.kh_item_div)))
         }
@@ -219,12 +219,12 @@ class HistoryPanel(
         val orderCard = ui.column(
             ui.row(ui.text("Pesanan", 14, R.color.ink, 800), ui.spacer(), ui.text("${HistoryRules.queue(t)} · ${HistoryRules.place(t)}", 11, R.color.kh_small)).apply { setPadding(0, 0, 0, ui.px(13)) },
             divider(R.color.kh_div), lines,
-            *(if (adjustment != 0L) arrayOf<View>(ui.row(ui.text("Biaya & pembulatan", 11, R.color.kh_small), ui.spacer(), ui.text(ui.rupiah(adjustment), 11, R.color.kh_small, 800)).apply { setPadding(0, ui.px(12), 0, ui.px(12)) }) else emptyArray()),
+            *(if (adjustment != 0L) arrayOf<View>(ui.row(ui.text("Biaya & pembulatan", 11, R.color.kh_small), ui.spacer(), ui.money(ui.rupiah(adjustment), 11, R.color.kh_small, 800)).apply { setPadding(0, ui.px(12), 0, ui.px(12)) }) else emptyArray()),
         )
 
         val totalBox = ui.column(
             ui.text("Total transaksi", 12, R.color.kh_total_text),
-            ui.text(ui.rupiah(t.totalRp), 30, R.color.ink, 800, lh = 1.2f).also { it.layoutParams = ui.lp(-2, -2, top = 8) },
+            ui.money(ui.rupiah(t.totalRp), 30, R.color.ink, 800, lh = 1.2f).also { it.layoutParams = ui.lp(-2, -2, top = 8) },
             methodView(t, 11, R.color.cash_hero_sub).also { it.layoutParams = ui.lp(-2, -2, top = 12) },
         ).apply { background = ui.shape(R.color.kh_total_bg, R.color.kh_total_line, 13); setPadding(ui.px(16), ui.px(16), ui.px(16), ui.px(16)) }
         val refunded = t.refundPendingRp > 0 || t.refundDoneRp > 0
@@ -235,7 +235,7 @@ class HistoryPanel(
             val fg = if (waiting) R.color.kh_att_text else R.color.kh_refdone_text
             side.addView(ui.column(
                 ui.row(ui.icon(R.drawable.ic_undo, fg, 14), ui.text(if (waiting) "Perlu dikembalikan" else "Sudah dikembalikan", 11, fg).also { it.layoutParams = ui.lp(-2, -2, start = 6) }),
-                ui.text(ui.rupiah(if (waiting) t.refundPendingRp else t.refundDoneRp), 23, fg, 800, lh = 1.2f).also { it.layoutParams = ui.lp(-2, -2, top = 8) },
+                ui.money(ui.rupiah(if (waiting) t.refundPendingRp else t.refundDoneRp), 23, fg, 800, lh = 1.2f).also { it.layoutParams = ui.lp(-2, -2, top = 8) },
                 ui.text("Alasan refund", 11, fg, 600).also { it.layoutParams = ui.lp(-2, -2, top = 9) },
                 ui.text(reason, 11, R.color.kh_ref_reason, 400, lh = 1.6f).also { it.layoutParams = ui.lp(-1, -2, top = 4) },
             ).apply {

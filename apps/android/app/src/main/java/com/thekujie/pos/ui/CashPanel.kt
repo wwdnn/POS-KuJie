@@ -268,7 +268,7 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
             cell(td(ui.text(CashRules.title(m), 11, R.color.ink, 800), ui.text(CashRules.placeName(m.accountId, names()), 9, R.color.cash_sub, 800).also { it.layoutParams = ui.lp(-2, -2, top = 4) }), 1f),
             cell(td(ui.text(CashRules.chip(m), 9, chipText, 800, Gravity.CENTER).apply { background = ui.shape(chipBg, radius = 7); setPadding(ui.px(6), ui.px(4), ui.px(6), ui.px(4)) }.also { it.layoutParams = ui.lp(-2, -2) }), 0f, if (compact) 80 else 92),
             cell(td(ui.text(m.actor, 11, R.color.td_text, 700).also { it.maxLines = 1; it.ellipsize = android.text.TextUtils.TruncateAt.END }, ui.text(CashRules.role(m.role), 10, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 3) }), 0f, if (compact) 82 else 95),
-            cell(td(ui.text(CashRules.signed(m, ui::rupiah), 14, amountColor, 800, Gravity.END).also { it.layoutParams = ui.lp(-1, -2) }), 0f, 118),
+            cell(td(ui.money(CashRules.signed(m, ui::rupiah), 14, amountColor, 800, Gravity.END).also { it.layoutParams = ui.lp(-1, -2) }), 0f, 118),
             cell(ui.column(open).apply { gravity = Gravity.CENTER }, 0f, 34),
         ).apply { minimumHeight = ui.px(if (short) 48 else 52); isClickable = true; setOnClickListener { openDetail(m) }; contentDescription = "${CashRules.title(m)}, ${CashRules.signed(m, ui::rupiah)}" }
         return ui.column(line, View(activity).apply { setBackgroundColor(ui.color(R.color.cash_history_line)); layoutParams = ui.lp(-1, 1) })
@@ -502,7 +502,7 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
             ui.text(scope, 10, R.color.leaf, 800).apply { background = ui.shape(R.color.soft, radius = 20); setPadding(ui.px(10), ui.px(5), ui.px(10), ui.px(5)) }))
         fun total(label: String, icon: Int, value: Long, w: Int) = ui.column(
             ui.row(ui.icon(icon, R.color.cash_blue, 14), ui.text(label, 11, R.color.cash_blue).also { it.layoutParams = ui.lp(-2, -2, start = 5) }),
-            ui.text(ui.rupiah(value), 17, R.color.ink, 900, lh = 1.2f).also { it.layoutParams = ui.lp(-2, -2, top = 2) },
+            ui.money(ui.rupiah(value), 17, R.color.ink, 900, lh = 1.2f).also { it.layoutParams = ui.lp(-2, -2, top = 2) },
         ).apply { background = ui.shape(R.color.cash_hero_bg, R.color.cash_hero_line, 13); setPadding(ui.px(12), ui.px(7), ui.px(12), ui.px(7)); layoutParams = ui.lp(0, -2, start = if (w == 0) 0 else 8, weight = 1f) }
         top.addView(ui.row(total("Uang masuk", R.drawable.ic_arrow_down_left, incoming, 0), total("Uang keluar", R.drawable.ic_arrow_up_right, outgoing, 1),
             total("Selisih periode", R.drawable.ic_arrow_left_right, incoming - outgoing, 1), gravity = Gravity.TOP), ui.lp(-1, -2, top = 8))
@@ -516,8 +516,8 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
             val counted = a.countedRp?.let { "Dihitung ${ui.rupiah(it)} · selisih ${ui.rupiah(CashRules.recapDifference(a))}" } ?: "Belum dihitung"
             body.addView(ui.column(
                 ui.row(ui.text(CashRules.placeName(a.id, state.places), 12, R.color.ink, 800).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
-                    ui.text(if (a.inRp > 0) ui.rupiah(a.inRp) else "—", 12, R.color.leaf, 800, Gravity.END).also { it.layoutParams = ui.lp(ui.px(96), -2) },
-                    ui.text(if (a.outRp > 0) ui.rupiah(a.outRp) else "—", 12, R.color.cash_amber, 800, Gravity.END).also { it.layoutParams = ui.lp(ui.px(96), -2) }),
+                    ui.money(if (a.inRp > 0) ui.rupiah(a.inRp) else "—", 12, R.color.leaf, 800, Gravity.END).also { it.layoutParams = ui.lp(ui.px(96), -2) },
+                    ui.money(if (a.outRp > 0) ui.rupiah(a.outRp) else "—", 12, R.color.cash_amber, 800, Gravity.END).also { it.layoutParams = ui.lp(ui.px(96), -2) }),
                 ui.text("Seharusnya ${ui.rupiah(a.expectedRp)} · $counted", 10, R.color.muted).also { it.layoutParams = ui.lp(-1, -2, top = 3) },
                 View(activity).apply { setBackgroundColor(ui.color(R.color.cash_history_line)); layoutParams = ui.lp(-1, 1, top = 9) },
             ).apply { setPadding(0, ui.px(9), 0, 0) }, ui.lp(-1, -2))
@@ -530,7 +530,7 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
         val state = controller.state
         val s = state.summary
         val scope = if (state.account.isEmpty()) "Semua tempat" else CashRules.placeName(state.account, state.places)
-        fun stat(label: String, value: Long, start: Int) = ui.column(ui.text(label, 11, R.color.muted), ui.text(ui.rupiah(value), 16, R.color.ink, 900, lh = 1.3f).also { it.layoutParams = ui.lp(-2, -2, top = 4) })
+        fun stat(label: String, value: Long, start: Int) = ui.column(ui.text(label, 11, R.color.muted), ui.money(ui.rupiah(value), 16, R.color.ink, 900, lh = 1.3f).also { it.layoutParams = ui.lp(-2, -2, top = 4) })
             .apply { background = ui.shape(R.color.cash_hero_bg, R.color.cash_hero_line, 13); setPadding(ui.px(12), ui.px(10), ui.px(12), ui.px(10)); layoutParams = ui.lp(0, -2, start = start, weight = 1f) }
         val chart: View = if (s.hours.isEmpty()) ui.text("Grafik muncul setelah ada catatan uang.", 12, R.color.muted, Gravity.CENTER).apply { minimumHeight = ui.px(125) }
         else FlowChart(activity, s.hours, ui.color(R.color.leaf), ui.color(R.color.cash_amber), ui.color(R.color.muted), ui.color(R.color.cash_history_line))
