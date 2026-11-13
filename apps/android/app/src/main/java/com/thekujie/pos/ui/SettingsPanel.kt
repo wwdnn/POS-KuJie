@@ -164,14 +164,14 @@ class SettingsPanel(
 
     /** [danger]: red text and border for actions that cut access (Nonaktifkan). Every button is at least 48dp tall and wide. */
     private fun outline(label: String, desc: String = label, danger: Boolean = false, onClick: () -> Unit) =
-        ui.button(label, 12, if (danger) R.color.pos_red_text else R.color.pos_outline_text, if (danger) R.color.pos_red_bg else R.color.paper, if (danger) R.color.pos_red_text else R.color.pos_outline_line, radius = 11, padH = 14, padV = 10) { onClick() }
+        ui.button(label, 12, if (danger) R.color.pos_red_text else R.color.pos_outline_text, if (danger) R.color.pos_red_bg else R.color.paper, if (danger) R.color.pos_red_text else R.color.ks_btn_line, radius = 11, padH = 14, padV = 10) { onClick() }
             .also { it.contentDescription = desc; it.minimumHeight = ui.px(48); it.minWidth = ui.px(48); it.layoutParams = ui.lp(-2, ui.px(48), start = 8) }
 
     private fun solid(label: String, danger: Boolean = false, onClick: () -> Unit) =
         ui.button(label, 12, R.color.paper, if (danger) R.color.error else R.color.leaf, radius = 11, padH = 16, padV = 10) { onClick() }
             .also { it.minimumHeight = ui.px(48); it.minWidth = ui.px(48); it.layoutParams = ui.lp(-2, ui.px(48), start = 8) }
 
-    private fun pill(label: String, on: Boolean) = ui.text(label, 10, if (on) R.color.leaf else R.color.attention, 800).apply {
+    private fun pill(label: String, on: Boolean) = ui.text(label, 11, if (on) R.color.ks_badge_text else R.color.attention, 800).apply {
         background = ui.shape(if (on) R.color.ks_online_bg else R.color.ks_warn_bg, radius = 8); setPadding(ui.px(8), ui.px(4), ui.px(8), ui.px(4))
     }
 
@@ -237,8 +237,8 @@ class SettingsPanel(
 
     private fun field(hint: String, desc: String, initial: String = "", password: Boolean = false, numeric: Boolean = false, enabled: Boolean = true) = EditText(activity).apply {
         this.hint = hint; contentDescription = desc; setText(initial); setSingleLine(); includeFontPadding = false; isEnabled = enabled
-        textSize = ui.sp(16); typeface = ui.font(800); setTextColor(ui.color(R.color.ink)); setHintTextColor(ui.color(R.color.pos_hint))
-        background = ui.shape(if (enabled) R.color.paper else R.color.ks_value_bg, R.color.line, 12); setPadding(ui.px(12), ui.px(10), ui.px(12), ui.px(10))
+        textSize = ui.sp(16); typeface = ui.font(800); setTextColor(ui.color(R.color.ink)); setHintTextColor(ui.color(R.color.muted))
+        background = ui.shape(if (enabled) R.color.paper else R.color.ks_value_bg, R.color.ks_btn_line, 12); setPadding(ui.px(12), ui.px(10), ui.px(12), ui.px(10))
         inputType = when { password -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD; numeric -> InputType.TYPE_CLASS_NUMBER; else -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS }
         imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
         layoutParams = ui.lp(-1, ui.px(48), top = 6)
@@ -257,7 +257,7 @@ class SettingsPanel(
         fun paint(selected: String) = views.forEach { (id, v) ->
             val on = id == selected
             v.setTextColor(ui.color(if (on) R.color.leaf else R.color.ink))
-            v.background = ui.shape(if (on) R.color.cash_in_sel_bg else R.color.paper, if (on) R.color.cash_place_sel_line else R.color.cash_type_line, 10)
+            v.background = ui.shape(if (on) R.color.cash_in_sel_bg else R.color.paper, if (on) R.color.leaf else R.color.ks_btn_line, 10)
         }
         val row = ui.row()
         options.forEachIndexed { i, (id, text) ->
@@ -385,7 +385,7 @@ class SettingsPanel(
                 .also { it.layoutParams = ui.lp(-2, ui.px(48), top = 17) })
             PrinterStatus.NO_BLUETOOTH -> Unit
         }
-        col.addView(ui.button("Periksa ulang", 12, R.color.pos_outline_text, R.color.paper, R.color.pos_outline_line, radius = 11, padH = 18, padV = 10) { refreshPrinter() }
+        col.addView(ui.button("Periksa ulang", 12, R.color.pos_outline_text, R.color.paper, R.color.ks_btn_line, radius = 11, padH = 18, padV = 10) { refreshPrinter() }
             .also { it.layoutParams = ui.lp(-2, ui.px(48), top = 10) })
         for (i in 0 until col.childCount) (col.getChildAt(i) as? TextView)?.takeIf { it.isClickable }?.apply { minimumHeight = ui.px(48); minimumWidth = ui.px(48) }
         return panel("Printer", col, "Status perangkat cetak")
@@ -418,7 +418,7 @@ class SettingsPanel(
         val list = if (state.jobs.isEmpty()) ui.emptyState(R.drawable.ic_cloud_check, "Semua data tersinkron", "Tidak ada transaksi yang menunggu pengiriman.", ui.px(120))
         else ui.column(*state.jobs.map { j ->
             ui.row(
-                ui.column(ui.text(friendlyRef(j.ref), 12, R.color.ink, 800), ui.text("${j.reason} · ${ui.rupiah(j.amountRp)}", 10, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 3) }).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
+                ui.column(ui.text(friendlyRef(j.ref), 12, R.color.ink, 800), ui.text("${j.reason} · ${ui.rupiah(j.amountRp)}", 11, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 3) }).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
                 pill(j.status.label, j.status == SyncJobStatus.DONE),
             ).apply { setPadding(0, ui.px(13), 0, ui.px(13)); minimumHeight = ui.px(48) }
         }.toTypedArray())
@@ -480,7 +480,7 @@ class SettingsPanel(
     }
 
     private fun rowValue(label: String, value: String): View = ui.row(
-        ui.text(label, 11, R.color.ks_label, 600).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
+        ui.text(label, 11, R.color.muted, 600).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
         ui.text(value, 12, R.color.ink, 800, Gravity.END),
     ).apply { background = ui.shape(R.color.ks_value_bg, R.color.line, 10); setPadding(ui.px(13), ui.px(12), ui.px(13), ui.px(12)); minimumHeight = ui.px(48) }
 
@@ -518,8 +518,8 @@ class SettingsPanel(
     private fun tableQr(): View = brandingGate("QR meja", "Pelanggan memindai QR di meja untuk memesan") { b ->
         val rows = b.tables.map { t ->
             val matrix = t.qrUrl?.let { url -> qrCache.getOrPut(url) { runCatching { com.thekujie.pos.domain.QrCode.encode(url) }.getOrNull() } }
-            val badge = ui.row(ui.icon(if (t.active) R.drawable.ic_check_circle else R.drawable.ic_eye_off, if (t.active) R.color.leaf else R.color.attention, 12),
-                ui.text(if (t.active) "Aktif" else "Nonaktif", 10, if (t.active) R.color.leaf else R.color.attention, 800).also { it.layoutParams = ui.lp(-2, -2, start = 4) }
+            val badge = ui.row(ui.icon(if (t.active) R.drawable.ic_check_circle else R.drawable.ic_eye_off, if (t.active) R.color.ks_badge_text else R.color.attention, 12),
+                ui.text(if (t.active) "Aktif" else "Nonaktif", 11, if (t.active) R.color.ks_badge_text else R.color.attention, 800).also { it.layoutParams = ui.lp(-2, -2, start = 4) }
             ).apply { background = ui.shape(if (t.active) R.color.ks_online_bg else R.color.ks_warn_bg, radius = 8); setPadding(ui.px(8), ui.px(4), ui.px(8), ui.px(4)) }
             val qr: View = if (matrix != null) QrView(activity, matrix).apply {
                 contentDescription = "QR meja ${t.name}"; layoutParams = ui.lp(ui.px(132), ui.px(132))

@@ -293,6 +293,8 @@
     <color name="ks_label">#718166</color>
     <color name="ks_value_bg">#F6F8F1</color>
     <color name="ks_online_bg">#E6F2DA</color>
+    <color name="ks_btn_line">#7C9970</color>
+    <color name="ks_badge_text">#245A24</color>
     <color name="ks_warn_bg">#FFF1C8</color>
     <!-- Login (mockup .kl-*) -->
     <color name="kl_welcome_bg">#E4F2D2</color>
