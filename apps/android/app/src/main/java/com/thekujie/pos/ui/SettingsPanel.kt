@@ -9,6 +9,9 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.PopupWindow
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.widget.ScrollView
 import android.widget.TextView
 import com.thekujie.pos.R
@@ -167,6 +170,25 @@ class SettingsPanel(
         ui.button(label, 12, if (danger) R.color.pos_red_text else R.color.pos_outline_text, if (danger) R.color.pos_red_bg else R.color.paper, if (danger) R.color.pos_red_text else R.color.ks_btn_line, radius = 11, padH = 14, padV = 10) { onClick() }
             .also { it.contentDescription = desc; it.minimumHeight = ui.px(48); it.minWidth = ui.px(48); it.layoutParams = ui.lp(-2, ui.px(48), start = 8) }
 
+    /** Gear button that opens a popover of secondary actions: (label, danger, run). Keeps the card to its primary buttons. */
+    private fun moreMenu(desc: String, items: List<Triple<String, Boolean, () -> Unit>>): View {
+        val btn = FrameLayout(activity).apply {
+            contentDescription = desc; isClickable = true; isFocusable = true
+            background = ui.shape(R.color.paper, R.color.ks_btn_line, 11)
+            addView(ui.icon(R.drawable.ic_settings, R.color.pos_outline_text, 18), FrameLayout.LayoutParams(ui.px(18), ui.px(18), Gravity.CENTER))
+        }
+        btn.setOnClickListener { anchor ->
+            val pop = PopupWindow(activity).apply { isOutsideTouchable = true; isFocusable = true; setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT)); elevation = ui.px(10).toFloat() }
+            val box = ui.column().apply { background = ui.shape(R.color.paper, R.color.pos_pop_line, 14); setPadding(ui.px(10), ui.px(6), ui.px(10), ui.px(10)) }
+            items.forEach { (label, danger, run) ->
+                box.addView(outline(label, "$label, $desc", danger = danger) { pop.dismiss(); run() }.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 4) })
+            }
+            pop.contentView = box; pop.width = ui.px(200); pop.height = -2
+            pop.showAsDropDown(anchor, 0, ui.px(4), Gravity.END)
+        }
+        return btn
+    }
+
     private fun solid(label: String, danger: Boolean = false, onClick: () -> Unit) =
         ui.button(label, 12, R.color.paper, if (danger) R.color.error else R.color.leaf, radius = 11, padH = 16, padV = 10) { onClick() }
             .also { it.minimumHeight = ui.px(48); it.minWidth = ui.px(48); it.layoutParams = ui.lp(-2, ui.px(48), start = 8) }
@@ -176,10 +198,11 @@ class SettingsPanel(
     }
 
     /** [perRow] > 0 wraps the actions into rows of equal-width buttons (narrow grid cards). */
-    private fun listRow(title: String, sub: String, badge: View, actions: List<View>, content: View? = null, perRow: Int = 0): View = ui.column(
+    private fun listRow(title: String, sub: String, badge: View, actions: List<View>, content: View? = null, perRow: Int = 0, more: View? = null): View = ui.column(
         ui.row(
             ui.column(ui.text(title, 13, R.color.ink, 800), ui.text(sub, 11, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 2) }).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
             badge.also { it.layoutParams = ui.lp(-2, -2, start = 8) },
+            *listOfNotNull(more?.also { it.layoutParams = ui.lp(ui.px(48), ui.px(48), start = 4) }).toTypedArray(),
         ),
         *listOfNotNull(content?.also { it.layoutParams = ui.lp(-1, -2, top = 8) }).toTypedArray(),
         *(if (perRow <= 0) listOf(ui.row(ui.spacer(), *actions.toTypedArray()).also { it.layoutParams = ui.lp(-1, -2, top = 8) })
@@ -545,18 +568,20 @@ class SettingsPanel(
                 contentDescription = "QR meja ${t.name}"; layoutParams = ui.lp(ui.px(132), ui.px(132))
             } else ui.text("QR belum ada, admin harus Buat ulang", 11, R.color.attention, 700).also { it.layoutParams = ui.lp(-1, -2) }
             val actions = mutableListOf<View>()
+            val secondary = mutableListOf<Triple<String, Boolean, () -> Unit>>()
             if (b.admin) {
-                actions += outline("Ubah nama", "Ubah nama meja ${t.name}") { tableForm(t) }
                 if (matrix != null) actions += outline("Simpan QR", "Simpan QR meja ${t.name}") { saveQr(t.name, matrix) }
                 if (matrix != null && t.qrUrl != null) actions += outline("Cetak", "Cetak QR meja ${t.name}") { printer.printTableQr(t.name, t.qrUrl) }
-                actions += outline(if (t.active) "Nonaktifkan" else "Aktifkan", (if (t.active) "Nonaktifkan " else "Aktifkan ") + "meja ${t.name}", danger = t.active) {
-                    if (t.active) confirm("Nonaktifkan meja ${t.name}?", "Pelanggan tidak bisa memesan dari meja ini sampai diaktifkan lagi.", "Nonaktifkan") { branding.setTableActive(t, false) } else branding.setTableActive(t, true)
-                }
-                actions += outline("Buat ulang QR", "Buat ulang QR meja ${t.name}") {
+                secondary += Triple("Ubah nama", false) { tableForm(t) }
+                secondary += Triple("Buat ulang QR", false) {
                     confirm("Buat ulang QR meja ${t.name}?", "QR lama tidak berlaku lagi. Cetak dan pasang QR baru di meja.", "Buat ulang") { branding.regenerateQr(t) }
                 }
+                secondary += Triple(if (t.active) "Nonaktifkan" else "Aktifkan", t.active) {
+                    if (t.active) confirm("Nonaktifkan meja ${t.name}?", "Pelanggan tidak bisa memesan dari meja ini sampai diaktifkan lagi.", "Nonaktifkan") { branding.setTableActive(t, false) } else branding.setTableActive(t, true)
+                }
             }
-            listRow("Meja ${t.name}", if (t.qrUrl == null) "Belum punya QR" else "Pindai dengan kamera ponsel", badge, actions, ui.row(qr).apply { gravity = Gravity.CENTER }, perRow = 2)
+            listRow("Meja ${t.name}", if (t.qrUrl == null) "Belum punya QR" else "Pindai dengan kamera ponsel", badge, actions, ui.row(qr).apply { gravity = Gravity.CENTER }, perRow = 2,
+                more = if (secondary.isEmpty()) null else moreMenu("Aksi lain meja ${t.name}", secondary))
         }
         val sheet = b.tables.filter { it.active && it.qrUrl != null }.mapNotNull { t -> qrCache[t.qrUrl!!]?.let { t.name to it } }
         val exportAll = outline("Ekspor semua (PDF)", "Ekspor QR semua meja aktif ke PDF") { if (sheet.isEmpty()) PosToast.show(activity, "Belum ada meja aktif dengan QR.") else saveAllQr(sheet) }
