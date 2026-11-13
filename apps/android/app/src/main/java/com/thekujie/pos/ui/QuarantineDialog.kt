@@ -40,14 +40,14 @@ class QuarantineDialog(private val activity: Activity, private val controller: Q
         host.addView(when {
             rows == null -> ui.skeleton(2)
             pick != null -> detail(pick, s)
-            rows.isEmpty() -> ui.emptyState(R.drawable.ic_cloud_check, "Tidak ada yang perlu diperiksa", "Aksi offline yang ditahan akan tampil di sini.", ui.px(120), small = true)
+            rows.isEmpty() -> ui.emptyState(R.drawable.ic_cloud_check, "Tidak ada yang perlu diperiksa", "Aksi offline yang ditahan akan tampil di sini.", 0, small = true).also { it.setPadding(0, ui.px(24), 0, ui.px(24)) }
             else -> ui.column(*rows.map { q ->
                 ui.row(ui.column(ui.text(q.typeLabel + if (q.summary.isBlank()) "" else " · ${q.summary}", 13, R.color.ink, 800),
                     ui.text(q.reasonLabel, 11, R.color.pos_attention_text).also { it.layoutParams = ui.lp(-2, -2, top = 2) }).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
                     ui.button("Periksa", 12, R.color.pos_outline_text, R.color.paper, R.color.pos_outline_line, radius = 13, padH = 14, padV = 10) { controller.select(q.actionId) }
                         .also { it.minimumHeight = ui.px(48); it.layoutParams = ui.lp(-2, ui.px(48)) }).apply { setPadding(0, ui.px(6), 0, ui.px(6)) }
             }.toTypedArray())
-        })
+        }, FrameLayout.LayoutParams(-1, -2))
     }
 
     private fun detail(q: com.thekujie.pos.domain.QuarantineItem, s: QuarantineState): View {

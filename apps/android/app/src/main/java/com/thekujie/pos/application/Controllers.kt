@@ -612,7 +612,7 @@ class WorkQueueController(
                 update { it.copy(entries = next.entries, incoming = next.incoming, reserves = next.reserves, loaded = true, updatedAt = clock(),
                     selected = it.selected.takeIf { id -> next.entries.any { e -> e.order.id == id } } ?: next.entries.firstOrNull()?.order?.id,
                     dockPage = it.dockPage.coerceAtMost(lastPage(next.incoming.size)), reservePage = it.reservePage.coerceAtMost(lastPage(next.reserves.size)),
-                    message = if (manual) "Tampilan diperbarui." else it.message) }
+                    message = if (manual && it.message.isEmpty()) "Tampilan diperbarui." else it.message) }
             }, { e -> if (!state.loaded || state.message.isEmpty()) update { it.copy(loaded = true, message = message(e, "Gagal memuat antrean.")) } })
         }
     }

@@ -7,7 +7,7 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import com.thekujie.pos.R
 
-/** Mockup `.kc-toast`: dark pill at the bottom, announced to screen readers, gone after a few seconds. */
+/** Mockup `.kc-toast`: dark pill at the top (the bottom-left holds the paging buttons), announced to screen readers, gone after a few seconds. */
 object PosToast {
     private const val TAG = "pos_toast"
     fun isFailure(text: String) = listOf("Gagal", "Offline", "Tidak ", "Jaringan").any { text.startsWith(it) }
@@ -24,7 +24,7 @@ object PosToast {
             setPadding(ui.px(16), ui.px(12), ui.px(16), ui.px(12))
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
-        root.addView(view, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = ui.px(16); marginStart = ui.px(100); marginEnd = ui.px(18) })
+        root.addView(view, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = ui.px(12); marginStart = ui.px(100); marginEnd = ui.px(18) })
         view.announceForAccessibility(text)
         view.postDelayed({ root.removeView(view) }, 3200)
     }

@@ -81,4 +81,13 @@ object PaperRules {
         if (!time.matches(timeText.trim())) return "Isi waktu kejadian dengan format JJ:MM."
         return null
     }
+
+    const val USED = "Nomor kertas sudah dicatat."
+
+    /** FR97: [USED] when another queued note or the server already holds [number]; a retry of the same note ([sameNote]) is not a duplicate. Offline: [serverUsed] throws, we go on. */
+    fun duplicate(sameNote: Boolean, queuedHasNumber: Boolean, serverUsed: () -> Boolean): String? {
+        if (queuedHasNumber && !sameNote) return USED
+        if (!sameNote && runCatching(serverUsed).getOrDefault(false)) return USED
+        return null
+    }
 }

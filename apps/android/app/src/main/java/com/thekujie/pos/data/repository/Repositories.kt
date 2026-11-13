@@ -292,10 +292,8 @@ class SyncRepositoryImpl(private val engine: SyncEngine) : SyncRepository {
 
     override fun recordPaper(noteId: String, code: String, amountRp: Long, method: String, time: String, note: String) {
         val number = code.trim()
-        // A retry of the same note id is the same row; only a different note reusing the number is a duplicate.
-        if (engine.jobs(500).any { it.reason.startsWith("Perlu pencocokan") && it.ref.equals(number, ignoreCase = true) } && !engine.has(noteId)) error("Nomor kertas sudah dicatat.")
-        // FR97: ask the server first; offline (or any failure) goes on and a duplicate is settled at sync as PAPER_NUMBER_USED.
-        if (!engine.has(noteId) && runCatching { engine.paperNumberUsed(number) }.getOrDefault(false)) error("Nomor kertas sudah dicatat.")
+        // A retry of the same note id is the same row. FR97: ask the server too; offline goes on and a duplicate is settled at sync as PAPER_NUMBER_USED.
+        com.thekujie.pos.domain.PaperRules.duplicate(engine.has(noteId), engine.jobs(500).any { it.reason.startsWith("Perlu pencocokan") && it.ref.equals(number, ignoreCase = true) }) { engine.paperNumberUsed(number) }?.let { error(it) }
         engine.enqueue("emergency.match_note", JSONObject()
             .put("note_id", noteId).put("original_order_code", number).put("paper_code", number)
             .put("items", "$note · $method · Rp$amountRp · $time")

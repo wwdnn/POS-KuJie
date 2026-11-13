@@ -400,9 +400,9 @@ class QueuePanel(
     /** ponytail: the server order carries no customer name, so the order code stands in for the reserve name until it does. */
     private fun reserveCard(order: QrisOrder): View {
         val paid = order.orderStatus == "reserve_paid"
-        val status = if (paid) "Lunas · Lepas ke antrean" else if (order.orderStatus == "awaiting_kitchen") "Menunggu konfirmasi dapur" else "Menunggu pembayaran"
+        val status = if (paid) "Lunas · Lepas ke antrean" else when (order.orderStatus) { "awaiting_kitchen" -> "Menunggu konfirmasi dapur"; "awaiting_verification" -> "Periksa pembayaran"; else -> "Menunggu pembayaran" }
         return dockCard(R.drawable.ic_calendar_clock, if (paid) R.color.kq_green_icon_bg else R.color.kq_amber_icon_bg, if (paid) R.color.leaf else R.color.kq_amber_icon,
-            if (paid) R.color.kq_green_edge else R.color.kq_amber_edge, order.code, status, "Reserve ${order.code}, $status") { controller.openReserve(order) }
+            if (paid) R.color.kq_green_edge else R.color.kq_amber_edge, order.code, status, "Reserve ${order.code}, $status") { if (order.orderStatus == "awaiting_verification") controller.openVerify(order) else controller.openReserve(order) }
     }
 
     private fun pageButton(icon: Int, enabled: Boolean, label: String, kind: String, click: () -> Unit) = ui.row(ui.icon(icon, R.color.leaf, 18), gravity = Gravity.CENTER).apply {
@@ -508,7 +508,7 @@ class QueuePanel(
             background = ui.shape(R.color.paper, R.color.line, 19); setPadding(ui.px(16), ui.px(16), ui.px(16), ui.px(16))
         }
         val card = ui.card(ui.modalHeader(ui.text("Reserve · ${order.code}", 22, R.color.ink, 900)) { controller.closePopups() },
-            ui.text("${order.code} · ${if (paid) "Lunas, menunggu dilepas" else "Menunggu konfirmasi dapur"}", 12, R.color.muted),
+            ui.text("${order.code} · ${if (paid) "Lunas, menunggu dilepas" else "Menunggu pembayaran pelanggan"}", 12, R.color.muted),
             notice.also { it.layoutParams = ui.lp(-1, -2, top = 14) }, info.also { it.layoutParams = ui.lp(-1, -2) }).apply { setPadding(ui.px(24), ui.px(24), ui.px(24), ui.px(8)); background = null }
         if (order.orderStatus == "awaiting_kitchen") return kitchenDialog(order)
         val action = if (paid) primary("Lepas ke antrean") { controller.releaseReserve() } else outline("Tutup permintaan") { controller.closePopups() }
@@ -543,7 +543,7 @@ class QueuePanel(
         reserveListHost = FrameLayout(activity)
         val card = ui.card(ui.modalHeader(ui.text("Reserve lunas", 22, R.color.ink, 900)) { controller.closeReserveList() },
             ui.text("Belum dilepas ke antrean", 12, R.color.muted),
-            ui.row(q.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, outline("Cari") { controller.searchReserves(q.text.toString()) }).also { it.layoutParams = ui.lp(-1, -2, top = 10) },
+            ui.row(q.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, outline("Cari") { controller.searchReserves(q.text.toString()) }.also { (it.layoutParams as android.widget.LinearLayout.LayoutParams).marginStart = ui.px(8) }).also { it.layoutParams = ui.lp(-1, -2, top = 10) },
             reserveListHost!!.also { it.layoutParams = ui.lp(-1, -2, top = 10) }).apply { setPadding(ui.px(24), ui.px(24), ui.px(24), ui.px(8)); background = null }
         return ui.dialog(card, 560, pinned = confirmFooter({ controller.closeReserveList() }, "Tutup", "Segarkan") { controller.searchReserves(q.text.toString()) }).apply { setOnCancelListener { controller.closeReserveList() } }
     }
@@ -554,11 +554,11 @@ class QueuePanel(
         val rows = state.reserveRows
         host.addView(when {
             rows == null -> ui.skeleton(2)
-            rows.isEmpty() -> ui.emptyState(R.drawable.ic_calendar_clock, if (state.reserveQuery.isEmpty()) "Belum ada reserve lunas" else "Tidak ada hasil", if (state.reserveQuery.isEmpty()) "Reserve yang sudah dibayar akan tampil di sini." else "Coba kode pesanan lain.", ui.px(120), small = true)
+            rows.isEmpty() -> ui.emptyState(R.drawable.ic_calendar_clock, if (state.reserveQuery.isEmpty()) "Belum ada reserve lunas" else "Tidak ada hasil", if (state.reserveQuery.isEmpty()) "Reserve yang sudah dibayar akan tampil di sini." else "Coba kode pesanan lain.", 0, small = true).also { it.setPadding(0, ui.px(24), 0, ui.px(24)) }
             else -> ui.column(*rows.map { o -> ui.row(ui.column(ui.text(o.code, 13, R.color.ink, 900), ui.text("Lunas · ${ui.rupiah(o.totalDueRp)}", 11, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 2) }).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
                 outline("Lepas") { controller.closeReserveList(); controller.openReserve(o) }).apply { setPadding(0, ui.px(6), 0, ui.px(6)) } }.toTypedArray(),
                 *(if (state.reserveNext == null) emptyArray() else arrayOf(outline("Muat lebih banyak") { controller.searchReserves(state.reserveQuery, more = true) })))
-        })
+        }, android.widget.FrameLayout.LayoutParams(-1, -2))
     }
 
     private var reserveListHost: FrameLayout? = null
