@@ -162,7 +162,7 @@ class HistoryPanel(
             cell(td(*listOfNotNull(statusChip(t).also { it.layoutParams = ui.lp(-2, -2) }, if (HistoryRules.refundWaiting(t)) ui.text(ui.rupiah(t.refundPendingRp), 11, R.color.kh_att_text, 600).also { it.layoutParams = ui.lp(-2, -2, top = 5) } else null).toTypedArray()), 23f),
             cell(td(ui.text(ui.rupiah(t.totalRp), if (compact) 15 else 17, R.color.ink, 800, Gravity.END).also { it.layoutParams = ui.lp(-1, -2) }), 22f),
             cell(ui.column(open).apply { gravity = Gravity.CENTER; setPadding(0, 0, ui.px(7), 0) }, 0f, 40),
-        ).apply { minimumHeight = ui.px(if (vpad < 17) 56 else 81); isClickable = true; setOnClickListener { controller.open(t) }; contentDescription = "Lihat transaksi ${t.code}, ${ui.rupiah(t.totalRp)}" }
+        ).apply { minimumHeight = ui.px(if (vpad < 17) 50 else 81); isClickable = true; setOnClickListener { controller.open(t) }; contentDescription = "Lihat transaksi ${t.code}, ${ui.rupiah(t.totalRp)}" }
         return ui.column(line, View(activity).apply { setBackgroundColor(ui.color(R.color.kh_td_line)); layoutParams = ui.lp(-1, 1) })
     }
 
@@ -170,7 +170,7 @@ class HistoryPanel(
         val q = state.query.isNotBlank()
         return ui.emptyState(if (q) R.drawable.ic_search else if (state.refundOnly) R.drawable.ic_check_circle else R.drawable.ic_receipt_text,
             if (q) "Transaksi tidak ditemukan" else if (state.refundOnly) "Tidak ada refund menunggu" else "Belum ada transaksi",
-            if (q) "Coba nomor transaksi atau meja lainnya." else if (state.refundOnly) "Semua pengembalian sudah tertangani." else "Pesanan yang sudah dibayar akan tampil di sini.", 200)
+            if (q) "Coba nomor transaksi atau meja lainnya." else if (state.refundOnly) "Semua pengembalian sudah tertangani." else "Pesanan yang sudah dibayar akan tampil di sini.",170)
     }
 
     // ---------- dialogs
