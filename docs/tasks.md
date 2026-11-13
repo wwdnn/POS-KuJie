@@ -573,6 +573,15 @@ Acuan: tech-spec 7.5. Dependensi bersama: T020, T023, T057, T059. Urutan: T090, 
 - Verifikasi: JVM test dedup dan pemicu; HP fisik dengan pesanan web nyata; izin ditolak tidak crash.
 - Rollback: service dapat dimatikan lewat Setting; sync tidak terpengaruh.
 
+### T096. Template tiket per kelompok kerja
+
+- Area/layer: server branding/postgres, Android Setting dan print.
+- Dependensi: T093.
+- Pekerjaan: migration `0014` `ticket_template` 1:1 ke group; `group.ticket_update` admin saja; `GET /staff/settings/tickets`; sync ke kasir; Room v8; form Tiket di Setting > Kelompok kerja dengan pratinjau; renderer tiket memakai judul dan footer group.
+- Selesai: admin ubah judul/footer per group, tiket dapur dan bar mengikuti, kasir tidak dapat mengubah; struk pelanggan tidak berubah.
+- Verifikasi: DB test role/konflik/cascade, JVM test renderer dan parser.
+- Rollback: tabel additive; tanpa template tiket memakai header lama.
+
 ### T095. Pembersihan dan acceptance FR120 sampai FR124
 
 - Area/layer: server ops, docs.

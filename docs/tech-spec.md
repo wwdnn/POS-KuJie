@@ -697,6 +697,7 @@ Keputusan Wildan, 11 November 2026: notifikasi lokal tanpa FCM, satu field ident
 - Batas nama kafe dan baris alamat: 32 karakter untuk 58 mm, 40 untuk 80 mm; karakter format Unicode (Cf) ditolak.
 - Env `QRIS_IMAGE_FILE` tetap sebagai fallback selama `qris_settings` kosong (tidak dihapus; T095 diubah: hapus setelah produksi mengunggah gambar).
 - Notifikasi: ledger `order_alerts` berstatus pending sampai notifikasi benar-benar tampil; lebih dari 3 pending diringkas jadi satu.
+- Template tiket per kelompok kerja (migration `0014`, tabel `ticket_template`, 1:1 ke `work_groups`, cascade): judul (1-40) dan footer (0-100); baris dibuat otomatis saat group dibuat, judul default nama group. `group.ticket_update` admin saja dengan `expected_revision`; `GET /staff/settings/tickets` dan event `ticket_template.upsert` terbaca semua staf. Struk pelanggan tetap satu template global. Tanpa template, tiket memakai header lama (fallback offline).
 - `table.upsert` menerima `id` kosong untuk meja baru (server membuat id dan QR token; `active` default true) dan `code` kosong untuk ubah nama tanpa mengganti QR tercetak; nama duplikat ditolak 400. UI Tambah/Ubah nama meja hanya admin.
 - Android mencetak logo struk dan QR meja lewat raster ESC/POS; gambar QRIS aktif tampil di tab QRIS dialog bayar POS.
 
