@@ -83,6 +83,28 @@ func (s *QueryService) OrderByCode(ctx context.Context, code string) (result *do
 	return result, err
 }
 
+// StaffOrderView is the counter lookup: the order plus removed_items, always an array.
+type StaffOrderView struct {
+	*domain.Order
+	RemovedItems []RemovedItem `json:"removed_items"`
+}
+
+func (s *QueryService) StaffOrderByCode(ctx context.Context, code string) (result *StaffOrderView, err error) {
+	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
+		order, err := s.repository.OrderByCode(ctx, code)
+		if err != nil || order == nil {
+			return err
+		}
+		removed, err := s.repository.RemovedItems(ctx, order.ID)
+		if err != nil {
+			return err
+		}
+		result = &StaffOrderView{Order: order, RemovedItems: removed}
+		return nil
+	})
+	return result, err
+}
+
 func (s *QueryService) OrdersByStatus(ctx context.Context, status domain.OrderStatus) (result []*domain.Order, err error) {
 	err = s.transactions.WithinTransaction(ctx, func(ctx context.Context) error {
 		orders, err := s.repository.OrdersByStatus(ctx, status)

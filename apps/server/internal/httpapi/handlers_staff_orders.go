@@ -88,7 +88,7 @@ func (a *API) staffOrderByCode(w http.ResponseWriter, r *http.Request) {
 	if _, _, ok := a.auth(w, r); !ok {
 		return
 	}
-	order, err := a.services.Query.OrderByCode(r.Context(), r.PathValue("code"))
+	order, err := a.services.Query.StaffOrderByCode(r.Context(), r.PathValue("code"))
 	if err != nil || order == nil {
 		problem(w, 404, "NOT_FOUND", "Pesanan tidak ditemukan", "Kode pesanan tidak dikenal.")
 		return
