@@ -283,6 +283,23 @@ func (r *QueryRepository) RefundsForOrder(ctx context.Context, orderID string) (
 	return r.scanRefunds(ctx, `select `+refundColumns+refundJoin+` where r.order_id=$1 order by r.created_at, r.id`, orderID)
 }
 
+func (r *QueryRepository) RemovedItems(ctx context.Context, orderID string) ([]application.RemovedItem, error) {
+	rows, err := r.transactions.Query(ctx, `select item_id,menu_name_snapshot,quantity from reserve_unavailable_items where order_id=$1 order by item_id`, orderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []application.RemovedItem{}
+	for rows.Next() {
+		var item application.RemovedItem
+		if err := rows.Scan(&item.ID, &item.NameSnapshot, &item.Quantity); err != nil {
+			return nil, err
+		}
+		out = append(out, item)
+	}
+	return out, rows.Err()
+}
+
 func (r *QueryRepository) RequirementsForOrder(ctx context.Context, orderID string) ([]domain.WorkRequirement, error) {
 	rows, err := r.transactions.Query(ctx, `select id,order_id,work_group_id,status,required_quantity,completed_quantity,delivered_quantity,version
 		from work_requirements where order_id=$1 order by work_group_id`, orderID)

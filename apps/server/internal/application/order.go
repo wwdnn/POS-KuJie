@@ -21,14 +21,26 @@ var (
 	ErrIdempotencyConflict = errors.New("idempotency key reused with different request")
 )
 
-// InvalidOrderError is ErrInvalidOrder plus a guest-safe reason.
-type InvalidOrderError struct{ Detail string }
+// InvalidOrderError is ErrInvalidOrder plus a guest-safe reason. Field and Code
+// (both optional) name what is wrong for per-field client messages.
+type InvalidOrderError struct{ Detail, Field, Code string }
 
 func (e InvalidOrderError) Error() string        { return "invalid order: " + e.Detail }
 func (e InvalidOrderError) Is(target error) bool { return target == ErrInvalidOrder }
 
 // InvalidOrder builds an ErrInvalidOrder that carries a message safe to show.
-func InvalidOrder(detail string) error { return InvalidOrderError{detail} }
+func InvalidOrder(detail string) error { return InvalidOrderError{Detail: detail} }
+
+// InvalidOrderField is InvalidOrder pinned to a request field and error code.
+func InvalidOrderField(field, code, detail string) error {
+	return InvalidOrderError{Detail: detail, Field: field, Code: code}
+}
+
+// ItemUnavailableError is ErrMenuUnavailable for line Index of the request.
+type ItemUnavailableError struct{ Index int }
+
+func (e ItemUnavailableError) Error() string        { return "menu unavailable" }
+func (e ItemUnavailableError) Is(target error) bool { return target == ErrMenuUnavailable }
 
 type OrderRepository interface {
 	LockOpenSession(context.Context) (domain.OperationalSession, error)
@@ -78,9 +90,9 @@ func (s *OrderService) Create(ctx context.Context, command CreateOrderCommand) (
 		case command.OrderID == "" || command.CustomerSessionID == "":
 			return ErrInvalidOrder
 		case len(command.Items) == 0:
-			return InvalidOrder("Pesanan harus berisi minimal satu menu.")
+			return InvalidOrderField("items", "ITEMS_EMPTY", "Pesanan harus berisi minimal satu menu.")
 		case command.ServiceType != domain.DineIn && command.ServiceType != domain.Takeaway && command.ServiceType != domain.Reserve:
-			return InvalidOrder("Jenis layanan harus dine_in, takeaway, atau reserve.")
+			return InvalidOrderField("service_type", "SERVICE_TYPE_INVALID", "Jenis layanan harus dine_in, takeaway, atau reserve.")
 		}
 		if existing, err := s.repository.ExistingOrder(ctx, command.OrderID, command.CustomerSessionID); err != nil {
 			return err
@@ -99,7 +111,7 @@ func (s *OrderService) Create(ctx context.Context, command CreateOrderCommand) (
 			return err
 		}
 		if (tableID == "") != (command.ServiceType == domain.Reserve) {
-			return InvalidOrder("Jenis layanan tidak cocok dengan jalur masuk (QR meja atau tautan reserve).")
+			return InvalidOrderField("service_type", "SERVICE_TYPE_MISMATCH", "Jenis layanan tidak cocok dengan jalur masuk (QR meja atau tautan reserve).")
 		}
 		// Two tabs sending the same key at once: the loser waited on the lock
 		// above, so the winner's order is visible now and is returned as a retry.
@@ -123,19 +135,20 @@ func (s *OrderService) Create(ctx context.Context, command CreateOrderCommand) (
 			}
 		}
 		order.TotalRp = order.TakeawayFeeRp
-		for _, requested := range command.Items {
+		for index, requested := range command.Items {
+			field := fmt.Sprintf("items[%d].", index)
 			menu, err := s.repository.Menu(ctx, requested.MenuID)
 			if err != nil {
 				return err
 			}
 			if menu == nil || !menu.Active || !menu.Available {
-				return ErrMenuUnavailable
+				return ItemUnavailableError{index}
 			}
 			if requested.Quantity <= 0 || requested.Quantity > domain.MaxItemQuantity {
-				return InvalidOrder(fmt.Sprintf("Jumlah per menu harus 1 sampai %d.", domain.MaxItemQuantity))
+				return InvalidOrderField(field+"quantity", "QUANTITY_INVALID", fmt.Sprintf("Jumlah per menu harus 1 sampai %d.", domain.MaxItemQuantity))
 			}
 			if utf8.RuneCountInString(requested.Notes) > domain.MaxItemNotes {
-				return InvalidOrder(fmt.Sprintf("Catatan maksimal %d karakter.", domain.MaxItemNotes))
+				return InvalidOrderField(field+"notes", "NOTES_TOO_LONG", fmt.Sprintf("Catatan maksimal %d karakter.", domain.MaxItemNotes))
 			}
 			if requested.ItemID == "" {
 				return ErrInvalidOrder
@@ -145,7 +158,7 @@ func (s *OrderService) Create(ctx context.Context, command CreateOrderCommand) (
 			seenOptions := map[string]bool{}
 			for _, optionID := range requested.OptionIDs {
 				if seenOptions[optionID] {
-					return InvalidOrder("Opsi yang sama dipilih lebih dari sekali.")
+					return InvalidOrderField(field+"option_ids", "OPTION_DUPLICATE", "Opsi yang sama dipilih lebih dari sekali.")
 				}
 				seenOptions[optionID] = true
 				option, err := s.repository.Option(ctx, menu.ID, optionID)
@@ -153,13 +166,17 @@ func (s *OrderService) Create(ctx context.Context, command CreateOrderCommand) (
 					return err
 				}
 				if option == nil {
-					return InvalidOrder("Ada opsi yang tidak dikenal untuk menu ini.")
+					return InvalidOrderField(field+"option_ids", "OPTION_UNKNOWN", "Ada opsi yang tidak dikenal untuk menu ini.")
 				}
 				selection[option.GroupID]++
 				item.Options = append(item.Options, *option)
 				item.UnitPriceRp += option.PriceRp
 			}
 			if err := s.repository.ValidateOptionSelection(ctx, menu.ID, selection); err != nil {
+				var invalid InvalidOrderError
+				if errors.As(err, &invalid) && invalid.Field == "" {
+					return InvalidOrderField(field+"option_ids", "OPTION_SELECTION_INVALID", invalid.Detail)
+				}
 				return err
 			}
 			item.LineTotalRp = item.UnitPriceRp * int64(item.Quantity)

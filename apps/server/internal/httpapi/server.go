@@ -107,6 +107,20 @@ func problem(w http.ResponseWriter, status int, code, title, detail string) {
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]any{"type": "https://thekujie.local/problems/" + strings.ToLower(code), "title": title, "status": status, "detail": detail, "code": code})
 }
+
+// fieldError is one entry of the optional errors[] list on a problem body.
+type fieldError struct {
+	Field   string `json:"field"`
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// problemFields is problem plus errors[]; old clients keep reading code/detail.
+func problemFields(w http.ResponseWriter, status int, code, title, detail string, errs []fieldError) {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]any{"type": "https://thekujie.local/problems/" + strings.ToLower(code), "title": title, "status": status, "detail": detail, "code": code, "errors": errs})
+}
 func decode(r *http.Request, v any) error {
 	r.Body = http.MaxBytesReader(nil, r.Body, 1<<20)
 	d := json.NewDecoder(r.Body)

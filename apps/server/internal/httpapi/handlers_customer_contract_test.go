@@ -65,14 +65,16 @@ func TestCustomerOrderValidationMessages(t *testing.T) {
 		name, body string
 		code       int
 		want       string
+		field      string
+		errCode    string
 	}{
-		{"unknown option", line(`,"option_ids":["NOPE"]`), 400, "opsi yang tidak dikenal"},
-		{"qty 0", strings.Replace(line(""), `"quantity":1`, `"quantity":0`, 1), 400, "Jumlah per menu"},
-		{"qty 100", strings.Replace(line(""), `"quantity":1`, `"quantity":100`, 1), 400, "Jumlah per menu"},
-		{"notes long", line(`,"notes":"` + strings.Repeat("a", 201) + `"`), 400, "Catatan maksimal 200"},
-		{"service type", strings.Replace(line(""), "dine_in", "reserve", 1), 400, "Jenis layanan"},
-		{"empty items", fmt.Sprintf(`{"service_type":"dine_in","accepted_total_rp":%d,"items":[]}`, price), 400, "minimal satu menu"},
-		{"unavailable menu", strings.Replace(line(""), item, "NO-SUCH-MENU", 1), 404, "habis atau tidak aktif"},
+		{"unknown option", line(`,"option_ids":["NOPE"]`), 400, "opsi yang tidak dikenal", "items[0].option_ids", "OPTION_UNKNOWN"},
+		{"qty 0", strings.Replace(line(""), `"quantity":1`, `"quantity":0`, 1), 400, "Jumlah per menu", "items[0].quantity", "QUANTITY_INVALID"},
+		{"qty 100", strings.Replace(line(""), `"quantity":1`, `"quantity":100`, 1), 400, "Jumlah per menu", "items[0].quantity", "QUANTITY_INVALID"},
+		{"notes long", line(`,"notes":"` + strings.Repeat("a", 201) + `"`), 400, "Catatan maksimal 200", "items[0].notes", "NOTES_TOO_LONG"},
+		{"service type", strings.Replace(line(""), "dine_in", "reserve", 1), 400, "Jenis layanan", "service_type", "SERVICE_TYPE_MISMATCH"},
+		{"empty items", fmt.Sprintf(`{"service_type":"dine_in","accepted_total_rp":%d,"items":[]}`, price), 400, "minimal satu menu", "items", "ITEMS_EMPTY"},
+		{"unavailable menu", strings.Replace(line(""), item, "NO-SUCH-MENU", 1), 404, "habis atau tidak aktif", "items[0].menu_id", "ITEM_UNAVAILABLE"},
 	} {
 		w := guestCall(h, "POST", "/api/v1/customer/orders", cookie, fmt.Sprintf("v%d", i), tc.body)
 		out := w.Body.String()
@@ -81,6 +83,13 @@ func TestCustomerOrderValidationMessages(t *testing.T) {
 		}
 		if tc.code == 400 && !strings.Contains(out, `"code":"INVALID_INPUT"`) {
 			t.Errorf("%s: code %s", tc.name, out)
+		}
+		var prob struct {
+			Errors []fieldError `json:"errors"`
+		}
+		if err := json.Unmarshal([]byte(out), &prob); err != nil || len(prob.Errors) != 1 ||
+			prob.Errors[0].Field != tc.field || prob.Errors[0].Code != tc.errCode || prob.Errors[0].Message == "" {
+			t.Errorf("%s: errors[] = %+v (%v) want %s/%s", tc.name, prob.Errors, err, tc.field, tc.errCode)
 		}
 	}
 }

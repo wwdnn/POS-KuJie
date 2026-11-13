@@ -73,6 +73,13 @@ func TestReserveFlowKitchenConfirmThenList(t *testing.T) {
 	if n := count(t, pool, `select count(*) from reserve_unavailable_items where order_id='rs1'`); n != 1 {
 		t.Fatalf("unavailable record = %d", n)
 	}
+	// removed_items: the guest reads what was dropped without client storage.
+	got := contractData(t, guestCall(h, "GET", "/api/v1/customer/orders/rs1", cookie, "", "").Body.String())
+	removed, _ := got["removed_items"].([]any)
+	first, _ := removed[0].(map[string]any)
+	if len(removed) != 1 || first["id"] != line2 || first["name_snapshot"] == "" {
+		t.Fatalf("removed_items = %v", got["removed_items"])
+	}
 	if code, _ := qaAction(t, h, cashier, "reserve.confirm", map[string]any{"order_id": "rs1", "expected_version": version + 1}); code != 409 {
 		t.Fatalf("second confirm = %d, want 409", code)
 	}

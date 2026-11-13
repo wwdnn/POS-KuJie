@@ -265,14 +265,24 @@ func (c *customerAPI) createOrder(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, application.ErrCheckoutExpired):
 		problem(w, 409, "PAYMENT_WINDOW_EXPIRED", "Batas waktu habis", "Buat pesanan baru.")
 	case errors.Is(err, application.ErrMenuUnavailable):
-		problem(w, 404, "NOT_FOUND", "Menu tidak tersedia", "Ada menu yang sudah habis atau tidak aktif.")
+		field := "items"
+		var gone application.ItemUnavailableError
+		if errors.As(err, &gone) {
+			field = fmt.Sprintf("items[%d].menu_id", gone.Index)
+		}
+		const detail = "Ada menu yang sudah habis atau tidak aktif."
+		problemFields(w, 404, "NOT_FOUND", "Menu tidak tersedia", detail, []fieldError{{field, "ITEM_UNAVAILABLE", detail}})
 	default:
-		detail := "Pesanan tidak dapat diproses."
+		e := fieldError{Code: "ORDER_INVALID", Message: "Pesanan tidak dapat diproses."}
 		var invalid application.InvalidOrderError
 		if errors.As(err, &invalid) {
-			detail = invalid.Detail
+			e.Message = invalid.Detail
+			e.Field = invalid.Field
+			if invalid.Code != "" {
+				e.Code = invalid.Code
+			}
 		}
-		problem(w, 400, "INVALID_INPUT", "Data tidak valid", detail)
+		problemFields(w, 400, "INVALID_INPUT", "Data tidak valid", e.Message, []fieldError{e})
 	}
 }
 

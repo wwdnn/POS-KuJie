@@ -31,6 +31,14 @@ type QueryRepository interface {
 	UnsettledOrders(ctx context.Context, sessionID string) ([]*domain.Order, error)
 	UntakenReserves(ctx context.Context, sessionID string) ([]*domain.Order, error)
 	RequirementsForOrder(ctx context.Context, orderID string) ([]domain.WorkRequirement, error)
+	RemovedItems(ctx context.Context, orderID string) ([]RemovedItem, error)
+}
+
+// RemovedItem is a reserve line the kitchen declared unavailable (FR20).
+type RemovedItem struct {
+	ID           string `json:"id"`
+	NameSnapshot string `json:"name_snapshot"`
+	Quantity     int    `json:"quantity"`
 }
 
 type QueryService struct {
@@ -187,6 +195,8 @@ type CustomerOrderView struct {
 		Available bool   `json:"available"`
 		URL       string `json:"url,omitempty"`
 	} `json:"receipt"`
+	// RemovedItems is always an array, empty unless reserve.confirm dropped lines.
+	RemovedItems []RemovedItem `json:"removed_items"`
 }
 
 func (s *QueryService) view(ctx context.Context, order *domain.Order) (CustomerOrderView, error) {
@@ -196,6 +206,9 @@ func (s *QueryService) view(ctx context.Context, order *domain.Order) (CustomerO
 		return v, err
 	}
 	v.Fulfillment = progress
+	if v.RemovedItems, err = s.repository.RemovedItems(ctx, order.ID); err != nil {
+		return v, err
+	}
 	refunds, err := s.repository.RefundsForOrder(ctx, order.ID)
 	if err != nil {
 		return v, err
