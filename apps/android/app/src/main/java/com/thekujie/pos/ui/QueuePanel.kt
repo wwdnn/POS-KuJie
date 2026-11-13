@@ -61,7 +61,7 @@ class QueuePanel(
     }
 
     fun start() { handler.removeCallbacks(poll); poll.run() }
-    fun dismiss() { handler.removeCallbacks(poll); manualDialog?.dismiss(); manualDialog = null; handoffDialog?.dismiss(); finishDialog?.dismiss(); problemDialog?.dismiss(); verifyDialog?.dismiss(); missingDialog?.dismiss(); reserveDialog?.dismiss() }
+    fun dismiss() { staged.cancel(); handler.removeCallbacks(poll); manualDialog?.dismiss(); manualDialog = null; handoffDialog?.dismiss(); finishDialog?.dismiss(); problemDialog?.dismiss(); verifyDialog?.dismiss(); missingDialog?.dismiss(); reserveDialog?.dismiss() }
 
     private var last = QueueState()
     private val scrolls = HashMap<String, Int>()
@@ -114,22 +114,39 @@ class QueuePanel(
 
     /** Each section is rebuilt only when its own inputs changed; a poll with the same data redraws nothing. */
     fun render(state: QueueState) {
-        if (!built) build()
+        if (!built) { build(); placeholders() }
         last = state
-        val boardKey = listOf(state.entries, state.current?.order?.id)
-        val detailKey = listOf(state.current, state.entries.firstOrNull()?.order?.id, printState.jobs, printState.busy)
-        val dockKey = listOf(state.incoming, state.reserves, state.dockPage, state.reservePage, state.updatedAt)
-        if (keys[0] != boardKey) { keys[0] = boardKey; boardHost.removeAllViews(); boardHost.addView(board(state)) }
-        if (keys[1] != detailKey) { keys[1] = detailKey; detailHost.removeAllViews(); detailHost.addView(detail(state)) }
-        if (keys[2] != dockKey) { keys[2] = dockKey; dockHost.removeAllViews(); dockHost.addView(dock(state)); layoutTop() }
+        if (settled) sync() else if (state.loaded && staged.pending == 0) stage()
         dialogs(state)
         if (state.message.isNotEmpty() && state.message != lastMessage) { PosToast.show(activity, state.message); controller.clearMessage() }
         lastMessage = state.message
     }
 
+    // First open of the tab builds board, dock and detail one per frame so no single frame pays the cold TextView measure for all.
+    private val staged = Staged()
+    private var settled = false
+
+    private fun placeholders() { boardHost.addView(ui.skeleton(5, 64).also { it.setPadding(ui.px(8), ui.px(8), ui.px(8), 0) }); detailHost.addView(ui.skeleton(3, 90)) }
+
+    private fun stage() {
+        staged.run(listOf({ sync(0) }, { sync(2) }, { sync(1) }, { val rest = deferred; deferred = emptyList(); staged.run(rest + { settled = true; sync() }) }))
+    }
+
+    private fun sync(only: Int = -1) {
+        val state = last
+        val boardKey = listOf(state.entries, state.current?.order?.id)
+        val detailKey = listOf(state.current, state.entries.firstOrNull()?.order?.id, printState.jobs, printState.busy)
+        val dockKey = listOf(state.incoming, state.reserves, state.dockPage, state.reservePage, state.updatedAt)
+        if ((only < 0 || only == 0) && keys[0] != boardKey) { keys[0] = boardKey; boardHost.removeAllViews(); boardHost.addView(board(state, !settled)) }
+        if ((only < 0 || only == 1) && keys[1] != detailKey) { keys[1] = detailKey; detailHost.removeAllViews(); detailHost.addView(detail(state, !settled)) }
+        if ((only < 0 || only == 2) && keys[2] != dockKey) { keys[2] = dockKey; dockHost.removeAllViews(); dockHost.addView(dock(state, !settled)); layoutTop() }
+    }
+
     // ---------- board
 
-    private fun board(state: QueueState): View {
+    private var deferred: List<() -> Unit> = emptyList()
+
+    private fun board(state: QueueState, defer: Boolean = false): View {
         val icon = ui.row(ui.icon(R.drawable.ic_list_ordered, R.color.paper, 24), gravity = Gravity.CENTER).apply {
             background = GradientDrawable().apply { setColor(0x1CFFFFFF); cornerRadius = ui.px(13).toFloat() }; layoutParams = ui.lp(ui.px(43), ui.px(43))
             visibility = if (compact) View.GONE else View.VISIBLE
@@ -147,7 +164,8 @@ class QueuePanel(
         }
         val list = ui.column().apply { setPadding(0, ui.px(12), ui.px(3), ui.px(10)) }
         if (state.entries.isEmpty() && !state.loaded) list.addView(ui.skeleton(4, 64), ui.lp(-1, -2)) else if (state.entries.isEmpty()) list.addView(empty(R.drawable.ic_check_circle, "Antrean kosong", "Pesanan siap dikerjakan akan tampil di sini.", leaf = true), ui.lp(-1, ui.px(220)))
-        state.entries.forEachIndexed { i, e -> list.addView(row(i, e, e.order.id == state.current?.order?.id), ui.lp(-1, -2, top = if (i == 0) 0 else 9)) }
+        val add = { i: Int -> list.addView(row(i, state.entries[i], state.entries[i].order.id == state.current?.order?.id), ui.lp(-1, -2, top = if (i == 0) 0 else 9)) }
+        if (defer && state.entries.isNotEmpty()) { list.addView(ui.skeleton(minOf(state.entries.size, 5), 56)); deferred = deferred + listOf({ list.removeAllViews() }) + state.entries.indices.chunked(3).map { c -> { c.forEach(add) } } } else state.entries.indices.forEach(add)
         return ui.column(head.also { it.layoutParams = ui.lp(-1, -2) },
             labels.also { it.layoutParams = ui.lp(-1, -2, top = 4) },
             innerScroll("board", list).also { it.layoutParams = ui.lp(-1, 0, weight = 1f) }).apply {
@@ -177,7 +195,7 @@ class QueuePanel(
 
     // ---------- detail
 
-    private fun detail(state: QueueState): View {
+    private fun detail(state: QueueState, defer: Boolean = false): View {
         val frame = ui.column().apply { background = ui.shape(R.color.paper, R.color.kq_detailhead_line, 20, 2); clipToOutline = true; outlineProvider = outline(20) }
         val entry = state.current ?: run {
             frame.addView(empty(R.drawable.ic_receipt_text, "Belum ada pesanan dipilih", "Pilih antrean untuk melihat pesanannya.", leaf = false), ui.lp(-1, 0, weight = 1f)); return frame
@@ -196,7 +214,8 @@ class QueuePanel(
             setPadding(ui.px(if (compact) 12 else 15), ui.px(11), ui.px(if (compact) 12 else 15), ui.px(11)); minimumHeight = ui.px(if (minTop < 434) 64 else 78)
         }
         val groups = ui.column().apply { setPadding(ui.px(if (compact) 11 else 15), 0, ui.px(if (compact) 11 else 15), 0) }
-        entry.groups.forEach { groups.addView(group(entry, it), ui.lp(-1, -2, top = 12).apply { bottomMargin = ui.px(2) }) }
+        val addGroups = { entry.groups.forEach { groups.addView(group(entry, it), ui.lp(-1, -2, top = 12).apply { bottomMargin = ui.px(2) }) } }
+        if (defer) deferred = deferred + addGroups else addGroups()
         val problem = ui.text("Catat masalah", 11, R.color.pos_blue, 400).apply {
             setPadding(0, ui.px(8), ui.px(12), ui.px(8)); minimumHeight = ui.px(48); gravity = Gravity.CENTER_VERTICAL
             isClickable = true; isFocusable = true; setOnClickListener { controller.openProblem() }
@@ -214,7 +233,7 @@ class QueuePanel(
         frame.addView(head, ui.lp(-1, -2))
         frame.addView(innerScroll("detail:${entry.order.id}", groups), ui.lp(-1, 0, weight = 1f))
         frame.addView(View(activity).apply { setBackgroundColor(ui.color(R.color.kq_group_line)) }, ui.lp(-1, 1))
-        frame.addView(foot, ui.lp(-1, -2))
+        if (defer) { val ph = View(activity); frame.addView(ph, ui.lp(-1, ui.px(62))); deferred = listOf({ frame.removeView(ph); frame.addView(foot, ui.lp(-1, -2)) }) + deferred } else frame.addView(foot, ui.lp(-1, -2))
         return frame
     }
 
@@ -334,7 +353,7 @@ class QueuePanel(
 
     // ---------- dock
 
-    private fun dock(state: QueueState): View {
+    private fun dock(state: QueueState, defer: Boolean = false): View {
         val others = ui.text("Pesanan kasir", 11, R.color.pos_outline_text, 800, Gravity.CENTER).apply {
             minimumHeight = ui.px(48); setPadding(ui.px(8), 0, ui.px(8), 0); isClickable = true; isFocusable = true
             contentDescription = "Buka pesanan kasir: pembayaran terlambat, QRIS ganda, refund"; setOnClickListener { onVerify(QrisOrder("", "", null, "", emptyList(), 0, 0, 0, 0, null)) }
@@ -345,14 +364,21 @@ class QueuePanel(
                 background = ui.shape(R.color.paper, R.color.pos_outline_line, 13); minimumHeight = ui.px(48); setPadding(ui.px(11), ui.px(8), ui.px(11), ui.px(8))
                 isClickable = true; isFocusable = true; setOnClickListener { controller.refresh(true) }; layoutParams = ui.lp(-2, -2, start = 10)
             })
+        val shell = ui.column(top.also { it.layoutParams = ui.lp(-1, -2) }).apply {
+            background = ui.shape(R.color.kq_dock_bg, R.color.kq_dock_line, 19); setPadding(ui.px(14), ui.px(11), ui.px(14), ui.px(10))
+        }
+        if (defer) { shell.addView(View(activity), ui.lp(-1, ui.px(if (compact) 160 else 190), top = 10)); deferred = deferred + { shell.removeViewAt(1); dockBody(state, shell) } } else dockBody(state, shell)
+        return shell
+    }
+
+    private fun dockBody(state: QueueState, shell: LinearLayout) {
         val direct = dockColumn("Langsung / meja", state.incoming, state.dockPage, false)
-        val reserve = dockColumn("Reserve", state.reserves, state.reservePage, true)
+        val reserve = if (staged.pending > 0) LinearLayout(activity).also { box -> deferred = listOf({ box.addView(dockColumn("Reserve", state.reserves, state.reservePage, true)) }) + deferred } else dockColumn("Reserve", state.reserves, state.reservePage, true)
         direct.setPadding(0, 0, ui.px(if (compact) 9 else 13), 0)
         val divider = View(activity).apply { setBackgroundColor(ui.color(R.color.kq_dock_divider)) }
         val groups = ui.row(direct.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, divider.also { it.layoutParams = ui.lp(1, -1) }, reserve.also { it.layoutParams = ui.lp(0, -2, start = if (compact) 9 else 13, weight = 1f) }, gravity = Gravity.TOP)
-        return ui.column(top.also { it.layoutParams = ui.lp(-1, -2) }, groups.also { it.layoutParams = ui.lp(-1, -2, top = if (compact) 6 else 10) }).apply {
-            background = ui.shape(R.color.kq_dock_bg, R.color.kq_dock_line, 19); setPadding(ui.px(14), ui.px(11), ui.px(14), ui.px(10))
-        }
+        shell.addView(groups, ui.lp(-1, -2, top = if (compact) 6 else 10))
+        dockHost.post { layoutTop() }
     }
 
     /** Mockup dockCards(): two cards a page, then "a–b dari n pesanan" with prev/next. [reserve] picks card look and the page it pages. */

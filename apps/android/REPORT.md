@@ -418,3 +418,16 @@ Bukti: ~/.hermes/cache/scratch/hp1/, perf6/. Build fast, server dev 8081, sesi l
 - Performa (perfetto, view/gfx/input/wm/am): Bayar framestats 8x sebelum: max 33-73ms, >50ms total 10. Trace: doFrame 44ms = relayoutWindow 21ms (system_server) + measure 15ms. Percobaan: satu update attributes (alpha+dim+flags) -> 8x max 39-91ms, >50ms total 8, relayoutWindow 28ms: tak membaik, DIREVERT. Antrean cold: am start -W 425-550ms; tab pertama doFrame ~190-210ms = measure 193ms (board build 24 + measure 26, detail build 37, dock build 18, TMP). Percobaan pre-measure host di luar frame: tak membaik, DIREVERT. Target Bayar p99<=50 dan tab pertama <100ms: TIDAK tercapai. Tidak ada perubahan kode produksi. Instrumen Trace dibuang.
 - Gate: testDebugUnitTest + lintDebug + assembleRelease rc=0.
 - Part 3 (auto-scroll error, editor grup, foto +, rupiah panjang): tidak dikerjakan (waktu).
+
+## Staged panel build (frame split), cold first open per tab, coldtabs.py 6x (max frame ms, frames>100ms)
+
+| Tab | Before (cold_before.txt) | After (split1/cold_after.txt) | Kept |
+|---|---|---|---|
+| Antrean | max 301-394, 1-2 frames >100 | max 109-208, 1-4 frames >100 (12 frames) | yes: skeleton, board, dock, detail, rows by 3, one per frame |
+| Menu | max 170-222 | no gain (209-249) | reverted |
+| Kas | max 193-262 | no gain (staged ledger frames 100-210 each) | reverted |
+| Riwayat | max 227-256 | no gain (single row costs ~130-250) | reverted |
+
+- Target <100ms per frame NOT met. Remaining root: cold TextView/measure inside one doFrame (Antrean detail group 100ms, dock 70-110ms), not splittable below one widget tree.
+- Antrean full content ~550ms after tap (target <=400 not met); first frame skeleton ~45ms.
+- Helper: ui/Staged.kt + StagedTest.kt (order, cancel, rerun). Pay dialog, HP evidence extras, SyncEngine/executor tests: not done.
