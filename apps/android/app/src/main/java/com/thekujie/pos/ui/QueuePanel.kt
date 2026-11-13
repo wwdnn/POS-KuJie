@@ -147,7 +147,7 @@ class QueuePanel(
         }
         val list = ui.column().apply { setPadding(0, ui.px(12), ui.px(3), ui.px(10)) }
         if (state.entries.isEmpty()) list.addView(empty(R.drawable.ic_check_circle, "Antrean kosong", "Pesanan siap dikerjakan akan tampil di sini.", leaf = true), ui.lp(-1, ui.px(220)))
-        state.entries.forEachIndexed { i, e -> list.addView(row(i, e, e.order.id == state.current?.order?.id), ui.lp(-1, -2, top = if (i == 0) 0 else 14)) }
+        state.entries.forEachIndexed { i, e -> list.addView(row(i, e, e.order.id == state.current?.order?.id), ui.lp(-1, -2, top = if (i == 0) 0 else 9)) }
         return ui.column(head.also { it.layoutParams = ui.lp(-1, -2) },
             labels.also { it.layoutParams = ui.lp(-1, -2, top = 4) },
             innerScroll("board", list).also { it.layoutParams = ui.lp(-1, 0, weight = 1f) }).apply {
@@ -168,7 +168,7 @@ class QueuePanel(
         val cell = ui.row(rank.also { it.layoutParams = ui.lp(ui.px(27), ui.px(29)) }, Spacer(if (compact) 10 else 13), identity.also { it.layoutParams = ui.lp(0, -2, weight = 0.85f) },
             status.also { it.layoutParams = ui.lp(0, -2, start = 10, weight = 1.2f) }, chevron)
         return cell.apply {
-            minimumHeight = ui.px(60); setPadding(ui.px(12), ui.px(9), ui.px(10), ui.px(9))
+            minimumHeight = ui.px(56); setPadding(ui.px(12), ui.px(6), ui.px(10), ui.px(6))
             background = if (selected) barred(R.color.kq_row_sel_bg, R.color.kq_row_sel_line, 15, R.color.leaf, 5) else ui.shape(R.color.paper, R.color.kq_row_line, 15)
             isClickable = true; isFocusable = true; setOnClickListener { controller.select(entry.order.id) }
             contentDescription = "Antrean ${entry.code}"
@@ -561,7 +561,10 @@ class QueuePanel(
             if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN && (canScrollVertically(1) || canScrollVertically(-1))) parent.requestDisallowInterceptTouchEvent(true)
             return super.dispatchTouchEvent(e)
         }
-    }.apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; addView(content); post { scrollTo(0, scrolls[key] ?: 0) } }
+    }.apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER
+        // Fading edge = scroll affordance the mockup shows with overflow (no scrollbar in design).
+        isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(ui.px(26))
+        addView(content); post { scrollTo(0, scrolls[key] ?: 0) } }
 
     private fun pill(label: String, bg: Int, fg: Int, icon: Int?, radius: Int = 7, padH: Int = 7) = ui.row(gravity = Gravity.CENTER).apply {
         background = ui.shape(bg, radius = radius); setPadding(ui.px(padH), ui.px(5), ui.px(padH), ui.px(5))
