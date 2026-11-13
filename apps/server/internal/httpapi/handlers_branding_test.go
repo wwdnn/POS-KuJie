@@ -500,3 +500,39 @@ func TestReceiptTemplateLogoLimitAndConcurrentFirstWrite(t *testing.T) {
 		t.Fatalf("logo status = %s", status)
 	}
 }
+
+// Exact bodies the Android app sends (BrandingJson.upsertPayload): create then rename must work end to end.
+func TestTableUpsertAcceptsAndroidPayloads(t *testing.T) {
+	h, _, admin, _ := brandFixture(t)
+	code, body := qaAction(t, h, admin, "table.upsert", map[string]any{"table_id": "", "name": "Teras 3", "code": "", "active": true, "version": 0})
+	var out struct {
+		Data struct {
+			ID      string  `json:"id"`
+			QRURL   *string `json:"qr_url"`
+			Version int64   `json:"version"`
+		} `json:"data"`
+	}
+	if json.Unmarshal([]byte(body), &out); code != 200 || out.Data.QRURL == nil {
+		t.Fatalf("android create = %d %s", code, body)
+	}
+	code, body = qaAction(t, h, admin, "table.upsert", map[string]any{"table_id": out.Data.ID, "name": "Teras Tiga", "code": "", "active": true, "version": out.Data.Version})
+	var re struct {
+		Data struct {
+			ID    string `json:"id"`
+			QRURL string `json:"qr_url"`
+		} `json:"data"`
+	}
+	json.Unmarshal([]byte(body), &re)
+	if code != 200 || re.Data.ID != out.Data.ID || tokenOf(t, re.Data.QRURL) != tokenOf(t, *out.Data.QRURL) {
+		t.Fatalf("android rename = %d %s (must keep id %s and QR)", code, body, out.Data.ID)
+	}
+	n := 0
+	for _, r := range tablesOf(t, h, admin) {
+		if r["name"] == "Teras Tiga" || r["name"] == "Teras 3" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("rename created a second table, matches = %d", n)
+	}
+}
