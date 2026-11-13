@@ -9,6 +9,7 @@ import android.widget.TextView
 import com.thekujie.pos.R
 import com.thekujie.pos.alerts.OrderWatch
 import com.thekujie.pos.application.IdGenerator
+import com.thekujie.pos.application.Controller
 import com.thekujie.pos.application.MainController
 import com.thekujie.pos.application.MainState
 import com.thekujie.pos.application.PosCashController
@@ -154,7 +155,26 @@ class MainActivity : Activity() {
 
     private fun refresh() { controller.refresh(); session.refresh() }
 
+    // Panels are built once and only hidden: re-entering shows the last render at once, then refreshes behind it.
+    private val live = HashSet<String>()
+    private val rendered = HashMap<String, Any>()
+    /** Renders only while shown and only when the state changed: a refresh returning the same data rebuilds nothing. */
+    private fun <S : Any> bindLive(name: String, c: Controller<S>, render: (S) -> Unit, key: String = name) {
+        val draw = { s: S -> if (name in live && rendered[key] != s) { rendered[key] = s; render(s) } }
+        bind(c) { draw(it) }
+        drawers[key] = { draw(c.state) }
+    }
+    private val drawers = HashMap<String, () -> Unit>()
+    /** True when [name] was already built and is now shown again: paint latest state, caller refreshes data. */
+    private fun reshow(name: String): Boolean {
+        if (!live.add(name)) return false
+        drawers.filterKeys { it == name || (name == "settings" && it == "branding") }.values.forEach { it() }
+        return true
+    }
+    private fun hide(name: String, dismiss: (() -> Unit)?) { if (live.remove(name)) dismiss?.invoke() }
+
     private var lastStatus: SessionStatus? = null
+    private var lastPosKey: Triple<Any?, SessionStatus, Boolean>? = null
     private var lastToast = ""
     private var openSync = false
 
@@ -178,11 +198,12 @@ class MainActivity : Activity() {
         if (onCash) startCash() else stopCash()
         if (onHistory) startHistory() else stopHistory()
         if (onSettings) startSettings() else stopSettings()
-        pos?.let { panel ->
+        if (onPos) pos?.let { panel ->
             panel.status = state.status
             panel.canOpen = state.canOpen
             if (lastStatus != state.status) { lastStatus = state.status; posController?.load() }
-            posController?.state?.let(panel::render)
+            val key = Triple(posController?.state, state.status, state.canOpen)
+            if (key != lastPosKey) { lastPosKey = key; posController?.state?.let(panel::render) }
         }
         if (onPos && state.message.isNotEmpty() && state.message != lastToast) PosToast.show(this, state.message)
         lastToast = state.message
@@ -190,10 +211,12 @@ class MainActivity : Activity() {
 
     /** Cashier workspace only while the session accepts orders; its controller lives as long as the workspace. */
     private fun startPos() {
-        if (pos != null) return
+        if (pos != null) return reshow("pos").let { if (it) posController?.load() }
+        live.add("pos")
         val repositories = PosServices.repositories(this)
         val posController = PosCashController(repositories.catalog, repositories.cash, repositories.session,
             IdGenerator { UUID.randomUUID().toString() }, local.runner())
+        lastPosKey = null
         val panel = PosPanel(this, posController, findViewById<FrameLayout>(R.id.pos_host))
         this.posController = posController; pos = panel
         panel.qrisPreview = com.thekujie.pos.application.QrisPreviewController(repositories.branding, executor.runner())
@@ -204,7 +227,7 @@ class MainActivity : Activity() {
         posController.onStopped = { session.refresh() }
         panel.onOpen = ::openSession
         panel.status = session.state.status; panel.canOpen = session.state.canOpen
-        bind(posController, panel::render)
+        bindLive("pos", posController, panel::render)
         posController.load()
     }
 
@@ -215,7 +238,8 @@ class MainActivity : Activity() {
     }
 
     private fun startQueue() {
-        if (queue != null) return
+        if (queue != null) return reshow("queue").let { if (it) queue?.start() }
+        live.add("queue")
         val repositories = PosServices.repositories(this)
         val clock = DateTimeFormatter.ofPattern("HH:mm")
         val queueController = WorkQueueController(repositories.fulfillment, repositories.orders, repositories.payments, { LocalTime.now().format(clock) }, executor.runner())
@@ -224,43 +248,47 @@ class MainActivity : Activity() {
         panel.renderPrint(printState)
         panel.onVerify = { startActivity(Intent(this, QrisVerificationActivity::class.java)) }
         this.queueController = queueController; queue = panel
-        bind(queueController, panel::render)
+        bindLive("queue", queueController, panel::render)
         panel.start()
     }
 
     private fun startMenu() {
-        if (menu != null) return
+        if (menu != null) return reshow("menu").let { if (it) menu?.start() }
+        live.add("menu")
         val repositories = PosServices.repositories(this)
         val admin = controller.state.staff?.role == StaffRole.ADMIN
         val menuController = MenuController(repositories.catalog, repositories.sync, admin, executor.runner(), repositories.menuAdmin)
         val panel = MenuPanel(this, menuController, findViewById<FrameLayout>(R.id.menu_host))
         this.menuController = menuController; menu = panel
-        bind(menuController, panel::render)
+        bindLive("menu", menuController, panel::render)
         panel.start()
     }
 
     private fun startCash() {
-        if (cash != null) return
+        if (cash != null) return reshow("cash").let { if (it) cash?.start() }
+        live.add("cash")
         val repositories = PosServices.repositories(this)
         val cashController = CashController(repositories.cashBook, repositories.session, repositories.sync, executor.runner())
         val panel = CashPanel(this, cashController, findViewById<FrameLayout>(R.id.cash_host),
             { controller.state.staff?.let { it.name to getString(roleLabel(it.role)) } ?: ("" to "") }, { controller.state.staff?.role == StaffRole.ADMIN })
         this.cashController = cashController; cash = panel
-        bind(cashController, panel::render)
+        bindLive("cash", cashController, panel::render)
         panel.start()
     }
 
     private fun startHistory() {
-        if (history != null) return
+        if (history != null) return reshow("history").let { if (it) history?.start() }
+        live.add("history")
         val historyController = HistoryController(PosServices.repositories(this).history, executor.runner())
         val panel = HistoryPanel(this, historyController, findViewById<FrameLayout>(R.id.history_host), printActions ?: return) { printState.jobs }
         this.historyController = historyController; history = panel
-        bind(historyController, panel::render)
+        bindLive("history", historyController, panel::render)
         panel.start()
     }
 
     private fun startSettings() {
-        if (settings != null) return
+        if (settings != null) return reshow("settings").let { if (it) { openSync = false; settings?.start() } }
+        live.add("settings")
         val repositories = PosServices.repositories(this)
         val settingsController = SettingsController(repositories.catalog, repositories.sync, repositories.settingsAdmin, controller.state.staff?.role == StaffRole.ADMIN, executor.runner())
         val services = printing ?: return
@@ -279,39 +307,33 @@ class MainActivity : Activity() {
         this.settingsController = settingsController; settings = panel
         settingsController.online(controller.state.online)
         if (openSync) { openSync = false; settingsController.section(SettingsSection.SYNC) }
-        bind(settingsController, panel::render)
-        bind(brandingController, panel::renderBranding)
+        bindLive("settings", settingsController, panel::render)
+        bindLive("settings", brandingController, panel::renderBranding, "branding")
         panel.start()
     }
 
     private fun stopSettings() {
-        settingsController?.onState = {}; brandingController?.onState = {}; brandingController = null
-        settings?.dismiss(); settings = null; settingsController = null
+        hide("settings") { settings?.dismiss() }
     }
 
     private fun stopHistory() {
-        historyController?.onState = {}
-        history?.stop(); history = null; historyController = null
+        hide("history") { history?.stop() }
     }
 
     private fun stopCash() {
-        cashController?.onState = {}
-        cash?.stop(); cash = null; cashController = null
+        hide("cash") { cash?.stop() }
     }
 
     private fun stopMenu() {
-        menuController?.onState = {}
-        menu?.dismiss(); menu = null; menuController = null
+        hide("menu") { menu?.dismiss() }
     }
 
     private fun stopQueue() {
-        queueController?.onState = {}
-        queue?.dismiss(); queue = null; queueController = null
+        hide("queue") { queue?.dismiss() }
     }
 
     private fun stopPos() {
-        posController?.onState = {}
-        pos?.dismiss(); pos = null; posController = null
+        hide("pos") { pos?.dismiss() }
     }
 
     override fun onResume() {

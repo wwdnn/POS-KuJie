@@ -251,3 +251,20 @@ Status: kode, tes JVM (126 lulus), lint, assembleRelease hijau. Belum ada bukti 
 - Closing: draf hitung kas tersimpan lokal, kirim saat closing final online, retry memakai count id sama (tidak dobel), klik ganda dibuang. Pengakuan wajib bila ada tiket FAILED/UNKNOWN.
 - Printer ECO80BT: encoder ESC/POS, job tersimpan (JSONL), UNKNOWN tidak pernah auto-reprint, cetak ulang berlabel CETAK ULANG nomor tetap, dialog "Disampaikan manual" (FR74), Setting > Printer jujur soal izin/Bluetooth/paired.
 - Belum: kertas 32 kolom belum dicek, codepage non-ASCII, tombol cetak di dialog sukses POS, job store masih file (bukan Room), waktu bayar di struk antrean kosong, daftar pesanan aktif terpisah di closing.
+
+## Performa pindah panel
+
+Ukur: `dumpsys gfxinfo` reset + 12 pindah tab (`input tap`, jeda 1 dtk), SM-A325F.
+
+| | Sebelum | Sesudah |
+|---|---|---|
+| Frame | 50 | 36 |
+| Janky | 74% | 71-75% |
+| p50 / p90 / p95 | 105 / 1000 / 1850 ms | 34 / 77 / 81 ms |
+| Frame >200 ms | belasan (maks ~2000 ms) | 0 (maks 92-104 ms) |
+| Slow UI thread | 29 | 9 |
+| Render main thread per pindah | 90-230 ms | ~3-9 ms (panel sudah ada) |
+
+Penyebab: tiap pindah panel dihancurkan lalu dibangun ulang + render penuh (History/Cash 200-230 ms, layout 600-1700 ms), dan refresh/poll merender ulang state identik.
+Perbaikan (`ui/MainActivity.kt`): panel dibangun sekali lalu hanya disembunyikan; tampil ulang menampilkan data lama seketika lalu `load()` di belakang; render dilewati bila panel tak tampil atau state tak berubah; POS tidak dirender ulang bila state/status/canOpen sama.
+Sisa: janky ~72% (frame 30-40 ms pada panel berat, 60 Hz), pembangunan pertama tiap panel (POS ~800 ms sekali), daftar masih ScrollView penuh. Lanjutan: RecyclerView/render bertahap untuk History/Cash.
