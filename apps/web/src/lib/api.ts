@@ -10,8 +10,8 @@ export type TableContext = { table: Table; confirm_required: boolean };
 export type Catalog = { categories: Category[]; items: MenuItem[] };
 export type ServiceStatus = { ordering_open: boolean; status: string; takeaway_fee_rp: number };
 export type CustomerSession = { session_id: string };
-export type ServiceType = 'dine_in' | 'takeaway';
-const ORDER_STATUS = ['awaiting_payment', 'awaiting_verification', 'expired', 'queued', 'cancelled', 'completed'] as const;
+export type ServiceType = 'dine_in' | 'takeaway' | 'reserve';
+const ORDER_STATUS = ['awaiting_kitchen', 'reserve_paid', 'awaiting_payment', 'awaiting_verification', 'expired', 'queued', 'cancelled', 'completed'] as const;
 const PAYMENT_STATUS = ['unpaid', 'partial', 'verified', 'not_found', 'late_arrival'] as const;
 export type Order = { order_id: string; order_code: string; service_type: ServiceType; order_status: typeof ORDER_STATUS[number] | 'unknown'; payment_status: typeof PAYMENT_STATUS[number] | 'unknown'; total_due_rp: number; remaining_due_rp: number; queue_number: number | null; checkout: { started_at: string; deadline_at: string }; items?: { item_id: string; menu_id?: string; name: string; quantity: number; notes: string; options: { name: string; price_rp: number; option_id?: string; group_id?: string }[]; unit_price_rp: number; line_total_rp: number }[]; access_until?: string; cancel_reason?: string; takeaway_fee_rp: number; payment_instructions: PaymentInstructions | null; fulfillment?: Progress[]; refund?: Refund; receipt_available?: boolean };
 export type Progress = { required_qty: number; produced_qty: number; delivered_qty: number };
@@ -26,14 +26,15 @@ export { ParseError } from './parse';
 const base = (import.meta.env.VITE_API_BASE || '').replace(/\/$/, '') + '/api/v1/customer';
 let csrf = '';
 const mutating = (init: RequestInit) => init.method !== undefined && init.method !== 'GET';
-let sessionTable = '';
+// null = belum ada sesi; '' = sesi reserve (tanpa meja, FR84).
+let sessionTable: string | null = null;
 async function loadCSRF(signal?: AbortSignal): Promise<string> {
     const body = rec(await send<unknown>('/csrf-token', {}, signal), 'csrf');
     csrf = str(body.csrf_token, 'csrf_token');
-    sessionTable = typeof body.table_id === 'string' ? body.table_id : '';
+    sessionTable = typeof body.table_id === 'string' ? body.table_id : ''; // sesi reserve: tanpa meja
     return csrf;
 }
-// Sesi yang masih hidup untuk meja ini dipakai ulang, supaya tab/muat ulang tidak membuat sesi baru (FR38: satu tagihan terbuka per sesi).
+// tableId '' = sesi reserve. Sesi yang masih hidup untuk meja ini dipakai ulang, supaya tab/muat ulang tidak membuat sesi baru (FR38: satu tagihan terbuka per sesi).
 async function ensureSession(tableId: string, signal?: AbortSignal): Promise<void> {
     try { await loadCSRF(signal); if (sessionTable === tableId) return; } catch (reason) { if (!(reason instanceof ApiError) || reason.status !== 401) throw reason; }
     await createSession(tableId, signal);
@@ -45,7 +46,7 @@ function createSession(tableId: string, signal?: AbortSignal) {
     return creating;
 }
 async function openSession(tableId: string, signal?: AbortSignal) {
-    const v = await send<unknown>('/sessions', { method: 'POST', body: JSON.stringify({ table_id: tableId }) }, signal);
+    const v = await send<unknown>('/sessions', { method: 'POST', body: JSON.stringify(tableId ? { table_id: tableId } : { entry: 'reserve' }) }, signal);
     const r = rec(v, 'session');
     if (typeof r.csrf_token === 'string') csrf = r.csrf_token;
     sessionTable = tableId;
@@ -78,7 +79,7 @@ async function send<T>(path: string, init: RequestInit, signal?: AbortSignal): P
 async function request<T>(path: string, init: RequestInit = {}, signal?: AbortSignal): Promise<T> {
     try { return await attempt<T>(path, init, signal); }
     catch (reason) {
-        if (!(reason instanceof ApiError) || reason.status !== 401 || !sessionTable || path.startsWith('/table-contexts') || path === '/orders') throw reason; // POST /orders: idempotensi per sesi, jangan kirim ulang di sesi baru
+        if (!(reason instanceof ApiError) || reason.status !== 401 || sessionTable === null || path.startsWith('/table-contexts') || path === '/orders') throw reason; // POST /orders: idempotensi per sesi, jangan kirim ulang di sesi baru
         await createSession(sessionTable, signal);
         return attempt<T>(path, init, signal);
     }
@@ -110,10 +111,10 @@ function parseOrder(v: unknown): Order {
     return {
         ...(o as unknown as Order),
         order_id: str(o.order_id, 'order_id'), order_code: str(o.order_code, 'order_code'),
-        service_type: o.service_type === 'takeaway' ? 'takeaway' : 'dine_in',
+        service_type: o.service_type === 'takeaway' || o.service_type === 'reserve' ? o.service_type : 'dine_in',
         order_status: oneOf(o.order_status, ORDER_STATUS), payment_status: oneOf(o.payment_status, PAYMENT_STATUS),
         total_due_rp: num(o.total_due_rp, 'total_due_rp'), remaining_due_rp: num(o.remaining_due_rp, 'remaining_due_rp'),
-        queue_number: typeof o.queue_number === 'number' ? o.queue_number : null,
+        queue_number: typeof o.queue_number === 'number' && o.queue_number > 0 ? o.queue_number : null, // server memakai 0 untuk 'belum ada nomor'
         takeaway_fee_rp: typeof o.takeaway_fee_rp === 'number' ? o.takeaway_fee_rp : 0,
         payment_instructions: parseInstructions(o.payment_instructions),
         fulfillment: Array.isArray(o.fulfillment) ? o.fulfillment.map(p => { const r = rec(p, 'fulfillment'); return { required_qty: num(r.required_qty, 'required_qty'), produced_qty: num(r.produced_qty, 'produced_qty'), delivered_qty: num(r.delivered_qty, 'delivered_qty') }; }) : [],

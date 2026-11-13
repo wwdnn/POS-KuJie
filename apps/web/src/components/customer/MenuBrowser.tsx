@@ -7,7 +7,7 @@ import { summarize } from '@/lib/orderView';
 import { Icon, type IconName } from '@/components/Icon';
 import { Notices, type Notice } from '@/components/State';
 
-type Props = { table: Table; takeaway: boolean; open: boolean; hasOrders: boolean; latest?: Order | undefined; ordersHref: string; cartHref: string; catalog: Catalog; category: string; query: string; items: MenuItem[]; counts: Record<string, number>; total: number; quantity: number; notices: Notice[]; onCategory: (id: string) => void; onQuery: (value: string) => void; onAdd: (item: MenuItem) => void; onRemove: (item: MenuItem) => void };
+type Props = { table: Table; takeaway: boolean; reserve?: boolean; open: boolean; hasOrders: boolean; latest?: Order | undefined; ordersHref: string; cartHref: string; catalog: Catalog; category: string; query: string; items: MenuItem[]; counts: Record<string, number>; total: number; quantity: number; notices: Notice[]; onCategory: (id: string) => void; onQuery: (value: string) => void; onAdd: (item: MenuItem) => void; onRemove: (item: MenuItem) => void };
 
 const DRINK = /minum|kopi|teh|coffee|drink|jus|juice/i;
 export const categoryIcon = (name: string): IconName => DRINK.test(name) ? 'coffee' : 'soup';
@@ -18,7 +18,7 @@ function Picture({ item }: { item: MenuItem }) {
     const fallback: IconName = item.status === 'sold_out' ? 'cooking-pot' : DRINK.test(item.name) ? 'cup-soda' : 'soup';
     return <div class="kj-picture">{item.image_url && !broken ? <img src={item.image_url} alt={item.name} loading="lazy" width="116" height="116" onError={() => setBroken(true)} /> : <Icon name={fallback} />}</div>;
 }
-export function MenuBrowser({ table, takeaway, open, hasOrders, latest, ordersHref, cartHref, catalog, category, query, items, counts, total, quantity, notices, onCategory, onQuery, onAdd, onRemove }: Props) {
+export function MenuBrowser({ table, takeaway, reserve = false, open, hasOrders, latest, ordersHref, cartHref, catalog, category, query, items, counts, total, quantity, notices, onCategory, onQuery, onAdd, onRemove }: Props) {
     const filtered = query !== '' || category !== 'all';
     const [shown, setShown] = useState(PAGE);
     useEffect(() => setShown(PAGE), [query, category]);
@@ -26,7 +26,7 @@ export function MenuBrowser({ table, takeaway, open, hasOrders, latest, ordersHr
     return <div class="kc-home"><div class="kj-home-scroll">
         <div class="kj-canopy"><div class="kj-nature" aria-hidden="true" />
             <header class="kj-top"><div class="kj-logo"><img src="/img/logo.webp" alt="Logo Ku Jie" /></div><div><div class="kj-brand">The Kujie<span class="kj-brand-leaf"><Icon name="leaf" /></span></div><div class="kj-tagline">Singgah, santai, nikmati.</div></div><img class="kj-mascot" src="/img/mascot-wave.webp" alt="Maskot Ku Jie melambaikan tangan" /></header>
-            <div class="kj-place"><div class="kj-table-copy"><span>Pesanan untuk</span><strong>{takeaway ? 'Bawa pulang' : 'Meja Kamu'}</strong><small>{takeaway ? 'Satu pesanan untuk satu jenis layanan.' : 'Pastikan sesuai nomor di mejamu.'}</small></div><div class="kj-table-scene"><img class="kj-seated-mascot" src="/img/mascot-seated.webp" alt="Maskot Ku Jie bersandar di samping nomor meja" /><div class="kj-table-number" aria-label={takeaway ? 'Bawa pulang' : 'Nomor meja ' + table.name}>{takeaway ? <Icon name="shopping-bag" /> : tableNumber(table.name)}</div></div></div>
+            <div class="kj-place"><div class="kj-table-copy"><span>Pesanan untuk</span><strong>{reserve ? 'Reserve' : takeaway ? 'Bawa pulang' : 'Meja Kamu'}</strong><small>{reserve ? 'Dapur memastikan menu tersedia, baru kamu membayar.' : takeaway ? 'Satu pesanan untuk satu jenis layanan.' : 'Pastikan sesuai nomor di mejamu.'}</small></div><div class="kj-table-scene"><img class="kj-seated-mascot" src="/img/mascot-seated.webp" alt="Maskot Ku Jie bersandar di samping nomor meja" /><div class="kj-table-number" aria-label={reserve ? 'Reserve' : takeaway ? 'Bawa pulang' : 'Nomor meja ' + table.name}>{reserve ? <Icon name="calendar-clock" /> : takeaway ? <Icon name="shopping-bag" /> : tableNumber(table.name)}</div></div></div>
             {hasOrders && <a class="tf-orders" href={ordersHref}><span class="tf-orders-ico"><Icon name="file-text" /></span><span class="tf-orders-txt"><strong>Lihat pesanan saya</strong>{latest && <small><i class={'tf-dot ' + summarize(latest).tone} />{latest.order_code} · {summarize(latest).payment === 'Lunas' ? summarize(latest).progress : summarize(latest).payment}</small>}</span><span class="tf-orders-go"><Icon name="arrow-right" /></span></a>}
             <Notices items={notices} extra="tf-home-notice" />
             <div class="kj-welcome"><h1>Duduk santai.<br />Pilih yang kamu suka.</h1><p>Temani waktu di alam dengan sesuatu yang enak.</p><Icon name="sprout" class="kj-sprout" /></div>

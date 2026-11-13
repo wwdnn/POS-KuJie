@@ -7,7 +7,7 @@ const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE)
 const url = process.env.URL || 'http://localhost:4173/#/t/perf-token';
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 // M1 punya grup opsi (dialog). Nama persis supaya tidak ikut M10 dst.
-const card = page => page.locator('.menu-card', { has: page.getByRole('heading', { name: 'Menu uji nomor 1', exact: true }) });
+const card = page => page.locator('.kj-item', { has: page.getByRole('heading', { name: 'Menu uji nomor 1', exact: true }) });
 const BUDGET = { lcp: 2500, cls: 0.1, inp: 200 };
 const profiles = { 'Slow 4G + CPU 4x': { latency: 150, down: 1.6e6 / 8, up: 750e3 / 8, cpu: 4 }, 'Tanpa throttling': null };
 let failed = 0;
@@ -30,7 +30,7 @@ for (const [name, profile] of Object.entries(profiles)) for (let run = 1; run <=
     await page.addInitScript(observe);
     await page.goto(url);
     await page.click('text=Ya, pesanan untuk meja ini');
-    await page.waitForSelector('.menu-card');
+    await page.waitForSelector('.kj-item');
     await page.waitForTimeout(500);
     // alur interaksi: filter, buka opsi, tambah, keranjang
     await page.locator('input[type=search]').pressSequentially('nomor 1', { delay: 30 });
@@ -56,7 +56,7 @@ await page.waitForSelector('text=Ya, pesanan untuk meja ini');
 await page.keyboard.press('Tab');
 const focusVisible = await page.evaluate(() => document.activeElement?.tagName);
 await page.click('text=Ya, pesanan untuk meja ini');
-await page.waitForSelector('.menu-card');
+await page.waitForSelector('.kj-item');
 const photoFallback = await page.evaluate(() => document.querySelectorAll('.menu-image').length > 0);
 await card(page).getByRole('button', { name: 'Tambah Menu uji nomor 1' }).click();
 await page.waitForSelector('dialog[open]');
@@ -77,12 +77,12 @@ results.offlineKeepsCart = await page.evaluate(() => document.body.textContent.i
 await context.setOffline(false);
 await page.click('text=Coba kirim lagi');
 await page.getByRole('button', { name: 'Saya sudah bayar' }).waitFor({ timeout: 10000 });
-results.payPage = await page.evaluate(() => ({ amount: !!document.querySelector('.amount'), timer: !!document.querySelector('[role=timer]'), qrisNote: document.body.textContent.includes('QRIS belum tersedia') }));
+results.payPage = await page.evaluate(() => ({ amount: !!document.querySelector('.kpay-amount'), timer: !!document.querySelector('[role=timer]'), qrisNote: document.body.textContent.includes('QRIS belum tersedia') }));
 await page.reload();
 await page.getByRole('button', { name: 'Saya sudah bayar' }).waitFor({ timeout: 10000 }).catch(() => { results.reloadLost = true; });
 await page.goto(url.replace(/#.*/, '#/t/perf-token/orders'));
-await page.waitForSelector('.order-card');
-results.ordersText = (await page.textContent('.order-card')).replace(/\s+/g, ' ').slice(0, 160);
+await page.waitForSelector('.ko-list-order');
+results.ordersText = (await page.textContent('.ko-list-order')).replace(/\s+/g, ' ').slice(0, 160);
 results.consoleErrors = logs;
 console.log(JSON.stringify(results, null, 1));
 if (results.consoleErrors.length || !results.closedByEscape || results.reloadLost || results.focusVisible === 'BODY') failed++;

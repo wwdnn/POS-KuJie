@@ -2,7 +2,7 @@ import { uuid } from '../lib/uuid';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { api, ApiError, ConnectionError, type Catalog, type MenuItem, type NewOrder, type Order, type ServiceStatus, type ServiceType, type Table } from '@/lib/api';
-import { loadConfirmed, loadJSON, loadPending, saveConfirmed, savePending, saveOrder } from '@/lib/persistence';
+import { loadConfirmed, loadJSON, loadPending, rememberKitchen, removedFor, saveConfirmed, savePending, saveOrder } from '@/lib/persistence';
 import { poll } from '@/lib/polling';
 import { now as serverNow } from '@/lib/clock';
 import { menuHref as menuHrefFor } from '@/lib/routes';
@@ -15,8 +15,9 @@ import { OrderStatus } from '@/components/customer/OrderStatus';
 import { CartView } from '@/components/customer/CartView';
 import { TableConfirm } from '@/components/customer/TableConfirm';
 
-type Props = { token: string; showCart?: boolean; showOrders?: boolean; cart: Cart; setCart: (update: (current: Cart) => Cart) => void; cartDiscarded?: boolean };
-export function MenuPage({ token, showCart = false, showOrders = false, cart, setCart, cartDiscarded = false }: Props) {
+type Props = { token: string; reserve?: boolean; showCart?: boolean; showOrders?: boolean; cart: Cart; setCart: (update: (current: Cart) => Cart) => void; cartDiscarded?: boolean };
+const RESERVE_TABLE: Table = { table_id: '', name: 'Reserve', code: 'reserve', active: true };
+export function MenuPage({ token, reserve = false, showCart = false, showOrders = false, cart, setCart, cartDiscarded = false }: Props) {
     const [table, setTable] = useState<Table | null>(null);
     const [catalog, setCatalog] = useState<Catalog | null>(null);
     const [status, setStatus] = useState<ServiceStatus | null>(null);
@@ -24,8 +25,8 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
     const [retry, setRetry] = useState(0);
     const [category, setCategory] = useState('all');
     const [query, setQuery] = useState('');
-    const [serviceType, setServiceType] = useState<ServiceType>('dine_in');
-    const [confirmed, setConfirmedState] = useState(() => loadConfirmed(token));
+    const [serviceType, setServiceType] = useState<ServiceType>(reserve ? 'reserve' : 'dine_in');
+    const [confirmed, setConfirmedState] = useState(() => reserve || loadConfirmed(token));
     const setConfirmed = (value: boolean) => { setConfirmedState(value); if (value) saveConfirmed(token); };
     const [order, setOrder] = useState<Order | null>(() => { const saved = loadJSON<Order>(); return saved && typeof saved.order_id === 'string' && Number.isFinite(Date.parse(saved.checkout?.deadline_at)) ? saved : null; }); // order korup/versi lama: abaikan, polling /orders memulihkan
     const [orders, setOrders] = useState<Order[]>([]);
@@ -39,7 +40,7 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
     const pendingOrder = useRef<NewOrder | null>(loadPending<NewOrder>());
     const sending = useRef(false);
     useEffect(() => { const update = () => setOnline(navigator.onLine); window.addEventListener('online', update); window.addEventListener('offline', update); return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update); }; }, []);
-    useEffect(() => { saveOrder(order); }, [order]);
+    useEffect(() => { saveOrder(order); if (order) rememberKitchen(order); }, [order]);
     useEffect(() => { if (showOrders) setOrder(null); }, [showOrders]);
     useEffect(() => { if (!showOrders) return; const timer = setInterval(() => setNow(serverNow()), 1000); return () => clearInterval(timer); }, [showOrders]);
     useEffect(() => { let active = true; const refresh = () => api.orders().then(result => { if (active) { setOrders(result.items); setConnectionIssue(false); } }).catch(reason => { if (active) { if (reason instanceof ApiError && reason.status === 401) { setOrders([]); setConnectionIssue(false); return; } setConnectionIssue(true); } throw reason; }); refresh().catch(() => undefined); if (!showOrders) return () => { active = false; }; const stop = poll(refresh, 5000); return () => { active = false; stop(); }; }, [showOrders, token]);
@@ -49,15 +50,16 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
         setTable(null);
         setCatalog(null);
         setStatus(null);
-        setConfirmedState(loadConfirmed(token));
-        api.tableContext(token, controller.signal).then(async context => {
+        setConfirmedState(reserve || loadConfirmed(token));
+        // Tautan reserve umum tidak punya meja (FR84): tidak ada table-context, sesi dibuat dengan entry 'reserve'.
+        (reserve ? Promise.resolve({ table: RESERVE_TABLE }) : api.tableContext(token, controller.signal)).then(async context => {
             if (controller.signal.aborted) return;
             setTable(context.table);
             const [nextCatalog, nextStatus] = await Promise.all([api.catalog(controller.signal), api.serviceStatus(controller.signal)]);
             if (!controller.signal.aborted) { setCatalog(nextCatalog); setStatus(nextStatus); }
         }).catch(reason => { if (!controller.signal.aborted) setError(reason instanceof ApiError && reason.status === 404 ? 'Kode QR tidak valid atau meja nonaktif.' : reason instanceof ConnectionError ? 'Koneksi bermasalah, menu belum bisa dimuat.' : 'Menu belum bisa dimuat.'); });
         return () => controller.abort();
-    }, [token, retry]);
+    }, [token, retry, reserve]);
     useEffect(() => {
         if (!order || order.payment_status === 'verified' || order.order_status === 'expired') return;
         const clock = setInterval(() => setNow(serverNow()), 1000);
@@ -69,10 +71,11 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
     const items = catalog?.items.filter(item => item.status !== 'inactive' && (category === 'all' || item.category_id === category) && item.name.toLocaleLowerCase('id').includes(query.toLocaleLowerCase('id'))) ?? [];
     const total = cartTotal(cart) + (serviceType === 'takeaway' && cart.length ? takeawayFee : 0);
     const seconds = order ? Math.max(0, Math.ceil((Date.parse(order.checkout.deadline_at) - now) / 1000)) : 0;
-    const menuHref = menuHrefFor(token);
+    const menuHref = menuHrefFor(token, reserve);
     const ordersHref = menuHref + '/orders';
     function repeatOrder(source: Order) {
         const lines = source.items ?? [];
+        if (lines.length === 0) { setOrder(null); setNotice('Semua menu pesananmu tidak tersedia. Pilih menu lain.'); window.location.hash = menuHref; return; }
         const available = lines.map(line => ({ line, menu: catalog?.items.find(item => item.id === line.menu_id) })).filter(entry => entry.menu?.status === 'available');
         if (available.length !== lines.length) { setNotice('Sebagian menu tidak tersedia. Tinjau ulang sebelum memesan.'); return; }
         const optionsChanged = lines.some(line => { const menu = catalog?.items.find(item => item.id === line.menu_id); return line.options.some(option => !menu?.option_groups.some(group => group.id === option.group_id && group.options.some(choice => choice.id === option.option_id))); });
@@ -118,7 +121,7 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
             } else if (reason instanceof ApiError && reason.code === 'ACTIVE_UNPAID_ORDER') {
                 // Tab lain sudah membuat pesanan: lanjutkan yang itu, jangan buat kedua.
                 clearPending();
-                try { const existing = (await api.orders()).items.find(entry => entry.order_status === 'awaiting_payment'); if (existing) { setOrder(existing); setNotice('Kamu masih punya pesanan yang belum dibayar. Lanjutkan pembayaran ini.'); } else setNotice('Masih ada pesanan belum lunas.'); } catch { setNotice('Masih ada pesanan belum lunas. Buka Pesanan Saya.'); }
+                try { const existing = (await api.orders()).items.find(entry => entry.order_status === 'awaiting_payment' || entry.order_status === 'awaiting_kitchen'); if (existing) { setOrder(existing); setNotice('Kamu masih punya pesanan yang belum dibayar. Lanjutkan pembayaran ini.'); } else setNotice('Masih ada pesanan belum lunas.'); } catch { setNotice('Masih ada pesanan belum lunas. Buka Pesanan Saya.'); }
             } else if (reason instanceof ConnectionError) { setConnectionIssue(true); setUncertain(true); setNotice('Hasil kirim belum pasti. Keranjang tetap tersimpan. Coba lagi, kami cek dulu apakah pesananmu sudah masuk.'); }
             else { clearPending(); setNotice(reason instanceof Error ? reason.message : 'Pesanan gagal dikirim.'); }
         } finally { sending.current = false; setBusy(false); }
@@ -169,16 +172,16 @@ export function MenuPage({ token, showCart = false, showOrders = false, cart, se
         const index = cart.map(line => line.menu_item_id).lastIndexOf(item.id);
         if (index >= 0) setCart(current => changeQuantity(current, index, -1));
     }
-    const needsConfirm = !confirmed && serviceType === 'dine_in';
+    const needsConfirm = !reserve && !confirmed && serviceType === 'dine_in';
     const shell = (children: ComponentChildren) => <div id="kujie-preview"><main id="kujie-menu" aria-label="Menu pelanggan Ku Jie">{children}</main></div>;
     if (error) return shell(<ErrorState title="Menu tidak dapat dibuka" detail={error + ' Silakan hubungi staf jika masalah berlanjut.'} onRetry={() => setRetry(value => value + 1)} />);
     if (!table || !catalog || !status) return shell(<Loading label="Memuat menu" />);
     if (showOrders && !order) return <OrdersList orders={orders} open={open} now={now} onSelect={setOrder} onRepeat={repeatOrder} menuHref={menuHref} />;
-    if (order) return <OrderStatus order={order} seconds={seconds} busy={busy} open={open} notices={notices} ordersHref={ordersHref} onClaim={claimPayment} onRepeat={repeatOrder} loadReceipt={api.receipt} />;
+    if (order) return <OrderStatus order={order} removed={removedFor(order)} seconds={seconds} busy={busy} open={open} notices={notices} ordersHref={ordersHref} onClaim={claimPayment} onRepeat={repeatOrder} loadReceipt={api.receipt} />;
     return shell(<>
         {showCart && !needsConfirm
             ? <CartView cart={cart} catalog={catalog} total={total} subtotal={cartTotal(cart)} takeawayFee={takeawayFee} open={open} busy={busy} uncertain={uncertain} serviceType={serviceType} menuHref={menuHref} notices={notices} setCart={setCart} onServiceType={setServiceType} onSubmit={submitOrder} />
-            : <MenuBrowser table={table} takeaway={serviceType === 'takeaway'} open={open} hasOrders={orders.some(entry => !entry.access_until || Date.parse(entry.access_until) > now)} latest={orders[0]} ordersHref={ordersHref} cartHref={cartHref} catalog={catalog} category={category} query={query} items={items} counts={counts} total={cartTotal(cart)} quantity={quantity} notices={notices} onCategory={setCategory} onQuery={setQuery} onAdd={openItem} onRemove={removeOne} />}
+            : <MenuBrowser table={table} takeaway={serviceType === 'takeaway'} reserve={reserve} open={open} hasOrders={orders.some(entry => !entry.access_until || Date.parse(entry.access_until) > now)} latest={orders[0]} ordersHref={ordersHref} cartHref={cartHref} catalog={catalog} category={category} query={query} items={items} counts={counts} total={cartTotal(cart)} quantity={quantity} notices={notices} onCategory={setCategory} onQuery={setQuery} onAdd={openItem} onRemove={removeOne} />}
         {needsConfirm && <TableConfirm table={table} open={open} ordersHref={ordersHref} hasOrders={orders.length > 0} onConfirm={() => setConfirmed(true)} onTakeaway={() => setServiceType('takeaway')} />}
         {optionItem && <OptionSheet item={optionItem} busy={busy} onCancel={() => setOptionItem(null)} onConfirm={confirmOptions} />}
     </>);

@@ -100,3 +100,28 @@ describe('polling backoff', () => {
         stop();
     });
 });
+
+describe('kontrak server (temuan audit P1)', () => {
+    const raw = (extra: Record<string, unknown>) => ({ ...orderJSON, payment_instructions: null, ...extra });
+    it('replay ringkas (items:null, started_at nol) tidak melempar dan tidak menampilkan baris', async () => {
+        vi.spyOn(globalThis, 'fetch').mockResolvedValue(ok(raw({ items: null, takeaway_fee_rp: 0, checkout: { started_at: '0001-01-01T00:00:00Z', deadline_at: '0001-01-01T00:00:00Z' } })));
+        const order = await api.getOrder('o1');
+        expect(order.items).toEqual([]);
+    });
+    it('table kosong di respons create diabaikan; queue_number 0 = belum ada nomor', async () => {
+        vi.spyOn(globalThis, 'fetch').mockResolvedValue(ok(raw({ table: { name: '', active: false }, queue_number: 0 })));
+        expect((await api.getOrder('o1')).queue_number).toBeNull();
+    });
+    it('status reserve dikenali; sesi reserve membuat sesi dengan entry, bukan table_id', async () => {
+        const bodies: string[] = [];
+        vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => { bodies.push(String(init?.body ?? '')); return ok({ session_id: 's', csrf_token: 'c', ...orderJSON, order_status: 'awaiting_kitchen', service_type: 'reserve' }); });
+        await api.createSession('');
+        expect(JSON.parse(bodies[0])).toEqual({ entry: 'reserve' });
+        const order = await api.getOrder('o1');
+        expect([order.order_status, order.service_type]).toEqual(['awaiting_kitchen', 'reserve']);
+    });
+    it('400 dengan detail per field menjadi ApiError berpesan ramah', async () => {
+        vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ code: 'INVALID_INPUT', detail: 'Ada opsi yang tidak dikenal.' }), { status: 400 }));
+        await expect(api.getOrder('o1')).rejects.toMatchObject({ status: 400, code: 'INVALID_INPUT', message: 'Ada opsi yang tidak dikenal.' });
+    });
+});

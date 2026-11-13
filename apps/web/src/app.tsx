@@ -16,5 +16,5 @@ export function App() {
         return () => window.removeEventListener('hashchange', update);
     }, []);
     const route = parseRoute(hash);
-    return route.error ? <div class="error-page"><h1>Meja tidak ditemukan</h1><p>{route.error}</p></div> : <MenuPage token={route.token!} showCart={route.cart} showOrders={route.orders} cart={cart} setCart={setCart} cartDiscarded={loaded.discarded} />;
+    return route.error ? <div class="error-page"><h1>Meja tidak ditemukan</h1><p>{route.error}</p></div> : <MenuPage token={route.token!} reserve={route.reserve} showCart={route.cart} showOrders={route.orders} cart={cart} setCart={setCart} cartDiscarded={loaded.discarded} />;
 }

@@ -1,5 +1,8 @@
-export type Route = { token?: string; cart: boolean; orders?: boolean; error?: string };
+export type Route = { token?: string; cart: boolean; orders?: boolean; reserve?: boolean; error?: string };
+export const RESERVE_TOKEN = 'reserve';
 export function parseRoute(hash: string): Route {
+    const reserve = /^#\/reserve(\/cart|\/orders)?$/.exec(hash);
+    if (reserve) return { token: RESERVE_TOKEN, cart: reserve[1] === '/cart', reserve: true, ...(reserve[1] === '/orders' ? { orders: true } : {}) };
     const match = /^#\/t\/([^/]+)(\/cart|\/orders)?$/.exec(hash);
     if (!match) return { cart: false, error: 'Kode QR meja tidak ditemukan. Silakan hubungi staf.' };
     try {
@@ -10,4 +13,4 @@ export function parseRoute(hash: string): Route {
         return { cart: false, error: 'Kode QR meja tidak valid. Silakan hubungi staf.' };
     }
 }
-export const menuHref = (token: string) => '#/t/' + encodeURIComponent(token);
+export const menuHref = (token: string, reserve = false) => reserve ? '#/reserve' : '#/t/' + encodeURIComponent(token);

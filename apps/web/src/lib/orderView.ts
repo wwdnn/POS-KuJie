@@ -13,6 +13,7 @@ export function delivered(order: Order): boolean {
 export const isVerifying = (order: Order) => order.order_status === 'awaiting_verification' && order.payment_status !== 'not_found';
 export function summarize(order: Order): Summary {
     const wait = (payment: string, progress = 'Belum diproses'): Summary => ({ payment, progress, tone: 'wait' });
+    if (order.order_status === 'awaiting_kitchen') return wait('Menunggu konfirmasi dapur', 'Dapur memeriksa menu');
     if (order.order_status === 'cancelled') return { payment: order.payment_status === 'verified' ? 'Pembayaran diterima' : 'Tidak dibayar', progress: 'Dibatalkan', tone: 'bad' };
     if (order.order_status === 'expired') return { payment: 'Waktu bayar habis', progress: 'Tidak diproses', tone: 'bad' };
     if (isVerifying(order)) return wait('Menunggu verifikasi kasir');
@@ -23,6 +24,7 @@ export function summarize(order: Order): Summary {
     const groups = order.fulfillment ?? [];
     const started = groups.some(g => g.produced_qty > 0 || g.delivered_qty > 0);
     if (delivered(order) || order.order_status === 'completed') return { payment: 'Lunas', progress: 'Selesai', tone: 'ok' };
+    if (order.order_status === 'reserve_paid') return { payment: 'Lunas', progress: 'Menunggu dilepas ke antrean', tone: 'ok' };
     return { payment: 'Lunas', progress: started ? 'Sedang disiapkan' : 'Dalam antrean', tone: 'ok' };
 }
 export function refundLine(order: Order): string | null {

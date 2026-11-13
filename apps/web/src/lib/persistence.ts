@@ -46,3 +46,24 @@ export function loadPending<T>(): T | null { return loadJSON<T>(PENDING); }
 export function savePending(order: unknown | null): void {
     try { if (order) sessionStorage.setItem(PENDING, JSON.stringify(order)); else sessionStorage.removeItem(PENDING); } catch { /* sama */ }
 }
+
+// Reserve: dapur boleh membuang baris yang tidak tersedia. Server tidak mengembalikan baris itu ke pelanggan,
+// jadi isi pesanan saat masih awaiting_kitchen diingat di tab ini dan dibandingkan setelah dikonfirmasi.
+const KITCHEN = 'thekujie:kitchen-snapshot';
+type Lines = NonNullable<import('./api').Order['items']>;
+export function rememberKitchen(order: { order_id: string; order_status: string; items?: Lines }): void {
+    if (order.order_status !== 'awaiting_kitchen') return;
+    try {
+        const all = JSON.parse(sessionStorage.getItem(KITCHEN) || '{}') as Record<string, Lines>;
+        all[order.order_id] = order.items ?? [];
+        sessionStorage.setItem(KITCHEN, JSON.stringify(all));
+    } catch { /* sama */ }
+}
+export function removedFor(order: { order_id: string; service_type: string; order_status: string; items?: Lines }): Lines {
+    if (order.service_type !== 'reserve' || order.order_status === 'awaiting_kitchen') return [];
+    try {
+        const before = (JSON.parse(sessionStorage.getItem(KITCHEN) || '{}') as Record<string, Lines>)[order.order_id] ?? [];
+        const kept = new Set((order.items ?? []).map(line => line.item_id));
+        return before.filter(line => !kept.has(line.item_id));
+    } catch { return []; }
+}

@@ -154,3 +154,11 @@ button:disabled { cursor: not-allowed; }
 #kujie-menu .tf-notice{position:relative;padding-right:44px}
 #kujie-menu .tf-notice-close{position:absolute;top:0;right:0;width:44px;height:44px;display:grid;place-items:center;background:none;border:0;color:inherit;cursor:pointer}
 #kujie-menu .tf-notice-close svg{width:16px;height:16px}
+
+/* Reserve: catatan di keranjang dan daftar menu yang dibuang dapur. */
+#kujie-menu .kc-reserve-note{display:flex;gap:10px;align-items:flex-start;margin:0 0 14px;padding:12px 14px;border-radius:16px;background:#eaf3ff;color:#386591;font-size:12px;line-height:1.6}
+#kujie-menu .kc-reserve-note svg{width:20px!important;height:20px!important;min-width:20px!important;margin-top:2px}
+#kujie-menu .kpay-removed{margin:0 0 14px;padding:12px 14px;border-radius:16px;background:#fff2dc;border:1px solid #edd6ab;color:#7a4f12;font-size:12px;line-height:1.6}
+#kujie-menu .kpay-removed ul{list-style:none;margin:6px 0;padding:0}
+#kujie-menu .kpay-removed li{display:flex;justify-content:space-between;gap:10px}
+#kujie-menu .kpay-removed p{margin:0}
