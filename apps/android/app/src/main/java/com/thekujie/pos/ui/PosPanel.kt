@@ -33,6 +33,8 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
     private val body = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     private var itemDialog: ItemDialog? = null
     private var payDialog: PayDialog? = null
+    private var spare: PayDialog? = null
+    private var spareQueued = false
     /** Set by the host: active QRIS image for the pay dialog's QRIS tab. */
     var qrisPreview: com.thekujie.pos.application.QrisPreviewController? = null
         set(value) { field?.onState = {}; field = value; value?.onState = { st -> activity.runOnUiThread { payDialog?.showQris(st) } } }
@@ -210,8 +212,15 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         if (!state.review) { reviewDialog?.dismiss(); reviewDialog = null }
         if (state.result != null && resultDialog == null) resultDialog = successDialog(state.result).also { it.show() }
         if (state.result == null) { resultDialog?.dismiss(); resultDialog = null }
-        if (state.paying) { if (payDialog == null) { payDialog = PayDialog().also { it.show() }; qrisPreview?.load() }; payDialog?.refresh(state) }
-        else { payDialog?.dismiss(); payDialog = null }
+        if (state.paying) { if (payDialog == null) { payDialog = (spare ?: PayDialog()).also { it.show() }; spare = null; qrisPreview?.load() }; payDialog?.refresh(state) }
+        else {
+            payDialog?.dismiss(); payDialog = null
+            // Build the next pay dialog off the tap path: constructing it costs ~40ms on the UI thread.
+            if (spare == null && state.itemCount > 0 && !spareQueued) {
+                spareQueued = true
+                android.os.Looper.myQueue().addIdleHandler { spareQueued = false; if (spare == null && payDialog == null && !activity.isFinishing) spare = PayDialog().also { it.prewarm(controller.state) }; false }
+            }
+        }
     }
 
     // ---------- left column
@@ -773,6 +782,15 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
 
         fun show() = dialog.show()
         fun dismiss() = dialog.dismiss()
+
+        /** Lay the views out once before the tap so the first visible frame reuses text layouts and shapes. */
+        fun prewarm(state: PosState) {
+            refresh(state)
+            val dm = activity.resources.displayMetrics
+            val w = minOf(ui.px(710), (dm.widthPixels * 0.94f).toInt())
+            val decor = dialog.window?.decorView ?: return
+            decor.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(dm.heightPixels, View.MeasureSpec.AT_MOST))
+        }
 
         private fun methodTab(label: String, iconRes: Int, method: String): View {
             // Mockup .kc-methods: big card, icon + bold title + muted subtext, centered.

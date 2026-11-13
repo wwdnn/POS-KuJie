@@ -280,3 +280,14 @@ Diukur di SM-A325F (60Hz), skrip `scenario.py` (tap terskrip, framestats; frame 
 | D tambah+bayar | 691/1307/1333 | 230/425/538 | 32/100/137, 6, 2 |
 
 Akar: tiap perubahan state merender ulang seluruh PosPanel (measure 150-420ms). Perbaikan: render inkremental per section, cache kartu menu, cache Typeface. Sisa: frame tetap ~30ms (dua vsync) pada A/B, C dan D masih punya frame >100ms (buka/tutup dialog Pembayaran, measure window pertama).
+
+Putaran 3 (build `fast`, frame >16ms per langkah, ms):
+| Langkah | Sebelum | Sesudah |
+|---|---|---|
+| fokus search + keyboard | 228,175,63 | 17-37 (max 42) |
+| hide keyboard | 122 | 17-31 |
+| tap Bayar (dialog Pembayaran) | 105-161 | 0 frame >16ms pada 2 sesi ukur (keranjang 2 item); sesi lain (keranjang 5x) masih 1 frame ~70-80ms |
+| tutup Bayar | 29-93 | 24-35 |
+Akar: (1) MainActivity tanpa `windowSoftInputMode` = adjustResize default, memicu relayout penuh shell+grid tiap keyboard; kini `adjustPan` (search tetap terlihat di atas keyboard, dicek screenshot). (2) PayDialog dibangun ~45ms di thread UI saat tap; kini dibangun+diukur di idle handler setelah dialog sebelumnya tertutup (`spare` + `prewarm`). Sisa: frame ~70-80ms sesekali saat buka Bayar (belum ditelusuri).
+
+Catatan: `adjustPan` pada MainActivity dicoba dan dibatalkan. Grid hasil search tertutup keyboard. Frame fokus search (~228 ms, adjustResize) tetap tersisa; frame buka Bayar kadang ~70 ms meski dialog sudah dibangun lebih dulu.
