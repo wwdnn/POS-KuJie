@@ -30,7 +30,7 @@ private class NoSync : SyncRepository { override fun pull() = 0; override fun pu
 private class Sess : SessionRepository {
     override fun current() = SessionInfo("s1", SessionStatus.AKTIF, 0, null)
     override fun open(summary: OpeningSummary, actionId: String, sessionId: String): OpenOutcome = error("unused")
-    override fun stopOrders(actionId: String): String? = null
+    override fun setOrdersAccepting(actionId: String, accepting: Boolean): String? = null
 }
 
 class CashControllerTest {

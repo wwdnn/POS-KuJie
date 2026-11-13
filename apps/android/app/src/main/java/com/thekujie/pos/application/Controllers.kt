@@ -379,13 +379,13 @@ class PosCashController(
             { if (request == closingRequest) update { s -> s.copy(message = "Closing check gagal. Jaringan bermasalah.") } })
     }
 
-    /** Server has no resume action, so only stopping is wired; resuming reports the gap. */
+    /** Toggles new orders on the server; the local flag flips only after the server accepts. */
     var onStopped: () -> Unit = {}
     fun confirmSwitch() {
-        if (!state.accepting) return update { it.copy(message = "Belum tersedia di server.") }
+        val stopping = state.accepting
         background {
-            val error = runCatching { sessions.stopOrders(ids.next()) }.getOrElse { "Jaringan bermasalah." }
-            update { it.copy(accepting = if (error == null) false else it.accepting, message = error ?: "Pemesanan baru dihentikan.") }
+            val error = runCatching { sessions.setOrdersAccepting(ids.next(), stopping) }.getOrElse { "Jaringan bermasalah." }
+            update { it.copy(accepting = if (error == null) !stopping else it.accepting, message = error ?: if (stopping) "Pemesanan baru dihentikan." else "Pemesanan dibuka kembali.") }
             if (error == null) onStopped()
         }
     }

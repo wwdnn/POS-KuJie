@@ -111,7 +111,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
             val stopped = status == com.thekujie.pos.domain.SessionStatus.BERHENTI_MENERIMA || status == com.thekujie.pos.domain.SessionStatus.CLOSING_TERTUNDA
             body.setPadding(0, 0, 0, 0)
             body.gravity = Gravity.CENTER_VERTICAL
-            val gateView = gate.view(stopped, com.thekujie.pos.domain.SessionRules.label(status), state.sessionCode, canOpen, onOpen, onGoQueue, { controller.startClosing() }, { dialogs.info(state) })
+            val gateView = gate.view(stopped, com.thekujie.pos.domain.SessionRules.label(status), state.sessionCode, canOpen, onOpen, onGoQueue, { controller.startClosing() }, { dialogs.info(state) }, { controller.confirmSwitch() })
             body.addView(ScrollView(activity).apply { isFillViewport = true; isVerticalScrollBarEnabled = false; addView(FrameLayout(activity).apply { addView(gateView, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL)) }) }, ui.lp(-1, -1))
             if (state.message.isNotEmpty() && state.message != lastMessage) toast(state.message)
             lastMessage = state.message

@@ -24,7 +24,7 @@ private class QCatalog : CatalogRepository {
 private class QSessions : SessionRepository {
     override fun current() = SessionInfo("s", SessionStatus.AKTIF, 0, null)
     override fun open(summary: OpeningSummary, actionId: String, sessionId: String): OpenOutcome = error("unused")
-    override fun stopOrders(actionId: String): String? = null
+    override fun setOrdersAccepting(actionId: String, accepting: Boolean): String? = null
 }
 
 private class QCash(var script: () -> QrisOrder = { QrisOrder("o1", "KJ-1", null, "dine_in", emptyList(), 0, 0, 0, 0, 7) }) : CashRepository {

@@ -34,7 +34,7 @@ interface SessionRepository {
     fun current(): SessionInfo?
     fun open(summary: OpeningSummary, actionId: String, sessionId: String): OpenOutcome
     /** null on success, else the user-facing reason. */
-    fun stopOrders(actionId: String): String?
+    fun setOrdersAccepting(actionId: String, accepting: Boolean): String?
 }
 
 interface CatalogRepository {

@@ -84,7 +84,7 @@ class SessionRepositoryImpl(private val remote: StaffRemoteDataSource, private v
     override fun current(): SessionInfo? =
         (remote.currentSession() ?: database.sessionDao().latest()?.takeIf { it.status == "DITUTUP" })?.toInfo()
 
-    override fun stopOrders(actionId: String): String? = remote.stopOrders(actionId)
+    override fun setOrdersAccepting(actionId: String, accepting: Boolean): String? = remote.setOrdersAccepting(actionId, accepting)
 
     override fun open(summary: OpeningSummary, actionId: String, sessionId: String): OpenOutcome =
         when (val result = remote.openSession(actionId, sessionId, summary.openingCash, summary.reason)) {

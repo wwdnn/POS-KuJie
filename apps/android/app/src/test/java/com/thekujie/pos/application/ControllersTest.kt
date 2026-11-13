@@ -40,7 +40,7 @@ private class FakeSessions(var session: SessionInfo? = null, val open: () -> Ope
     val opens = mutableListOf<Pair<String, String>>()
     override fun current() = session
     var stopError: String? = null
-    override fun stopOrders(actionId: String): String? = stopError
+    override fun setOrdersAccepting(actionId: String, accepting: Boolean): String? = stopError
     override fun open(summary: OpeningSummary, actionId: String, sessionId: String): OpenOutcome { opens += actionId to sessionId; return open() }
 }
 
@@ -318,13 +318,13 @@ class ControllersTest {
         c.selectCategory("c"); c.search("kop"); assertEquals(1, c.state.menu.size)
     }
 
-    @Test fun stopOrdersOnlyFlipsOnServerSuccessAndResumeIsRejected() {
+    @Test fun switchOrdersOnlyFlipsOnServerSuccess() {
         val sessions = FakeSessions(); sessions.stopError = "Sesi bukan aktif."
         val c = PosCashController(FakeCatalog(), FakeCash(mutableListOf()), sessions, Ids()).apply { load() }
         c.confirmSwitch(); assertTrue(c.state.accepting); assertEquals("Sesi bukan aktif.", c.state.message)
         sessions.stopError = null
         c.confirmSwitch(); assertFalse(c.state.accepting)
-        c.confirmSwitch(); assertEquals("Belum tersedia di server.", c.state.message)
+        c.confirmSwitch(); assertTrue(c.state.accepting); assertEquals("Pemesanan dibuka kembali.", c.state.message)
     }
 
     @Test fun closingRulesOrderCountThenBarriersThenPaper() {

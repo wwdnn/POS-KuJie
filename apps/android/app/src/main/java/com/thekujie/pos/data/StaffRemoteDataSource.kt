@@ -53,11 +53,11 @@ class StaffRemoteDataSource(internal val client: ApiClient) {
         return call("GET", "/operational-sessions/current") { session(it.getJSONObject("data")) }
     }
 
-    /** Stop-orders needs the session version, so read it fresh; a stale one is rejected by the server. */
-    fun stopOrders(actionId: String): String? {
+    /** Stop/resume orders need the session version, so read it fresh; a stale one is rejected by the server. */
+    fun setOrdersAccepting(actionId: String, accepting: Boolean): String? {
         val raw = call("GET", "/operational-sessions/current") { it.getJSONObject("data") } ?: return "Sesi tidak ditemukan."
         val payload = JSONObject().put("session_id", raw.getString("session_id")).put("expected_version", raw.getLong("version"))
-        val body = JSONObject().put("action_id", actionId).put("type", "session.stop_orders")
+        val body = JSONObject().put("action_id", actionId).put("type", if (accepting) "session.stop_orders" else "session.resume_orders")
             .put("payload", payload).put("occurred_at", Instant.now().toString())
         return when (val r = client.call("POST", "/api/v1/staff/actions", body) { }) {
             is ApiResult.Success -> null
