@@ -32,14 +32,15 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
     private var capture: () -> Unit = {}
     private val saveButtons = mutableListOf<View>()
     private var validate: () -> Unit = {}
+    private var firstInvalid: () -> View? = { null }
 
     fun dismiss() { dialog?.setOnCancelListener(null); dialog?.dismiss(); dialog = null; shown = "" }
 
     fun render(state: MenuState) {
         if (state.screen == MenuScreen.NONE) return dismiss()
         val key = "${state.screen}:${state.rev}"
-        if (key == shown) { errorViews.forEach { it.text = state.formError }; saveButtons.forEach { it.alpha = if (state.busy) 0.5f else 1f }; validate(); return }
-        shown = key; saveButtons.clear(); errorViews.clear(); validate = {}
+        if (key == shown) { errorViews.forEach { it.text = state.formError }; if (state.formError.isNotEmpty()) firstInvalid()?.let(ui::reveal); saveButtons.forEach { it.alpha = if (state.busy) 0.5f else 1f }; validate(); return }
+        shown = key; saveButtons.clear(); errorViews.clear(); validate = {}; firstInvalid = { null }
         val old = dialog
         dialog = when (state.screen) {
             MenuScreen.MENU -> menuEditor(state)
@@ -255,6 +256,7 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
                 content.addView(card, ui.lp(-1, -2, top = 8))
             }
         }
+        firstInvalid = { if (tab != "info") null else if (name.text.isBlank()) name else if (digits() <= 0) price else null }
         validate()
         content.setPadding(0, 0, 0, ui.px(8))
         val scroll = android.widget.ScrollView(activity).apply { isVerticalScrollBarEnabled = true; isScrollbarFadingEnabled = false; scrollBarSize = ui.px(4); isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(ui.px(8)); addView(content); setPadding(ui.px(16), ui.px(4), ui.px(8), 0); clipToPadding = false; layoutParams = ui.lp(-1, 0, weight = 1f) }
@@ -358,9 +360,9 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
         }
         val uses = controller.usedBy(g.id)
         val col = body(title(if (g.isNew) "Grup pilihan baru" else "Ubah grup pilihan") { controller.closeEditor() })
-        val minMax = ui.row(
-            ui.column(label("Minimal"), min).apply { layoutParams = ui.lp(0, -2, weight = 1f) },
-            ui.column(label("Maksimal"), max).apply { layoutParams = ui.lp(0, -2, start = 10, weight = 1f) })
+        val minMax = ui.column(
+            ui.column(label("Minimal"), min),
+            ui.column(label("Maksimal"), max).apply { layoutParams = ui.lp(-1, -2, top = 8) })
         val hint = ui.text("Opsional: minimal 0. Wajib: minimal 1. Maksimal ${MenuAdminRules.MAX_OPTIONS} pilihan.", 10, R.color.muted)
         val heads = ui.row(
             ui.text("Nama pilihan", 10, R.color.muted, 800).apply { layoutParams = ui.lp(0, -2, start = 26, weight = 1f) },
@@ -369,11 +371,18 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
         val identity = section("Identitas grup", label("Nama grup"), name)
         val rules = section("Aturan pilihan", required, minMax, hint)
         val choices = section("Pilihan & tambahan harga", heads, rows, add)
-        if (wide()) col.addView(ui.row(ui.column(identity, rules.also { it.layoutParams = ui.lp(-1, -2, top = 10) }).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
-            choices.also { it.layoutParams = ui.lp(0, -2, start = 12, weight = 1f) }, gravity = Gravity.TOP), ui.lp(-1, -2, top = 2))
-        else { col.addView(identity, ui.lp(-1, -2, top = 2)); col.addView(rules, ui.lp(-1, -2, top = 10)); col.addView(choices, ui.lp(-1, -2, top = 10)) }
+        // One field per row (like the menu form); every field on its own row.
+        col.addView(identity, ui.lp(-1, -2, top = 2)); col.addView(rules, ui.lp(-1, -2, top = 10)); col.addView(choices, ui.lp(-1, -2, top = 10))
         if (uses > 1) col.addView(ui.text("Dipakai $uses menu. Salin untuk aturan berbeda.", 11, R.color.menu_amber_text, 700).apply { background = ui.shape(R.color.kq_amber_icon_bg, radius = 12); setPadding(ui.px(12), ui.px(10), ui.px(12), ui.px(10)) }, ui.lp(-1, -2, top = 10))
         val save = btn(if (uses > 1) "Simpan untuk $uses menu" else "Simpan grup", true) { capture(); controller.saveGroup(controller.groupDraft ?: g) }
+        // Simpan stays off until the draft passes the same rules the controller enforces.
+        fun live(): GroupDraft = g.copy(name = name.text.toString(), required = required.isChecked, min = min.text.toString().toIntOrNull() ?: -1, max = max.text.toString().toIntOrNull() ?: 0,
+            options = g.options.mapIndexed { i, o -> OptionDraft(o.id, names[i].text.toString(), 0) })
+        firstInvalid = { if (name.text.isBlank()) name else names.firstOrNull { it.text.isBlank() } ?: if (MenuAdminRules.groupError(live()) != null) min else null }
+        validate = { val ok = MenuAdminRules.groupError(live()) == null; save.isEnabled = ok; save.isClickable = ok; save.alpha = if (ok && !state.busy) 1f else if (ok) 0.5f else 0.4f }
+        (listOf(name, min, max) + names).forEach { watch(it) { validate() } }
+        required.setOnCheckedChangeListener { _, on -> if (on && min.text.toString() == "0") min.setText("1") else if (!on) min.setText("0"); validate() }
+        validate()
         return ui.dialog(col, 700, pinned = footer(btn("Kembali", false) { controller.backToLibrary() }, save, state.formError, state))
     }
 

@@ -393,3 +393,9 @@ Gate: `:app:testDebugUnitTest :app:lintDebug :app:assembleRelease` rc=0 (setelah
 | 7 EmergencyNoteActivity | Tidak dibuat | Activity sudah ada; docs tidak mengharuskan layar baru |
 
 Gate `:app:testDebugUnitTest :app:lintDebug :app:assembleRelease` rc=0. Keranjang kosong, mode Dine in, sesi Menerima pesanan (tidak diubah).
+
+## Fase final1 (jujur)
+Terbukti di HP (final1/c1,c2,c4,c6,o2 .png + bounds): (2) label jam bar chart Kas; (3) placeholder kontras #5A6C4E; (4) Periksa catatan nonaktif saat nominal 0, aktif setelah 5.000; (5) Batal kiri, tombol 126px; (6) judul tetap terlihat ringkas dengan keyboard; (1) footer Ringkasan selalu terlihat (Tutup 126px).
+Kode + gate hijau (`testDebugUnitTest lintDebug assembleRelease` rc=0), belum dibuktikan di HP: (7) reveal field error (MenuEditors/CashPanel), (8) editor grup satu field per baris + Simpan live, (12) badge Perlu admin turun setelah resolve/reconcile (SyncEngine.settleQuarantine, state "resolved").
+Tidak dikerjakan: (9) rupiah panjang, (10) foto tombol +, (11) skeleton, (13) tes JVM baru (tidak ada tes baru ditambah), performa (a)-(e),(g) tidak diukur.
+(f) R8: assembleRelease sukses, APK unsigned (app-release-unsigned.apk); tidak dipasang: tanda tangan beda dengan build terpasang, install -r butuh uninstall (dilarang). Smoke R8 belum jalan.

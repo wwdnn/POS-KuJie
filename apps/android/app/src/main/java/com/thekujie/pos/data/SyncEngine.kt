@@ -142,6 +142,13 @@ class SyncEngine(
 
     fun conflictCount(): Int = database.outboxDao().conflictCount()
 
+    /** Admin decided these on the server: the local row stops counting as "Perlu admin". [stillOpen] = server's quarantined ids (reconcile), or none to resolve [decided] only. */
+    fun settleQuarantine(decided: List<String> = emptyList(), stillOpen: List<String>? = null) {
+        val dao = database.outboxDao()
+        val ids = decided + (stillOpen?.let { open -> com.thekujie.pos.domain.QuarantineRules.settled(dao.quarantinedIds(), open) } ?: emptyList())
+        ids.distinct().forEach { dao.mark(it, "resolved") }
+    }
+
     /** Newest first; ponytail: capped at 100 rows, add paging when a shift queues more than that. */
     fun jobs(limit: Int = 100): List<SyncJob> = database.outboxDao().recent(limit).map { syncJobOf(it.type, it.payloadJson, it.state) }
 
@@ -158,7 +165,7 @@ fun syncJobOf(type: String, payloadJson: String, state: String): SyncJob {
         else -> p.optString("purpose").ifBlank { p.optString("reason") }.ifBlank { type }
     }.ifBlank { type }
     val amount = maxOf(p.optLong("amount_rp"), p.optLong("accepted_total_rp"))
-    val reason = if (state == "quarantined") "Dikarantina: jam perangkat tidak cocok. Menunggu admin"
+    val reason = if (state == "resolved") "Sudah diputuskan admin" else if (state == "quarantined") "Dikarantina: jam perangkat tidak cocok. Menunggu admin"
     else if (state == "paper_used") "Nomor kertas sudah dipakai. Periksa catatan" else when (type) {
         "emergency.match_note" -> "Perlu pencocokan catatan kertas"
         "order.record_cash_sale" -> "Transaksi tunai"
@@ -166,6 +173,7 @@ fun syncJobOf(type: String, payloadJson: String, state: String): SyncJob {
         else -> "Perubahan data"
     }
     val status = when {
+        state == "resolved" -> SyncJobStatus.DONE
         state == "pending" -> SyncJobStatus.WAITING
         state == "conflict" || state == "rejected" || state == "quarantined" || state == "paper_used" || paper -> SyncJobStatus.CONFLICT
         else -> SyncJobStatus.DONE

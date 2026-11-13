@@ -186,6 +186,9 @@ class PosUi(val context: Context) {
     }
 
     /** Right-aligned action row for a dialog footer: secondary first (left), primary last (right), 8dp apart. */
+    /** Scrolls the dialog body to [field] and focuses it: the first invalid field must never stay below the fold. */
+    fun reveal(field: View) { field.requestFocus(); field.post { field.requestRectangleOnScreen(android.graphics.Rect(0, 0, field.width, field.height)) } }
+
     fun footer(vararg actions: View): View = row(*actions.mapIndexed { i, v -> v.also { it.layoutParams = lp(-2, px(48), start = if (i == 0) 0 else 8) } }.toTypedArray(), gravity = Gravity.END or Gravity.CENTER_VERTICAL)
         .apply { setPadding(px(22), px(8), px(22), px(14)) }
 
@@ -202,8 +205,8 @@ class PosUi(val context: Context) {
             footer?.let { it.measure(cw, MeasureSpec.makeMeasureSpec(maxOf(0, max), MeasureSpec.AT_MOST)); used += it.measuredHeight }
             header?.let {
                 it.measure(cw, MeasureSpec.makeMeasureSpec(maxOf(0, max - used), MeasureSpec.AT_MOST))
-                // Keyboard up on a short phone: drop the header (0 height) so the body keeps at least [minBody].
-                if (max - used - it.measuredHeight < minBody) it.measure(cw, MeasureSpec.makeMeasureSpec(0, MeasureSpec.EXACTLY))
+                // Keyboard up on a short phone: shrink the header to one title line (close button stays, clipped) so the body keeps room and the title stays visible.
+                if (max - used - it.measuredHeight < minBody) it.measure(cw, MeasureSpec.makeMeasureSpec(minOf(it.measuredHeight, (34 * resources.displayMetrics.density).toInt()), MeasureSpec.EXACTLY))
                 used += it.measuredHeight
             }
             body.measure(cw, MeasureSpec.makeMeasureSpec(maxOf(0, max - used), MeasureSpec.AT_MOST))

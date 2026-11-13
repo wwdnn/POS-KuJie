@@ -147,9 +147,13 @@ internal fun <T> onlineOnly(offline: String, block: () -> T): T = try { block() 
     }
 }
 
-class QuarantineRepositoryImpl(private val remote: StaffRemoteDataSource) : com.thekujie.pos.application.QuarantineRepository {
+class QuarantineRepositoryImpl(private val remote: StaffRemoteDataSource, private val engine: SyncEngine) : com.thekujie.pos.application.QuarantineRepository {
     override fun list(status: String) = onlineOnly("Offline. Daftar karantina butuh koneksi ke server.") { remote.quarantine(status) }
-    override fun resolve(actionId: String, decision: String, note: String) = onlineOnly("Offline. Keputusan butuh koneksi ke server.") { remote.resolveQuarantine(actionId, decision, note) }
+        .also { rows -> if (status == "quarantined" && rows.size < 100) engine.settleQuarantine(stillOpen = rows.map { it.actionId }) }
+    override fun resolve(actionId: String, decision: String, note: String) {
+        onlineOnly("Offline. Keputusan butuh koneksi ke server.") { remote.resolveQuarantine(actionId, decision, note) }
+        engine.settleQuarantine(decided = listOf(actionId))
+    }
 }
 
 class PaymentRepositoryImpl(private val remote: StaffRemoteDataSource) : PaymentRepository {

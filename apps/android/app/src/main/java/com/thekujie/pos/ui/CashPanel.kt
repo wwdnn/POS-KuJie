@@ -365,7 +365,15 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
         else ui.column(amountBox, where.also { it.layoutParams = ui.lp(-1, -2, top = 12) }, referenceRow.also { it.layoutParams = ui.lp(-1, -2, top = 12) }, by.also { it.layoutParams = ui.lp(-1, -2, top = 12) })
         val card = ui.card(ui.modalHeader(titleOf("Catat pergerakan uang")) { dismiss() }, tabs.also { it.layoutParams = ui.lp(-1, -2, top = 0) }, body.also { it.layoutParams = ui.lp(-1, -2, top = 10) })
         card.setPadding(ui.px(22), ui.px(14), ui.px(22), ui.px(20))
-        show(card, 760, pinned(primary("Periksa catatan  →") { keep(); val problem = controller.check(type, source, target, CashRules.amount(amount), purpose); if (problem.isEmpty()) review() else controller.showError(problem) }))
+        val next = primary("Periksa catatan  →") { keep(); val problem = controller.check(type, source, target, CashRules.amount(amount), purpose); if (problem.isEmpty()) review() else { controller.showError(problem); ui.reveal(if (CashRules.amount(amount) == null) money else if (purpose.isBlank()) purposeField else money) } }
+        // Nothing to review without an amount: the button stays off until a positive nominal is typed.
+        fun gate() { val ok = (money.text.toString().filter(Char::isDigit).toLongOrNull() ?: 0L) > 0L; next.isEnabled = ok; next.alpha = if (ok) 1f else 0.4f }
+        gate(); money.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) = gate()
+        })
+        show(card, 760, pinned(secondary("Batal") { dismiss() }, next))
     }
 
     private fun review() {
@@ -532,14 +540,16 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
         val scope = if (state.account.isEmpty()) "Semua tempat" else CashRules.placeName(state.account, state.places)
         fun stat(label: String, value: Long, start: Int) = ui.column(ui.text(label, 11, R.color.muted), ui.money(ui.rupiah(value), 16, R.color.ink, 900, lh = 1.3f).also { it.layoutParams = ui.lp(-2, -2, top = 4) })
             .apply { background = ui.shape(R.color.cash_hero_bg, R.color.cash_hero_line, 13); setPadding(ui.px(12), ui.px(10), ui.px(12), ui.px(10)); layoutParams = ui.lp(0, -2, start = start, weight = 1f) }
-        val chart: View = if (s.hours.isEmpty()) ui.text("Grafik muncul setelah ada catatan uang.", 12, R.color.muted, Gravity.CENTER).apply { minimumHeight = ui.px(125) }
+        // Short landscape phones: the chart (bars, baseline, hour labels) must fit above the pinned footer without scrolling.
+        val chartDp = if (short) 92 else 125
+        val chart: View = if (s.hours.isEmpty()) ui.text("Grafik muncul setelah ada catatan uang.", 12, R.color.muted, Gravity.CENTER).apply { minimumHeight = ui.px(chartDp) }
         else FlowChart(activity, s.hours, ui.color(R.color.leaf), ui.color(R.color.cash_amber), ui.color(R.color.muted), ui.color(R.color.cash_history_line))
         show(ui.card(
             ui.modalHeader(titleOf("Ringkasan uang")) { dismiss() },
             ui.text("$scope · ${if (state.thisSession) "Sesi ini" else "Semua sesi"}", 11, R.color.muted),
             ui.row(stat("Uang masuk", s.incomingRp, 0), stat("Uang keluar", s.outgoingRp, 8), stat("Dipindahkan", s.transferRp, 8), gravity = Gravity.TOP).also { it.layoutParams = ui.lp(-1, -2, top = 12) },
-            ui.text("Arus uang per jam", 12, R.color.ink, 800).also { it.layoutParams = ui.lp(-1, -2, top = 16) },
-            chart.also { chart.contentDescription = "Arus uang per jam"; it.layoutParams = ui.lp(-1, ui.px(125), top = 8) },
+            ui.text("Arus uang per jam", 12, R.color.ink, 800).also { it.layoutParams = ui.lp(-1, -2, top = if (short) 8 else 16) },
+            chart.also { chart.contentDescription = "Arus uang per jam"; it.layoutParams = ui.lp(-1, ui.px(chartDp), top = 8) },
         ), 760, ui.footer(primary("Tutup") { dismiss() }))
     }
 

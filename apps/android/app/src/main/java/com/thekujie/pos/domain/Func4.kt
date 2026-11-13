@@ -16,6 +16,9 @@ data class QuarantineItem(
 }
 
 object QuarantineRules {
+    /** Local rows still marked quarantined that the server no longer lists as open: an admin approved or rejected them. */
+    fun settled(local: List<String>, serverOpen: List<String>): List<String> = local.filter { it !in serverOpen }
+
     fun reasonLabel(code: String) = when (code) {
         "CLOCK_AHEAD" -> "Jam perangkat lebih cepat dari server"
         "" -> "Perlu diperiksa"
