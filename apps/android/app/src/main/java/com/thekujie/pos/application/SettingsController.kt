@@ -41,7 +41,7 @@ data class SettingsState(
     val sections get() = SettingsSection.entries.filter { admin || !it.adminOnly }
 }
 
-/** Setting: admin manages users/categories/work groups/rounding, cashier only sees what is permitted. Server stays authoritative. */
+/** Pengaturan: admin manages users/categories/work groups/rounding, cashier only sees what is permitted. Server stays authoritative. */
 class SettingsController(
     private val catalog: CatalogRepository,
     private val sync: SyncRepository,

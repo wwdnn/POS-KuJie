@@ -24,7 +24,7 @@ object PrintStatus {
         PrinterStatus.READY -> null
         PrinterStatus.NOT_PAIRED -> PrintNotice("Printer belum dipasangkan. Pasangkan di pengaturan Bluetooth.", true, true)
         PrinterStatus.BLUETOOTH_OFF -> PrintNotice("Bluetooth mati. Nyalakan di pengaturan Bluetooth.", true, true)
-        PrinterStatus.NO_PERMISSION -> PrintNotice("Izin Bluetooth belum diberikan. Izinkan di Setting > Printer.", true)
+        PrinterStatus.NO_PERMISSION -> PrintNotice("Izin Bluetooth belum diberikan. Izinkan di Pengaturan > Printer.", true)
         PrinterStatus.NO_BLUETOOTH -> PrintNotice("Perangkat ini tidak memiliki Bluetooth.", true)
     }
 

@@ -148,7 +148,7 @@ class StaffRemoteDataSource(internal val client: ApiClient) {
     fun syncChanges(cursor: String, limit: Int): SyncPage =
         client.call("GET", "/api/v1/sync/changes?cursor=${URLEncoder.encode(cursor, "UTF-8")}&limit=$limit", parse = ApiParsers::syncPage).orThrow()
 
-    // ---------- Setting (admin)
+    // ---------- Pengaturan (admin)
 
     fun adminUsers(): List<ManagedUser> = client.call("GET", "/api/v1/admin/users") { root ->
         rows(root.getJSONObject("data").getJSONArray("users")).map(::managed)

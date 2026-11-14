@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Kujie" parent="@android:style/Theme.Material.Light.NoActionBar" />
+    <style name="Theme.Kujie" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">#E4F2D2</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
     <style name="Theme.Kujie.Splash" parent="Theme.Kujie">
         <item name="android:windowBackground">@drawable/splash_window</item>
     </style>

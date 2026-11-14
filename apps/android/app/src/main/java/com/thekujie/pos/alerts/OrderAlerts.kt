@@ -26,7 +26,7 @@ import com.thekujie.pos.ui.MainActivity
 class AlertPrefs(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("order_alerts", Context.MODE_PRIVATE)
     var enabled: Boolean get() = prefs.getBoolean("enabled", true); set(v) { prefs.edit().putBoolean("enabled", v).apply() }
-    /** Ask for POST_NOTIFICATIONS once per install; after a denial Setting explains instead of nagging. */
+    /** Ask for POST_NOTIFICATIONS once per install; after a denial Pengaturan explains instead of nagging. */
     var asked: Boolean get() = prefs.getBoolean("asked", false); set(v) { prefs.edit().putBoolean("asked", v).apply() }
 }
 

@@ -1,7 +1,7 @@
 package com.thekujie.pos.domain
 
 data class QrisOption(val name: String, val priceRp: Long)
-data class QrisItem(val name: String, val quantity: Int, val notes: String, val options: List<QrisOption>, val unitPriceRp: Long, val lineTotalRp: Long, val id: String = "")
+data class QrisItem(val name: String, val quantity: Int, val notes: String, val options: List<QrisOption>, val unitPriceRp: Long, val lineTotalRp: Long, val id: String = "", val menuId: String = "")
 data class QrisOrder(
     val id: String,
     val code: String,
@@ -91,11 +91,11 @@ sealed interface SaleOutcome {
     data object Queued : SaleOutcome
 }
 
-data class WorkItem(val name: String, val quantity: Int, val notes: String, val options: List<String>, val groupId: String)
+data class WorkItem(val name: String, val quantity: Int, val notes: String, val options: List<String>, val groupId: String, val menuId: String = "")
 data class WorkOrder(val id: String, val code: String, val queueNumber: Int?, val tableName: String?, val items: List<WorkItem>, val serviceType: String = "", val customerLabel: String = "")
 
 /**
- * Pure ticket text. The same code renders the real print and the Setting preview, so what the admin sees is what prints.
+ * Pure ticket text. The same code renders the real print and the Pengaturan preview, so what the admin sees is what prints.
  * Every user-typed string loses its control characters (ESC, GS, LF...) before it can reach the printer, and wrapping counts code points.
  */
 object TicketBuilder {
@@ -125,7 +125,7 @@ object TicketBuilder {
         return lines
     }
 
-    /** Fixed sample order for the Setting > Kelompok kerja preview; same renderer as the real print. */
+    /** Fixed sample order for the Pengaturan > Kelompok kerja preview; same renderer as the real print. */
     fun previewKitchen(groupId: String, template: TicketTemplate?): List<String> = kitchenTicket(
         WorkOrder("preview", "P-0042", 12, "5", listOf(WorkItem("Kopi susu", 2, "", listOf("Es"), groupId), WorkItem("Roti bakar cokelat keju", 1, "kurang manis", emptyList(), groupId))),
         groupId, false, template)
@@ -185,7 +185,7 @@ object TicketBuilder {
         return lines
     }
 
-    /** Fixed sample order for the Setting preview. */
+    /** Fixed sample order for the Pengaturan preview. */
     fun previewReceipt(template: ReceiptTemplate, cashier: String = "Dinda"): List<String> = receipt(
         QrisOrder("preview", "P-0042", "5", "dine_in",
             listOf(QrisItem("Kopi susu", 2, "", listOf(QrisOption("Es", 0)), 18000, 36000), QrisItem("Roti bakar cokelat keju", 1, "kurang manis", emptyList(), 22000, 22000)),

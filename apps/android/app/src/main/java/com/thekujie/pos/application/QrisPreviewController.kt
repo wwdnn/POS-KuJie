@@ -12,7 +12,7 @@ sealed interface QrisView {
 data class QrisPreviewState(val setting: QrisSetting? = null, val loading: Boolean = false)
 
 object QrisPreviewRules {
-    const val MISSING = "Gambar QRIS belum diatur, minta admin mengunggah di Setting"
+    const val MISSING = "Gambar QRIS belum diatur, minta admin mengunggah di Pengaturan"
 
     /** Last known setting wins over a failed refresh (offline keeps the cached image); none known and still loading shows a spinner text. */
     fun view(s: QrisPreviewState): QrisView {

@@ -8,7 +8,7 @@
     <string name="nav_menu">Menu</string>
     <string name="nav_cash">Kas</string>
     <string name="nav_history">Riwayat</string>
-    <string name="nav_settings">Setting</string>
+    <string name="nav_settings">Pengaturan</string>
     <string name="conn_online">Terhubung</string>
     <string name="conn_offline">Offline</string>
     <string name="sync_clean">Sinkron</string>

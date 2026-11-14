@@ -155,7 +155,7 @@ Dokumen ini menetapkan perilaku pengguna dan acceptance criteria. Mockup mengatu
 ### Perilaku
 
 - Setelah login dan gate opening, Android memakai shell landscape tetap dengan header dan sidebar.
-- Sidebar berisi POS, Antrean, Menu, Kas, Riwayat, dan Setting. Halaman aktif terlihat jelas.
+- Sidebar berisi POS, Antrean, Menu, Kas, Riwayat, dan Pengaturan. Halaman aktif terlihat jelas.
 - Header berisi identitas The Kujie, status koneksi, status sync, user, role, dan popover akun.
 - Tablet landscape menjadi target utama. HP landscape untuk UAT tetap menyediakan semua fungsi inti melalui panel responsif dan scroll internal.
 - Portrait menampilkan arahan memutar perangkat, bukan versi operasional kedua.
@@ -286,11 +286,11 @@ Dokumen ini menetapkan perilaku pengguna dan acceptance criteria. Mockup mengatu
 5. Pagination stabil saat data baru masuk dan tidak menduplikasi baris.
 6. Opening dan closing menampilkan actor serta role aktual.
 
-## F15. Setting, user, printer, dan sinkronisasi
+## F15. Pengaturan, user, printer, dan sinkronisasi
 
 ### Perilaku
 
-- Setting memiliki bagian User, Kategori, Grup pengerjaan, Pembulatan, QR meja, QRIS, Template struk, Printer, dan Sinkronisasi.
+- Pengaturan memiliki bagian User, Kategori, Grup pengerjaan, Pembulatan, QR meja, QRIS, Template struk, Printer, dan Sinkronisasi.
 - QR meja (FR120): daftar meja dan QR aktif; admin nonaktif/aktifkan/regenerasi, kasir hanya lihat; QR dapat dicetak atau diunduh.
 - QRIS (FR123): hanya admin mengunggah dan mengganti gambar QRIS; disimpan di media server, rujukan di setting berversi dan beraudit.
 - Template struk (FR124): hanya admin; blok terstruktur (logo, nama kafe, alamat, footer, tampil meja/nama, antrean, kasir, lebar 58/80 mm) dengan pratinjau, bukan editor bebas.

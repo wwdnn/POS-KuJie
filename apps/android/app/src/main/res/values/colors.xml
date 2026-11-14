@@ -286,7 +286,7 @@
     <color name="kh_problem">#647653</color>
     <color name="kh_head_div">#E2E7D8</color>
     <color name="kh_foot_div">#E3E7D9</color>
-    <!-- Setting (mockup .ks-*) -->
+    <!-- Pengaturan (mockup .ks-*) -->
     <color name="ks_nav_bg">#F1F4E9</color>
     <color name="ks_nav_on">#DCECCD</color>
     <color name="ks_nav_text">#405D35</color>

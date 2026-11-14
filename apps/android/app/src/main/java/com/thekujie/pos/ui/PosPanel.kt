@@ -325,9 +325,9 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         val ok = entry.available && entry.active
         val textOnly = cardDp < MIN_CARD_DP
         // Photo, name, price only. Everything else lives in the detail popup opened by tapping the card. One small + stays for quick add.
-        val art = FrameLayout(activity).apply { background = GradientDrawable().apply { setColor(ui.color(R.color.soft)); cornerRadius = ui.px(12).toFloat() } }
+        val art = FrameLayout(activity).apply { background = ui.softBlock(12) }
         // Neutral block: the dish initial in muted ink, no icon.
-        fun placeholder() { if (art.childCount == 0) art.addView(ui.text(ImageSizing.initial(entry.name), 30, R.color.muted, 800, Gravity.CENTER), FrameLayout.LayoutParams(-1, -1)) }
+        fun placeholder() { if (art.childCount == 0) art.addView(ui.text(ImageSizing.initial(entry.name), 24, R.color.muted, 700, Gravity.CENTER).apply { alpha = 0.7f }, FrameLayout.LayoutParams(-1, -1)) }
         if (entry.imageUrl.isNotEmpty()) {
             val photo = ImageView(activity).apply { scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true; outlineProvider = ui.roundOutline(12); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO; if (!ok) alpha = 0.5f }
             art.addView(photo, 0, FrameLayout.LayoutParams(-1, -1))
@@ -436,8 +436,8 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
     private fun lineView(index: Int, line: com.thekujie.pos.domain.PosRules.CartLine): View {
         val imageUrl = controller.state.catalog.items.find { it.id == line.menuId }?.imageUrl.orEmpty()
         val title = ui.row(
-            *(if (imageUrl.isEmpty()) emptyArray() else arrayOf(ui.photoTile(imageUrl, line.name, 48, 48, 12))),
-            ui.text(line.name, 13, R.color.ink, 700).also { it.layoutParams = ui.lp(0, -2, start = if (imageUrl.isEmpty()) 0 else 10, weight = 1f) },
+            ui.photoTile(imageUrl, line.name, 48, 48, 12),
+            ui.text(line.name, 13, R.color.ink, 700).also { it.layoutParams = ui.lp(0, -2, start = 10, weight = 1f) },
             ui.money(ui.rupiah(line.lineTotalRp), 12, R.color.ink, 700),
         )
         val note = listOf(line.optionLabel, line.notes).filter { it.isNotEmpty() }.joinToString(" · ")
@@ -620,7 +620,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
             if (draft.entry.description.isNotBlank()) left.addView(ui.text(draft.entry.description, 12, R.color.muted, lh = 1.4f), ui.lp(-1, -2, top = 0).apply { bottomMargin = ui.px(10) })
             groups.forEachIndexed { i, g -> left.addView(fieldset(g), ui.lp(-1, -2, top = if (i == 0) 0 else 10)) }
             notes.apply {
-                hint = "Catatan untuk dapur / bar"; setText(draft.notes); minLines = 2; gravity = Gravity.TOP
+                hint = "Catatan untuk dapur / bar"; setText(draft.notes); minLines = 1; maxLines = 3; gravity = Gravity.TOP
                 textSize = ui.sp(14); setTextColor(ui.color(R.color.ink)); setHintTextColor(ui.color(R.color.pos_hint))
                 typeface = ui.font(800)
                 background = ui.shape(R.color.paper, R.color.pos_optional_line, 12); setPadding(ui.px(12), ui.px(10), ui.px(12), ui.px(10))

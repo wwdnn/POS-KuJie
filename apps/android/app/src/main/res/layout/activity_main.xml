@@ -37,7 +37,7 @@
                     android:maxLines="1" android:textColor="@color/ink" android:textSize="12sp" />
                 <TextView android:id="@+id/user_role" android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:fontFamily="@font/nunito_400" android:includeFontPadding="false" android:lineHeight="15dp"
-                    android:layout_marginTop="1dp" android:textColor="#5E7450" android:textSize="10sp" />
+                    android:layout_marginTop="1dp" android:textColor="#4F6642" android:textSize="10sp" />
             </LinearLayout>
             <ImageView android:layout_width="14dp" android:layout_height="14dp" android:layout_marginStart="13dp"
                 android:src="@drawable/ic_chevron_down" android:tint="#597447" android:importantForAccessibility="no" />
@@ -50,37 +50,37 @@
         android:gravity="center_horizontal" android:orientation="vertical" android:paddingTop="@dimen/nav_pad" android:paddingBottom="@dimen/nav_pad">
         <LinearLayout android:id="@+id/nav_pos" style="@style/NavItem"
             android:contentDescription="@string/nav_pos">
-            <ImageView android:layout_width="21dp" android:layout_height="21dp"
+            <ImageView android:layout_width="@dimen/nav_icon" android:layout_height="@dimen/nav_icon"
                 android:duplicateParentState="true" android:tint="@color/nav_icon" android:src="@drawable/ic_pos" android:importantForAccessibility="no" />
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:duplicateParentState="true" style="@style/NavLabel" android:text="@string/nav_pos" />
         </LinearLayout>
         <LinearLayout android:id="@+id/nav_queue" style="@style/NavItem"
             android:contentDescription="@string/nav_queue">
-            <ImageView android:layout_width="21dp" android:layout_height="21dp"
+            <ImageView android:layout_width="@dimen/nav_icon" android:layout_height="@dimen/nav_icon"
                 android:duplicateParentState="true" android:tint="@color/nav_icon" android:src="@drawable/ic_queue" android:importantForAccessibility="no" />
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:duplicateParentState="true" style="@style/NavLabel" android:text="@string/nav_queue" />
         </LinearLayout>
         <LinearLayout android:id="@+id/nav_menu" style="@style/NavItem"
             android:contentDescription="@string/nav_menu">
-            <ImageView android:layout_width="21dp" android:layout_height="21dp"
+            <ImageView android:layout_width="@dimen/nav_icon" android:layout_height="@dimen/nav_icon"
                 android:duplicateParentState="true" android:tint="@color/nav_icon" android:src="@drawable/ic_utensils" android:importantForAccessibility="no" />
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:duplicateParentState="true" style="@style/NavLabel" android:text="@string/nav_menu" />
         </LinearLayout>
         <LinearLayout android:id="@+id/nav_cash" style="@style/NavItem"
             android:contentDescription="@string/nav_cash">
-            <ImageView android:layout_width="21dp" android:layout_height="21dp"
+            <ImageView android:layout_width="@dimen/nav_icon" android:layout_height="@dimen/nav_icon"
                 android:duplicateParentState="true" android:tint="@color/nav_icon" android:src="@drawable/ic_wallet" android:importantForAccessibility="no" />
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:duplicateParentState="true" style="@style/NavLabel" android:text="@string/nav_cash" />
         </LinearLayout>
         <LinearLayout android:id="@+id/nav_history" style="@style/NavItem"
             android:contentDescription="@string/nav_history">
-            <ImageView android:layout_width="21dp" android:layout_height="21dp"
+            <ImageView android:layout_width="@dimen/nav_icon" android:layout_height="@dimen/nav_icon"
                 android:duplicateParentState="true" android:tint="@color/nav_icon" android:src="@drawable/ic_history" android:importantForAccessibility="no" />
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:duplicateParentState="true" style="@style/NavLabel" android:text="@string/nav_history" />
         </LinearLayout>
         <LinearLayout android:id="@+id/nav_settings" style="@style/NavItem"
             android:contentDescription="@string/nav_settings">
-            <ImageView android:layout_width="21dp" android:layout_height="21dp"
+            <ImageView android:layout_width="@dimen/nav_icon" android:layout_height="@dimen/nav_icon"
                 android:duplicateParentState="true" android:tint="@color/nav_icon" android:src="@drawable/ic_settings" android:importantForAccessibility="no" />
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:duplicateParentState="true" style="@style/NavLabel" android:text="@string/nav_settings" />
         </LinearLayout>

@@ -136,7 +136,7 @@ enum class Handover { NONE, PRINTING, SENT, MANUAL, CHECK_PAPER, FAILED }
 
 enum class TicketAction { PRINT, REPRINT, BUSY }
 
-/** What Setting > Printer can honestly say about the ECO80BT right now. */
+/** What Pengaturan > Printer can honestly say about the ECO80BT right now. */
 enum class PrinterStatus { NO_BLUETOOTH, BLUETOOTH_OFF, NO_PERMISSION, NOT_PAIRED, READY }
 
 data class PrinterSnapshot(val status: PrinterStatus, val name: String = "", val address: String = "") {

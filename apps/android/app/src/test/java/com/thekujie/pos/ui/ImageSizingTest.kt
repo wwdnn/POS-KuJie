@@ -46,4 +46,17 @@ class ImageSizingTest {
         assertEquals("2", ImageSizing.initial("  2 porsi"))
         assertEquals("•", ImageSizing.initial(" "))
     }
+    @Test fun photoUrlMatchesByMenuIdOnly() {
+        val items = listOf(com.thekujie.pos.domain.MenuEntry("m1", "Kopi", 1, imageUrl = "/media/m1"), com.thekujie.pos.domain.MenuEntry("m2", "Teh", 1))
+        assertEquals("/media/m1", ImageSizing.photoUrl(items, "m1"))
+        assertEquals("", ImageSizing.photoUrl(items, "m2"))   // no photo
+        assertEquals("", ImageSizing.photoUrl(items, "gone")) // deleted menu
+        assertEquals("", ImageSizing.photoUrl(items, ""))     // line without menu_id: never guess by name
+    }
+    @Test fun focusInsetRules() {
+        assertEquals(18 * 2, ImageSizing.labelReachPx(2f)); assertEquals(8, ImageSizing.airBelowPx(2f))   // label line stays above a focused field
+        assertEquals(90, ImageSizing.photoBoxDp(200f))       // short screen floor
+        assertEquals(143, ImageSizing.photoBoxDp(411f))      // ~35% of a 411dp phone
+        assertEquals(150, ImageSizing.photoBoxDp(1000f))     // cap
+    }
 }

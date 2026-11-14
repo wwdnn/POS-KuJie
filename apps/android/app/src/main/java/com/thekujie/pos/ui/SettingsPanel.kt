@@ -27,7 +27,7 @@ import com.thekujie.pos.domain.StaffRole
 import com.thekujie.pos.domain.TicketRules
 import com.thekujie.pos.domain.SyncJobStatus
 
-/** What Setting > Printer needs from the shell: live printer status, a permission prompt, a test print, and the last job. */
+/** What Pengaturan > Printer needs from the shell: live printer status, a permission prompt, a test print, and the last job. */
 class PrinterHooks(
     val snapshot: () -> com.thekujie.pos.domain.PrinterSnapshot,
     val requestPermission: () -> Unit,
@@ -38,7 +38,7 @@ class PrinterHooks(
     val printTableQr: (String, String) -> Unit = { _, _ -> },
 )
 
-/** Setting screen, following mockup `.ks-*`: section rail plus one focused operational panel. */
+/** Pengaturan screen, following mockup `.ks-*`: section rail plus one focused operational panel. */
 class SettingsPanel(
     private val activity: Activity,
     private val controller: SettingsController,
@@ -104,9 +104,9 @@ class SettingsPanel(
         host.addView(dynamic, FrameLayout.LayoutParams(-1, -1))
     }
 
-    private fun header() = if (short) ui.row(ui.text("Setting", 22, R.color.ink, 900, lh = 1.2f)) else ui.row(
+    private fun header() = if (short) ui.row(ui.text("Pengaturan", 22, R.color.ink, 900, lh = 1.2f)) else ui.row(
         ui.icon(R.drawable.ic_settings, R.color.leaf, 21).apply { background = ui.shape(R.color.ks_icon_bg, radius = 13); setPadding(ui.px(11), ui.px(11), ui.px(11), ui.px(11)); layoutParams = ui.lp(ui.px(43), ui.px(43)) },
-        ui.column(ui.text("Setting", 24, R.color.ink, 900), ui.text("Atur operasional kasir dari satu tempat", 11, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 3) }).also { it.layoutParams = ui.lp(0, -2, start = 11, weight = 1f) },
+        ui.column(ui.text("Pengaturan", 24, R.color.ink, 900), ui.text("Atur operasional kasir dari satu tempat", 11, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 3) }).also { it.layoutParams = ui.lp(0, -2, start = 11, weight = 1f) },
     )
 
     private data class Section(val value: SettingsSection, val label: String, val icon: Int)
@@ -143,7 +143,7 @@ class SettingsPanel(
 
     private fun content(state: SettingsState): View {
         if (!state.loaded) return panel("Memuat setting…", ui.text("Mengambil data operasional dari server.", 12, R.color.muted))
-        if (state.error.isNotEmpty()) return panel("Setting tidak dapat dimuat", ui.column(
+        if (state.error.isNotEmpty()) return panel("Pengaturan tidak dapat dimuat", ui.column(
             ui.text(state.error, 12, R.color.error),
             ui.button("Coba lagi", 12, R.color.paper, R.color.leaf, radius = 11, padH = 17, padV = 10) { controller.load() }.also { it.layoutParams = ui.lp(-2, ui.px(48), top = 16) },
         ))

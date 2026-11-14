@@ -26,6 +26,7 @@ class HistoryPanel(
     private val activity: Activity, private val controller: HistoryController, private val host: FrameLayout, private val actions: PrintActions,
     private val printJobs: () -> List<PrintJob> = { emptyList() },
     private val isAdmin: () -> Boolean = { false },
+    private val photoOf: (String) -> String = { "" },
 ) {
     private val ui = PosUi(activity)
     private val dynamic = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
@@ -233,7 +234,8 @@ class HistoryPanel(
             val note = (i.options.map { it.name } + listOfNotNull(i.notes.takeIf { it.isNotBlank() })).joinToString(" · ")
             lines.addView(ui.column(
                 ui.row(
-                    ui.text("${i.quantity}×", 12, R.color.kh_qty_text, 700, Gravity.CENTER).apply { background = ui.shape(R.color.kh_qty_bg, radius = 7); minWidth = ui.px(28); minHeight = ui.px(27) },
+                    ui.photoTile(photoOf(i.menuId), i.name, 40, 40, 10).also { it.layoutParams = ui.lp(ui.px(40), ui.px(40)) },
+                    ui.text("${i.quantity}×", 12, R.color.kh_qty_text, 700, Gravity.CENTER).apply { background = ui.shape(R.color.kh_qty_bg, radius = 7); minWidth = ui.px(28); minHeight = ui.px(27); layoutParams = ui.lp(-2, -2, start = 9) },
                     ui.column(*listOfNotNull(ui.text(i.name, 12, R.color.ink, 700, lh = 1.4f), if (note.isEmpty()) null else ui.text(note, 11, R.color.kh_small, lh = 1.5f).also { it.layoutParams = ui.lp(-1, -2, top = 5) }).toTypedArray())
                         .also { it.layoutParams = ui.lp(0, -2, start = 9, weight = 1f); it.setPadding(0, ui.px(4), 0, 0) },
                     ui.money(ui.rupiah(i.lineTotalRp), 12, R.color.ink, 800).also { it.layoutParams = ui.lp(-2, -2, start = 9) },

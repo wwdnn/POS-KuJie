@@ -140,7 +140,7 @@ interface QuarantineRepository {
     fun resolve(actionId: String, decision: String, note: String)
 }
 
-/** Admin-only Setting writes. Failures throw; a stale version throws [com.thekujie.pos.domain.VersionConflict]. */
+/** Admin-only Pengaturan writes. Failures throw; a stale version throws [com.thekujie.pos.domain.VersionConflict]. */
 interface SettingsAdminRepository {
     fun users(): List<ManagedUser>
     fun createUser(id: String, username: String, name: String, role: StaffRole, password: String)

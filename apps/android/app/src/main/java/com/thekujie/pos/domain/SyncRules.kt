@@ -65,7 +65,7 @@ object WorkRules {
         groups.isNotEmpty() && groups.all { it.done }
 }
 
-/** One row of Setting > Sinkronisasi (mockup `syncJobs`): a local action and where it stands. */
+/** One row of Pengaturan > Sinkronisasi (mockup `syncJobs`): a local action and where it stands. */
 enum class SyncJobStatus(val label: String) { WAITING("Menunggu"), DONE("Berhasil"), CONFLICT("Konflik") }
 
 data class SyncJob(val ref: String, val reason: String, val amountRp: Long, val status: SyncJobStatus)

@@ -66,7 +66,7 @@ internal fun LocalOrder.toWorkOrder(): WorkOrder {
         WorkItem(
             row.getString("name"), row.getInt("quantity"), row.optString("notes"),
             if (options == null) emptyList() else (0 until options.length()).map { options.getJSONObject(it).getString("name") },
-            row.optString("work_group_id"),
+            row.optString("work_group_id"), row.optString("menu_id"),
         )
     }
     return WorkOrder(id, code, queueNumber, tableName, items, serviceType, customerLabel)

@@ -32,7 +32,7 @@ import java.util.Locale
  * (no scaling), Nunito bundled in res/font like the mockup's font.
  */
 class PosUi(val context: Context) {
-    private val density = context.resources.displayMetrics.density
+    val density = context.resources.displayMetrics.density
     private val money = NumberFormat.getCurrencyInstance(Locale.forLanguageTag("id-ID")).apply { maximumFractionDigits = 0 }
 
     fun px(dp: Number) = (dp.toFloat() * density).toInt()
@@ -183,13 +183,26 @@ class PosUi(val context: Context) {
             if (last?.tag == FOOTER_TAG) {
                 g.removeView(last)
                 (last.layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin = 0
-                lifted = FrameLayout(context).apply { setPadding(g.paddingLeft, px(8), g.paddingRight, px(14)); addView(last, FrameLayout.LayoutParams(-1, -2)) }
-                g.setPadding(g.paddingLeft, g.paddingTop, g.paddingRight, px(8))
+                lifted = FrameLayout(context).apply { setPadding(g.paddingLeft, px(4), g.paddingRight, px(6)); addView(last, FrameLayout.LayoutParams(-1, -2)) }
+                g.setPadding(g.paddingLeft, g.paddingTop, g.paddingRight, px(18))
             }
         }
-        val body = if (scroll) ScrollView(context).apply { isVerticalScrollBarEnabled = true; scrollBarStyle = View.SCROLLBARS_OUTSIDE_OVERLAY; isVerticalFadingEdgeEnabled = false; addView(content) } else content
+        // Shared rule: breathing room under the last field so the pinned footer divider never touches it.
+        if (pinned != null && scroll) content.setPadding(content.paddingLeft, content.paddingTop, content.paddingRight, maxOf(content.paddingBottom, px(14)))
+        val body = if (scroll) object : ScrollView(context) {
+            // Typing makes EditText re-reveal its caret rect; inflate every reveal so label above and air below survive each keystroke.
+            override fun requestChildRectangleOnScreen(child: View, rect: android.graphics.Rect, immediate: Boolean): Boolean {
+                (findFocus() as? EditText)?.let { f ->
+                    // Reveal the whole field (not just the caret) plus its label above and air below.
+                    rect.set(0, 0, f.width, f.height); offsetDescendantRectToMyCoords(f, rect)
+                    rect.top -= ImageSizing.labelReachPx(density); rect.bottom += ImageSizing.airBelowPx(density)
+                    return super.requestChildRectangleOnScreen(getChildAt(0), rect.also { r -> r.offset(-getChildAt(0).left, -getChildAt(0).top) }, immediate)
+                }
+                return super.requestChildRectangleOnScreen(child, rect, immediate)
+            }
+        }.apply { isVerticalScrollBarEnabled = true; scrollBarStyle = View.SCROLLBARS_OUTSIDE_OVERLAY; isVerticalFadingEdgeEnabled = false; addView(content) } else content
         val footer = (pinned ?: lifted)?.let { column(View(context).apply { setBackgroundColor(color(R.color.pos_cart_line)) }.also { v -> v.layoutParams = lp(-1, 1) }, it) }
-        setContentView(DialogFrame(context, header, body, footer, px(12), px(64)).apply {
+        setContentView(DialogFrame(context, header, body, footer, px(20), px(64)).apply {
             background = shape(R.color.paper, radius = 25); outlineProvider = roundOutline(25); clipToOutline = true
         })
         window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
@@ -202,7 +215,7 @@ class PosUi(val context: Context) {
 
     /** Right-aligned action row for a dialog footer: secondary first (left), primary last (right), 8dp apart. */
     /** Scrolls the dialog body to [field] and focuses it: the first invalid field must never stay below the fold. */
-    fun reveal(field: View) { field.requestFocus(); field.post { field.requestRectangleOnScreen(android.graphics.Rect(0, 0, field.width, field.height)) } }
+    fun reveal(field: View) { field.requestFocus(); field.post { field.requestRectangleOnScreen(android.graphics.Rect(0, -ImageSizing.labelReachPx(density), field.width, field.height + ImageSizing.airBelowPx(density))) } }
 
     fun footer(vararg actions: View): View = row(*actions.mapIndexed { i, v -> v.also { it.layoutParams = lp(-2, px(48), start = if (i == 0) 0 else 8) } }.toTypedArray(), gravity = Gravity.END or Gravity.CENTER_VERTICAL)
         .apply { setPadding(px(22), px(8), px(22), px(14)) }
@@ -236,7 +249,7 @@ class PosUi(val context: Context) {
             body.layout(0, y, r - l, y + body.measuredHeight); y += body.measuredHeight
             footer?.layout(0, y, r - l, y + footer.measuredHeight)
             // Shared keyboard rule: whenever the frame resizes, the focused field scrolls into the body above the keyboard, with 44dp above it so its label stays visible.
-            postDelayed({ (findFocus() as? EditText)?.let { f -> f.requestRectangleOnScreen(android.graphics.Rect(0, -(resources.displayMetrics.density * 44).toInt(), f.width, f.height), true) } }, 120) // after the framework's own focus scroll
+            postDelayed({ (findFocus() as? EditText)?.let { f -> f.requestRectangleOnScreen(android.graphics.Rect(0, -ImageSizing.labelReachPx(resources.displayMetrics.density), f.width, f.height + ImageSizing.airBelowPx(resources.displayMetrics.density)), true) } }, 120) // after the framework's own focus scroll
         }
     }
 
@@ -308,9 +321,12 @@ class PosUi(val context: Context) {
     }
 
     /** Small photo tile (CENTER_CROP, rounded clip); no photo or a failed load shows the dish initial on a soft block, never an icon. */
+    /** No-photo block: soft green fading to cream, so it sits quietly beside real photos. */
+    fun softBlock(radius: Int) = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(color(R.color.soft), color(R.color.cream))).apply { cornerRadius = px(radius).toFloat() }
+
     fun photoTile(imageUrl: String, name: String, wDp: Int, hDp: Int, radius: Int): View {
-        val tile = FrameLayout(context).apply { layoutParams = lp(if (wDp > 0) px(wDp) else -1, px(hDp)); background = shape(R.color.soft, radius = radius) }
-        fun fallback() { if (tile.childCount == 0) tile.addView(text(ImageSizing.initial(name), hDp / 2.4f, R.color.muted, 800, Gravity.CENTER), FrameLayout.LayoutParams(-1, -1)) }
+        val tile = FrameLayout(context).apply { layoutParams = lp(if (wDp > 0) px(wDp) else -1, px(hDp)); background = softBlock(radius) }
+        fun fallback() { if (tile.childCount == 0) tile.addView(text(ImageSizing.initial(name), hDp / 2.8f, R.color.muted, 700, Gravity.CENTER).apply { alpha = 0.7f }, FrameLayout.LayoutParams(-1, -1)) }
         if (imageUrl.isEmpty()) { fallback(); return tile }
         val img = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true; outlineProvider = roundOutline(radius) }
         tile.addView(img, FrameLayout.LayoutParams(-1, -1))

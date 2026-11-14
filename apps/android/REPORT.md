@@ -553,3 +553,15 @@ Bukti: `~/.hermes/cache/scratch/redesignB/` (di luar repo). HP RR8RC0EWJ4R 1080x
 - 5 Antrean: kartu "Pesanan masuk" lebar penuh paling atas, hanya pesanan langsung, satu baris per pesanan, tombol "Reserve (n)" membuka popup daftar reserve (aksi konfirmasi dapur/lepas/periksa tetap), "Pembayaran terlambat" dan "Segarkan". Bukti `40-antrean`, `41-reserve`. Kartu di atas membuat daftar antrean di bawah lipatan layar (perlu scroll).
 - 8 Urutan dihapus dari form; `MenuAdminRules.withAutoOrder` (maks kategori + 1) dipanggil di `saveMenu`; tes `RedesignBTest`. Server menerima `display_order` dari payload.
 - 9 Foto: tombol "Ganti foto"/"Tambah foto" 48dp di dalam kotak foto (`62-edit-scrolled`). Picker sistem berhasil dibuka dan diisi di HP lewat DocumentsUI (`13-sys-picker`, `14-after-pick`).
+
+## Redesign C
+
+Bukti: `~/.hermes/cache/scratch/redesignC/` (di luar repo). Gate: `testDebugUnitTest lintDebug assembleRelease` rc=0.
+
+- Antrean (`QueuePanel.kt`): layar pendek (<480dp) memakai header papan 30dp, baris 34-48dp, kartu "Pesanan masuk" satu permukaan tanpa paginasi footer (halaman di header), Segarkan ikon 48dp, aksi sekunder ringan. Kartu ~370px (sebelumnya ~640px); 2 baris penuh + baris ke-3 terpotong tepi (`99-antrean-final.png`). Baris belum 72px (pitch ~99px). Frame pertama gfxinfo tidak diukur ulang bersih (sampel 7 frame, p50 24ms, p90 113ms).
+- Dialog + keyboard (`PosViews.kt` ScrollView `requestChildRectangleOnScreen`, `ImageSizing.labelReachPx/airBelowPx`): label + teks + footer terlihat di dialog catatan POS (`82-note-kb.png`) dan Kas (`93-kas-kb.png`), jarak ke pembatas masih ~6-10px. Dialog lain (Kategori, Refund, Catat masalah, Kuota, Closing) TIDAK diketik ulang di HP; berbagi mekanisme `PosUi.dialog`.
+- Form menu (`MenuEditors.kt`): buka di atas, foto maks 35% tinggi layar (`photoBoxDp`), tombol X dihapus (satu jalur Batal), zona Nonaktifkan dipisah garis, placeholder italik, tanpa field Urutan.
+- POS: "Setting" -> "Pengaturan" semua tempat; status bar ditint `#E4F2D2`; rail padding 6dp + gap 2dp, ikon nav 22/28dp; placeholder tile gradasi lembut + inisial redup; kontras teks hint rail #4F6642 (4.9:1 di atas #E4F2D2 diperkirakan).
+- Ikon: utensils disederhanakan (garpu + sendok).
+- Foto: thumbnail menu di keranjang, detail antrean (`menu_id` -> katalog lokal), Riwayat detail (`97-riwayat-detail.png`). `menu_id` dibaca dari payload; tanpa id tidak ditebak.
+- Tes JVM: `ImageSizingTest` (photoUrl, inset).

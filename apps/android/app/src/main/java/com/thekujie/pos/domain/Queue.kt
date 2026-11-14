@@ -1,6 +1,6 @@
 package com.thekujie.pos.domain
 
-data class QueueItem(val name: String, val quantity: Int, val made: Int, val note: String)
+data class QueueItem(val name: String, val quantity: Int, val made: Int, val note: String, val menuId: String = "")
 
 data class QueueGroup(val progress: WorkGroupProgress, val items: List<QueueItem>) {
     val name: String get() = progress.groupName
@@ -44,7 +44,7 @@ object QueueRules {
             var left = named.producedQty
             QueueGroup(named, items.map { item ->
                 val made = minOf(left, item.quantity).also { left -= it }
-                QueueItem(item.name, item.quantity, made, (item.options + listOfNotNull(item.notes.takeIf { it.isNotBlank() })).joinToString(" · ").ifBlank { "Reguler" })
+                QueueItem(item.name, item.quantity, made, (item.options + listOfNotNull(item.notes.takeIf { it.isNotBlank() })).joinToString(" · ").ifBlank { "Reguler" }, item.menuId)
             })
         }
         return QueueEntry(order, groups.sortedBy { groupOrder.indexOf(it.progress.groupId).let { i -> if (i < 0) 99 else i } })

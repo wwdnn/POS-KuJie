@@ -184,9 +184,9 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
         // side panel (live preview)
         val pName = ui.text(d.name.ifBlank { "Nama menu" }, 14, if (d.name.isBlank()) R.color.pos_hint else R.color.ink, 900, lh = 1.2f).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }
         val pPrice = ui.money(ui.rupiah(d.priceRp), 14, R.color.menu_price, 800, lh = 1.2f)
-        val pDesc = ui.text(d.description.ifBlank { "Deskripsi singkat tampil di sini." }, 11, if (d.description.isBlank()) R.color.pos_hint else R.color.muted, lh = 1.25f).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }
+        val pDesc = ui.text(d.description.ifBlank { "Deskripsi singkat tampil di sini." }, 11, if (d.description.isBlank()) R.color.pos_hint else R.color.muted, lh = 1.25f).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END; if (d.description.isBlank()) setTypeface(typeface, android.graphics.Typeface.ITALIC) }
         fun live() { pName.text = name.text.toString().ifBlank { "Nama menu" }; pName.setTextColor(ui.color(if (name.text.isBlank()) R.color.pos_hint else R.color.ink))
-            pPrice.text = ui.rupiah(digits()); val ds = desc.text.toString(); pDesc.text = ds.ifBlank { "Deskripsi singkat tampil di sini." }; pDesc.setTextColor(ui.color(if (ds.isBlank()) R.color.pos_hint else R.color.muted)) }
+            pPrice.text = ui.rupiah(digits()); val ds = desc.text.toString(); pDesc.text = ds.ifBlank { "Deskripsi singkat tampil di sini." }; pDesc.setTextColor(ui.color(if (ds.isBlank()) R.color.pos_hint else R.color.muted)); pDesc.setTypeface(null, if (ds.isBlank()) android.graphics.Typeface.ITALIC else android.graphics.Typeface.NORMAL) }
         val icon = ui.photoTile(d.imageUrl, d.name, 44, 44, 12)
         val toggle = if (d.isNew) null else btn(if (d.active) "Nonaktifkan menu" else "Aktifkan menu", false) { capture(); state.catalog.items.find { it.id == d.id }?.let(controller::askActive) }
             ?.also { v -> ((v as ViewGroup).getChildAt(v.childCount - 1) as TextView).setTextColor(ui.color(R.color.menu_deactivate)); v.background = null; v.layoutParams = ui.lp(-1, ui.px(48), top = 2) }
@@ -210,7 +210,8 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
         val side = ui.column(head, pDesc.also { it.layoutParams = ui.lp(-1, -2, top = 6) },
             errorLine(state.formError).also { it.layoutParams = ui.lp(-1, -2, top = 8) }, reason, actions.also { it.layoutParams = ui.lp(-1, -2, top = 4) })
             .apply { background = ui.shape(R.color.pos_side_bg, R.color.cash_aside_line, 17); setPadding(ui.px(12), ui.px(12), ui.px(12), ui.px(10)); layoutParams = ui.lp(ui.px(212), -2, start = 8) }
-        toggle?.let { side.addView(it) }
+        // Separate danger zone: hairline + 14dp gap below Simpan; the tap opens a confirm dialog before anything changes.
+        toggle?.let { side.addView(View(activity).apply { setBackgroundColor(ui.color(R.color.cash_aside_line)) }, ui.lp(-1, 1, top = 14)); side.addView(it.also { v -> v.layoutParams = ui.lp(-1, ui.px(48), top = 4) }) }
         // left column
         val segment = ui.row(segmentButton("Informasi menu", tab == "info") { capture(); controller.tab("info") },
             segmentButton("Pilihan ${d.optionGroupIds.size}", tab == "choices") { capture(); controller.tab("choices") }).apply { background = ui.shape(R.color.menu_filter_bg, radius = 14) }
@@ -250,10 +251,10 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
             val pick = btn(if (has) "Ganti foto" else "Tambah foto", false) { capture(); controller.gallery() }.also { it.layoutParams = FrameLayout.LayoutParams(-2, ui.px(48), if (has) Gravity.BOTTOM or Gravity.END else Gravity.CENTER).apply { if (has) { marginEnd = ui.px(8); bottomMargin = ui.px(8) } } }
             val photo = FrameLayout(activity).apply {
                 background = ui.shape(R.color.soft, R.color.line, 14)
-                if (has) addView(ui.photoTile(d.imageUrl, d.name, 0, 150, 14), FrameLayout.LayoutParams(-1, -1))
+                if (has) addView(ui.photoTile(d.imageUrl, d.name, 0, ImageSizing.photoBoxDp(activity.resources.displayMetrics.heightPixels / ui.density), 14), FrameLayout.LayoutParams(-1, -1))
                 addView(pick)
             }
-            content.addView(lab("Foto menu", false), ui.lp(-1, -2, top = 12)); content.addView(photo, ui.lp(-1, ui.px(150), top = 4))
+            content.addView(lab("Foto menu", false), ui.lp(-1, -2, top = 12)); content.addView(photo, ui.lp(-1, ui.px(ImageSizing.photoBoxDp(activity.resources.displayMetrics.heightPixels / ui.density)), top = 4))
             watch(name) { live(); validate(); nameErr.visibility = View.GONE }; watch(price) { live(); validate(); priceErr.visibility = View.GONE }; watch(desc) { live() }
             // keyboard up: hide the tab only; labels stay so the focused field keeps its label (the dialog frame scrolls it into view); no re-parenting keeps the keyboard.
             arrange = { c ->
@@ -280,12 +281,14 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
         firstInvalid = { if (tab != "info") null else if (name.text.isBlank()) name else if (digits() <= 0) price else null }
         validate()
         content.setPadding(0, 0, 0, ui.px(8))
-        val scroll = android.widget.ScrollView(activity).apply { isVerticalScrollBarEnabled = true; isScrollbarFadingEnabled = false; scrollBarSize = ui.px(4); isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(ui.px(8)); addView(content); setPadding(ui.px(16), ui.px(4), ui.px(8), 0); clipToPadding = false; layoutParams = ui.lp(-1, 0, weight = 1f) }
+        val scroll = android.widget.ScrollView(activity).apply {
+            viewTreeObserver.addOnGlobalFocusChangeListener { _, f -> if (f is android.widget.EditText) f.post { f.requestRectangleOnScreen(android.graphics.Rect(0, -ImageSizing.labelReachPx(ui.density), f.width, f.height + ImageSizing.labelReachPx(ui.density) / 2), false) } }
+            post { scrollTo(0, 0) }
+            isVerticalScrollBarEnabled = true; isScrollbarFadingEnabled = false; scrollBarSize = ui.px(4); isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(ui.px(8)); addView(content); setPadding(ui.px(16), ui.px(4), ui.px(8), 0); clipToPadding = false; layoutParams = ui.lp(-1, 0, weight = 1f) }
         val left = ui.column(scroll).apply { layoutParams = ui.lp(0, -1, weight = 1f) }
         val bodyRow = ui.row(left, side, gravity = Gravity.TOP).apply { setPadding(0, ui.px(8), ui.px(16), ui.px(12)) }
         val header = ui.row(ui.text(if (d.isNew) "Buat menu baru" else d.name.ifBlank { "Ubah menu" }, 20, R.color.ink, 900, lh = 1.2f).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
-            ui.text("×", 24, R.color.ink, 400, Gravity.CENTER).apply { background = ui.shape(R.color.soft, radius = 24).also { it.shape = android.graphics.drawable.GradientDrawable.OVAL }; contentDescription = "Tutup"; isClickable = true; setOnClickListener { controller.closeEditor() }; layoutParams = ui.lp(ui.px(48), ui.px(48)) },
-            gravity = Gravity.CENTER_VERTICAL).apply { setPadding(ui.px(20), ui.px(4), ui.px(12), ui.px(4)); minimumHeight = ui.px(56); background = BottomLine() }
+            gravity = Gravity.CENTER_VERTICAL).apply { setPadding(ui.px(20), ui.px(4), ui.px(20), ui.px(4)); minimumHeight = ui.px(56); background = BottomLine() }
         return Dialog(activity).apply {
             requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
             setContentView(EditorFrame(activity, header, bodyRow, ui.px(12), ui.px(330)) { c -> arrange(c); for (i in 0 until side.childCount) side.getChildAt(i).visibility = if (!c || side.getChildAt(i) === actions) View.VISIBLE else View.GONE

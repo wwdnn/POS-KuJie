@@ -289,7 +289,7 @@ class MainActivity : Activity() {
         val clock = DateTimeFormatter.ofPattern("HH:mm")
         val queueController = WorkQueueController(repositories.fulfillment, repositories.orders, repositories.payments, { LocalTime.now().format(clock) }, executor.runner())
         val services = printing ?: return
-        val panel = QueuePanel(this, queueController, findViewById<FrameLayout>(R.id.queue_host), services.controller, printActions ?: return) { controller.state.staff?.name.orEmpty() }
+        val panel = QueuePanel(this, queueController, findViewById<FrameLayout>(R.id.queue_host), services.controller, printActions ?: return, { controller.state.staff?.name.orEmpty() }, { id -> ImageSizing.photoUrl(posController?.state?.catalog?.items.orEmpty(), id) })
         panel.renderPrint(printState)
         this.queueController = queueController; queue = panel
         (pendingOrder ?: intent?.getStringExtra(OrderWatch.EXTRA_ORDER))?.let { pendingOrder = null; queueController.focus(it) }
@@ -325,7 +325,7 @@ class MainActivity : Activity() {
         if (history != null) return reshow("history").let { if (it) history?.start() }
         live.add("history")
         val historyController = HistoryController(PosServices.repositories(this).history, executor.runner())
-        val panel = HistoryPanel(this, historyController, findViewById<FrameLayout>(R.id.history_host), printActions ?: return, { printState.jobs }, { controller.state.staff?.role == StaffRole.ADMIN })
+        val panel = HistoryPanel(this, historyController, findViewById<FrameLayout>(R.id.history_host), printActions ?: return, { printState.jobs }, { controller.state.staff?.role == StaffRole.ADMIN }, { id -> ImageSizing.photoUrl(posController?.state?.catalog?.items.orEmpty(), id) })
         this.historyController = historyController; history = panel
         bindLive("history", historyController, panel::render)
         panel.start()
@@ -418,7 +418,7 @@ class MainActivity : Activity() {
         }
     }
 
-    /** FR94/FR96: offline or unsent data is always visible in the header; tap opens Setting > Sinkronisasi. */
+    /** FR94/FR96: offline or unsent data is always visible in the header; tap opens Pengaturan > Sinkronisasi. */
     private fun renderChip(state: ShellState) {
         val chip = findViewById<TextView>(R.id.sync_chip)
         val text = when {
