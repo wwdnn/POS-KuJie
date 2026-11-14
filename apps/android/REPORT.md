@@ -495,3 +495,15 @@ Harness: `~/.hermes/cache/scratch/hv2.py` (dump retry 4x + fallback `/dev/tty`, 
 - Belum/perlu keputusan: order `reserve` status `awaiting_kitchen`/`reserve_paid` tetap ber-notifikasi TABLE_ORDER hanya bila source=table; ketuk notifikasi pesanan meja biasa (bukan klaim) tujuan belum ke Antrean-detail pesanan itu (hanya tab Antrean). Izin POST_NOTIFICATIONS ditolak tidak diuji di HP.
 
 Gate: `testDebugUnitTest lintDebug assembleRelease` rc=0 (BUILD SUCCESSFUL).
+
+## Putaran notifikasi (2026-11-14)
+Bukti: ~/.hermes/cache/scratch/proof2/ (shade + hasil ketuk), build fast, server dev 8081.
+
+| Item | Status | Bukti |
+|---|---|---|
+| A. Ketuk "Pesanan baru dari meja" membuka pesanan terkait | Terverifikasi: P-00040 (meja 1, klaim bayar) di background -> ketuk -> dialog "QRIS · Meja 1" P-00040. Ringkasan >3 pending tetap hanya tab Antrean (tanpa EXTRA_ORDER). Pesanan meja belum dibayar (P-00038, awaiting_payment) tidak punya kartu/dialog di Antrean: focus tidak membuka apa pun selain tab Antrean | table_tap.png |
+| B. Reserve menunggu dapur | Terverifikasi: `OrderAlertKind.KITCHEN_RESERVE`, aturan di OrderAlertRules (service_type=reserve, source=table karena tanpa customerLabel; hanya awaiting_kitchen; klaim reserve tetap PAYMENT_CLAIM). Notif "Reserve menunggu dapur" / P-00039, satu per order, dedup ledger. Ketuk -> dialog "Konfirmasi dapur · P-00039" (Controllers.applyFocus -> openReserve). Tes JVM `reserveAwaitingKitchenAlertsOnceAsKitchen` | reserve_shade.png, reserve_tap.png |
+| C. setSingleLine/oneLine pada baris Riwayat/Kas | DIREVERT, memburuk. Piksel identik (diff hanya status bar). coldtabs 6x max frame ms median/max sebelum -> sesudah: Antrean 183/199 -> 186/209, Menu 188/209 -> 196/221, Kas 200/295 -> 271/284, Riwayat 244/255 -> 323/368. Elevation/outline clip tidak dicoba (clip diperlukan untuk sudut bulat; mematikannya mengubah tampilan) | Riwayat_before/after.png |
+| Bayar 8x (pay.py, build notifikasi) | max ms: 50.2, 36.5, 27.9, 33.9, 28.5, 31.4, 35.2, 36.0 (median 34.5, max 50.2); >50ms total 1 | - |
+
+Gate: `testDebugUnitTest lintDebug assembleRelease` rc=0. Tab pertama <100ms tetap tidak tercapai.

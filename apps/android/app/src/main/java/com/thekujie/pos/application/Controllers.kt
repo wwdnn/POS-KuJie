@@ -627,8 +627,10 @@ class WorkQueueController(
         val id = focusId ?: return
         val s = state
         val waiting = (s.incoming + s.reserves).firstOrNull { it.id == id && it.orderStatus == "awaiting_verification" }
+        val kitchen = s.reserves.firstOrNull { it.id == id && it.orderStatus == "awaiting_kitchen" }
         when {
             waiting != null -> { focusId = null; openVerify(waiting) }
+            kitchen != null -> { focusId = null; openReserve(kitchen) }
             s.entries.any { it.order.id == id } -> { focusId = null; select(id) }
         }
     }

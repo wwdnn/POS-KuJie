@@ -62,6 +62,14 @@ class OrderAlertsTest {
         assertEquals(0, OrderAlertRules.detect(listOf(table("a", "queued", known = true)), false, Ledger()).size)
     }
 
+    @Test fun reserveAwaitingKitchenAlertsOnceAsKitchen() {
+        val ledger = Ledger(); val r = table("r").copy(tableName = null, serviceType = "reserve")
+        assertEquals(listOf(OrderAlertKind.KITCHEN_RESERVE), OrderAlertRules.detect(listOf(r.copy(orderStatus = "awaiting_kitchen")), false, ledger).map { it.kind })
+        assertEquals(0, OrderAlertRules.detect(listOf(r.copy(orderStatus = "awaiting_kitchen")), false, ledger).size)
+        assertEquals(0, OrderAlertRules.detect(listOf(r.copy(orderStatus = "awaiting_payment")), false, ledger).size)
+        assertEquals(0, OrderAlertRules.detect(listOf(r.copy(orderStatus = "awaiting_kitchen", known = true)), true, Ledger()).size) // bootstrap silent
+    }
+
     @Test fun deadOrdersAreSilent() {
         assertEquals(0, OrderAlertRules.detect(listOf(table("a", "expired"), table("b", "cancelled")), false, Ledger()).size)
     }

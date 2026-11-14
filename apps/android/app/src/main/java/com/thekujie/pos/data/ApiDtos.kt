@@ -102,7 +102,7 @@ object ApiParsers {
             .filter { it.getString("type") == "order.upsert" }
             .map { it.getJSONObject("data") }
         val orders = raw.map { order(it, now) }
-        val signals = raw.zip(orders) { json, o -> com.thekujie.pos.domain.OrderSignal(o.id, o.code, json.optString("source"), o.orderStatus, o.tableName, o.customerLabel) }
+        val signals = raw.zip(orders) { json, o -> com.thekujie.pos.domain.OrderSignal(o.id, o.code, json.optString("source"), o.orderStatus, o.tableName, o.customerLabel, serviceType = o.serviceType) }
         val templates = (0 until changes.length()).map { changes.getJSONObject(it) }
             .filter { it.getString("type") == "ticket_template.upsert" }
             .mapNotNull { runCatching { TicketJson.parse(it.getJSONObject("data")) }.getOrNull() }

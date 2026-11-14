@@ -1,9 +1,9 @@
 package com.thekujie.pos.domain
 
 /** FR121: what the cashier is told about. Counter/manual orders are made by staff, so they never alert. */
-enum class OrderAlertKind(val key: String) { TABLE_ORDER("table_order"), PAYMENT_CLAIM("payment_claim") }
+enum class OrderAlertKind(val key: String) { TABLE_ORDER("table_order"), PAYMENT_CLAIM("payment_claim"), KITCHEN_RESERVE("kitchen_reserve") }
 
-data class OrderSignal(val orderId: String, val code: String, val source: String, val orderStatus: String, val tableName: String?, val customerLabel: String, val known: Boolean = false)
+data class OrderSignal(val orderId: String, val code: String, val source: String, val orderStatus: String, val tableName: String?, val customerLabel: String, val known: Boolean = false, val serviceType: String = "")
 
 /** [count] > 1: one summary notification ("N pesanan baru") instead of one per order. */
 data class OrderAlert(val orderId: String, val code: String, val kind: OrderAlertKind, val tableName: String?, val count: Int = 1)
@@ -30,6 +30,8 @@ object OrderAlertRules {
 
     private fun kinds(s: OrderSignal): List<OrderAlertKind> = when {
         origin(s) != "table" || s.orderStatus == "expired" || s.orderStatus == "cancelled" -> emptyList()
+        // Reserve has no table: the kitchen must confirm stock first; a later claim is still a claim.
+        s.serviceType == "reserve" -> when (s.orderStatus) { "awaiting_kitchen" -> listOf(OrderAlertKind.KITCHEN_RESERVE); "awaiting_verification" -> listOf(OrderAlertKind.PAYMENT_CLAIM); else -> emptyList() }
         s.orderStatus == "awaiting_verification" -> listOf(OrderAlertKind.TABLE_ORDER, OrderAlertKind.PAYMENT_CLAIM)
         else -> listOf(OrderAlertKind.TABLE_ORDER)
     }

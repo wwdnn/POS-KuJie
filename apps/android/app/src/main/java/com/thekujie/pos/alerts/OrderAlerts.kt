@@ -74,13 +74,13 @@ class OrderNotifier(private val context: Context) : AlertNotifier {
         OrderWatch.ensureChannels(context)
         val summary = alert.count > 1
         val claim = !summary && alert.kind == OrderAlertKind.PAYMENT_CLAIM
-        // Claim opens that order in Antrean (payment popup); table order opens Antrean (summary: no single order).
+        // Tap opens that order (payment popup, kitchen confirm dialog, or selected row); summary has no single order: Antrean only.
         val target = Intent(context, MainActivity::class.java).putExtra(OrderWatch.EXTRA_OPEN, "QUEUE").apply { if (!summary) putExtra(OrderWatch.EXTRA_ORDER, alert.orderId) }
         target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         val id = (alert.orderId + alert.kind.key).hashCode()
         val tap = PendingIntent.getActivity(context, id, target, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val where = alert.tableName?.let { " · $it" }.orEmpty()
-        val title = if (claim) "Pembayaran menunggu verifikasi" else if (summary) "Pesanan masuk" else "Pesanan baru dari meja"
+        val title = if (claim) "Pembayaran menunggu verifikasi" else if (!summary && alert.kind == OrderAlertKind.KITCHEN_RESERVE) "Reserve menunggu dapur" else if (summary) "Pesanan masuk" else "Pesanan baru dari meja"
         val notification = Notification.Builder(context, CHANNEL_ORDERS)
             .setSmallIcon(R.drawable.ic_receipt_text).setContentTitle(title).setContentText("${alert.code}$where")
             .setCategory(Notification.CATEGORY_MESSAGE).setAutoCancel(true).setContentIntent(tap).build()
