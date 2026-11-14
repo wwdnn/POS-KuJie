@@ -879,6 +879,10 @@ Order validation O(I x O), dengan batas awal 50 item/order dan 20 opsi/item. Loo
 
 PostgreSQL pool dibatasi setelah pengukuran pada Ubuntu 2 vCPU/RAM 2 GB. Rekomendasi awal untuk uji: maksimum 20 koneksi API+worker, worker integrasi 2 concurrent. Nilai produksi dipilih dari load/soak, bukan dikunci tanpa bukti.
 
+### 12.1b Android (Galaxy A32, build fast)
+
+Terukur (REPORT.md): Bayar median 34,5 ms, max 50,2 ms; Antrean tab pertama 180 sampai 210 ms; Menu 190 sampai 225 ms; Kas 200 sampai 300 ms; Riwayat 240 sampai 320 ms; cold start 440 sampai 520 ms. Biaya satu kali per tab per proses (measure TextView dingin). Pengecualian diterima: target frame tab pertama <100 ms tidak dikejar; pindah ke daftar canvas/RecyclerView hanya bila pengguna melaporkan lag nyata. Percobaan staged build, ratakan baris, setSingleLine, overlay Bayar sudah dicoba dan direvert.
+
 ### 12.2 Web
 
 - LCP p75 <=2,5 detik
