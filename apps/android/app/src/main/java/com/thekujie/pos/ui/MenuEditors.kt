@@ -322,7 +322,8 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
             val vis = if (compact) View.GONE else View.VISIBLE
             if (header.visibility != vis) header.visibility = vis
             val cw = MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY)
-            header.measure(cw, MeasureSpec.makeMeasureSpec(maxOf(0, max), MeasureSpec.AT_MOST))
+            // A GONE header must take no height (View.measure still reports one: that was a blank band above the form while typing).
+            header.measure(cw, MeasureSpec.makeMeasureSpec(if (compact) 0 else maxOf(0, max), if (compact) MeasureSpec.EXACTLY else MeasureSpec.AT_MOST))
             body.measure(cw, MeasureSpec.makeMeasureSpec(maxOf(0, max - header.measuredHeight), MeasureSpec.EXACTLY))
             setMeasuredDimension(w, header.measuredHeight + body.measuredHeight)
         }

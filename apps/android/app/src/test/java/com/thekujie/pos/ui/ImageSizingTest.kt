@@ -51,10 +51,13 @@ class ImageSizingTest {
         assertEquals("/media/m1", ImageSizing.photoUrl(items, "m1"))
         assertEquals("", ImageSizing.photoUrl(items, "m2"))   // no photo
         assertEquals("", ImageSizing.photoUrl(items, "gone")) // deleted menu
-        assertEquals("", ImageSizing.photoUrl(items, ""))     // line without menu_id: never guess by name
+        assertEquals("", ImageSizing.photoUrl(items, ""))     // no id and no name: nothing
+        assertEquals("/media/m1", ImageSizing.photoUrl(items, "", "Kopi"))   // sync lines have no id: unique name matches
+        assertEquals("", ImageSizing.photoUrl(items + items, "", "Kopi"))    // ambiguous name: no guess
+        assertEquals("", ImageSizing.photoUrl(items, "", "Es Kopi"))
     }
     @Test fun focusInsetRules() {
-        assertEquals(18 * 2, ImageSizing.labelReachPx(2f)); assertEquals(8, ImageSizing.airBelowPx(2f))   // label line stays above a focused field
+        assertEquals(18 * 2, ImageSizing.labelReachPx(2f)); assertEquals(20, ImageSizing.airBelowPx(2f))   // label line stays above a focused field
         assertEquals(90, ImageSizing.photoBoxDp(200f))       // short screen floor
         assertEquals(143, ImageSizing.photoBoxDp(411f))      // ~35% of a 411dp phone
         assertEquals(150, ImageSizing.photoBoxDp(1000f))     // cap

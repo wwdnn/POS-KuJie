@@ -271,7 +271,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         chipRow = chips
         // Search and chips stay fixed; only the grid scrolls.
         gridHolder.removeAllViews(); (gridHolder.parent as? ViewGroup)?.removeView(gridHolder)
-        gridHolder.setPadding(0, 0, 0, 0)
+        gridHolder.setPadding(0, 0, 0, ui.px(16))
         // Card height = (grid area - row gap) / 2 so two full rows always fit; more rows scroll under a fading edge.
         val scroll = ScrollView(activity).apply { isVerticalScrollBarEnabled = false; isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(ui.px(20)); overScrollMode = View.OVER_SCROLL_NEVER; addView(gridHolder) }
         scroll.addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
@@ -329,11 +329,13 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         // Neutral block: the dish initial in muted ink, no icon.
         fun placeholder() { if (art.childCount == 0) art.addView(ui.text(ImageSizing.initial(entry.name), 24, R.color.muted, 700, Gravity.CENTER).apply { alpha = 0.7f }, FrameLayout.LayoutParams(-1, -1)) }
         if (entry.imageUrl.isNotEmpty()) {
-            val photo = ImageView(activity).apply { scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true; outlineProvider = ui.roundOutline(12); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO; if (!ok) alpha = 0.5f }
+            val photo = ImageView(activity).apply { scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true; outlineProvider = ui.roundOutline(12); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO; if (!ok) { alpha = 0.75f; colorFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setSaturation(0f) }) } }
             art.addView(photo, 0, FrameLayout.LayoutParams(-1, -1))
             ui.loadImage(entry.imageUrl, photo, onFail = { placeholder() }, onLoaded = {})
         } else placeholder()
-        val price = if (ok) ui.rupiah(entry.priceRp) else "Habis"
+        if (!ok) art.addView(ui.text("Habis", 11, R.color.paper, 900, Gravity.CENTER).apply { background = ui.shape(R.color.pos_sold_text, radius = 8); setPadding(ui.px(8), ui.px(3), ui.px(8), ui.px(3)); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO },
+            FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(ui.px(6), ui.px(6), 0, 0) })
+        val price = ui.rupiah(entry.priceRp)
         val card = if (textOnly) ui.row(ui.text(entry.name, 13, R.color.ink, 900, lh = 1.2f).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, ui.money(price, 12, R.color.pos_price, 900, lh = 1.2f).also { it.layoutParams = ui.lp(-2, -2, start = 6) })
         else ui.column(
             art.also { it.layoutParams = ui.lp(-1, ui.px(ImageSizing.mediaHeightDp(cardDp))) },
@@ -343,7 +345,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
                     ui.text(entry.name, 13, R.color.ink, 900, lh = 1.15f).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }.also { it.layoutParams = ui.lp(-1, -2) },
                     ui.money(price, 13, if (ok) R.color.pos_price else R.color.pos_sold_text, 900, lh = 1.15f).also { it.layoutParams = ui.lp(-1, -2, top = 2) },
                 ).also { it.layoutParams = ui.lp(0, -2, start = 4, weight = 1f) },
-                *(if (ok) arrayOf(ui.tall(ui.text("+", 20, R.color.paper, 900, Gravity.CENTER).apply { background = ui.shape(R.color.leaf, radius = 18).also { it.shape = GradientDrawable.OVAL }; layoutParams = ui.lp(ui.px(36), ui.px(36)); setOnClickListener { controller.openItem(entry) } }, gravity = Gravity.CENTER).also { it.contentDescription = "Tambah ${entry.name}"; it.layoutParams = ui.lp(ui.px(48), ui.px(48)) }) else emptyArray()),
+                *(if (ok) arrayOf(ui.tall(ui.text("+", 20, R.color.paper, 900, Gravity.CENTER).apply { background = ui.shape(R.color.leaf, radius = 17).also { it.shape = GradientDrawable.OVAL }; layoutParams = ui.lp(ui.px(34), ui.px(34)); setOnClickListener { controller.openItem(entry) } }, gravity = Gravity.CENTER).also { it.contentDescription = "Tambah ${entry.name}"; it.layoutParams = ui.lp(ui.px(48), ui.px(48)) }) else emptyArray()),
                 gravity = Gravity.CENTER_VERTICAL,
             ).apply { clipChildren = false; clipToPadding = false; layoutParams = ui.lp(-1, ui.px(ImageSizing.TEXT_DP)) },
         )
@@ -397,7 +399,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         val pay = ui.button("Pembayaran", 13, R.color.paper, R.color.leaf, radius = 13, padV = 10) { controller.openPay() }.apply {
             // Empty cart: the button looks disabled but stays tappable, so the tap answers with an error toast instead of nothing.
             isEnabled = !state.busy
-            if (state.cart.isEmpty() || state.busy) { background = ui.shape(R.color.soft_disabled, radius = 13); setTextColor(ui.color(R.color.ink)) }
+            if (state.cart.isEmpty() || state.busy) { background = ui.shape(R.color.pos_chip_bg, R.color.pos_outline_line, 13); setTextColor(ui.color(R.color.pos_chip_text)) }
         }
 
         // Extra rows always sit above and span the full width, so total box and button keep one position/width in both modes.
@@ -435,39 +437,35 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
 
     private fun lineView(index: Int, line: com.thekujie.pos.domain.PosRules.CartLine): View {
         val imageUrl = controller.state.catalog.items.find { it.id == line.menuId }?.imageUrl.orEmpty()
-        val title = ui.row(
-            ui.photoTile(imageUrl, line.name, 48, 48, 12),
-            ui.text(line.name, 13, R.color.ink, 700).also { it.layoutParams = ui.lp(0, -2, start = 10, weight = 1f) },
-            ui.money(ui.rupiah(line.lineTotalRp), 12, R.color.ink, 700),
-        )
         val note = listOf(line.optionLabel, line.notes).filter { it.isNotEmpty() }.joinToString(" · ")
-        val edit = ui.button("Ubah pilihan", 11, R.color.pos_blue, R.color.pos_blue_bg, radius = 9, padH = 9, padV = 7) { controller.editLine(index) }
-        val actions = ui.row(ui.tall(edit, gravity = Gravity.START or Gravity.CENTER_VERTICAL), ui.spacer(), stepper(line.quantity, { controller.step(index, -1) }, { controller.step(index, 1) }) { controller.setLineQuantity(index, it) })
-        return ui.column(title).apply {
-            if (note.isNotEmpty()) addView(ui.text(note, 11, R.color.pos_note), ui.lp(-1, -2, top = 7))
-            addView(actions, ui.lp(-1, -2, top = 8))
-            setPadding(0, ui.px(13), 0, ui.px(13))
-            background = bottomLine()
+        // Thumbnail 56dp; name + variant stacked beside it, price right-aligned in the name row.
+        val names = ui.column(ui.row(ui.text(line.name, 13, R.color.ink, 800, lh = 1.25f).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
+            ui.money(ui.rupiah(line.lineTotalRp), 13, R.color.ink, 800).also { it.layoutParams = ui.lp(-2, -2, start = 8) }))
+        if (note.isNotEmpty()) names.addView(ui.text(note, 11, R.color.pos_note, 500, lh = 1.25f), ui.lp(-1, -2, top = 2))
+        val edit = ui.button("Ubah pilihan", 11, R.color.pos_outline_text, R.color.pos_chip_bg, radius = 9, padH = 6, padV = 7) { controller.editLine(index) }
+        names.addView(ui.row(ui.tall(edit, gravity = Gravity.START or Gravity.CENTER_VERTICAL), ui.spacer(), stepper(line.quantity, { controller.step(index, -1) }, { controller.step(index, 1) }) { controller.setLineQuantity(index, it) }), ui.lp(-1, -2, top = 2))
+        return ui.row(ui.photoTile(imageUrl, line.name, 56, 56, 12).also { it.layoutParams = ui.lp(ui.px(56), ui.px(56)) }, names.also { it.layoutParams = ui.lp(0, -2, start = 10, weight = 1f) }, gravity = Gravity.TOP).apply {
+            setPadding(0, ui.px(10), 0, ui.px(6)); background = bottomLine()
         }
     }
 
     private fun stepper(value: Int, minus: () -> Unit, plus: () -> Unit, typed: (String) -> Unit): View {
-        fun step(label: String, click: () -> Unit) = ui.text(label, 18, R.color.ink, 800, Gravity.CENTER).apply {
-            background = ui.shape(R.color.soft, radius = 9); isClickable = true; setOnClickListener { click() }
+        fun step(label: String, click: () -> Unit) = ui.text(label, 18, R.color.pos_outline_text, 800, Gravity.CENTER).apply {
+            background = ui.shape(R.color.pos_chip_bg, R.color.pos_outline_line, 9); isClickable = true; setOnClickListener { click() }
             contentDescription = if (label == "+") "Tambah jumlah" else "Kurangi jumlah"
         }
         val box = qtyField(value.toString(), typed)
-        val down = step("−", minus).also { it.layoutParams = ui.lp(ui.px(34), ui.px(36)) }
-        val up = step("+", plus).also { it.layoutParams = ui.lp(ui.px(34), ui.px(36)) }
-        return ui.row(ui.tall(down, minWidth = 48), box.also { it.layoutParams = ui.lp(ui.px(48), ui.px(48)) }, ui.tall(up, minWidth = 48), gravity = Gravity.CENTER_VERTICAL)
+        val down = step("−", minus).also { it.layoutParams = ui.lp(ui.px(32), ui.px(36)) }
+        val up = step("+", plus).also { it.layoutParams = ui.lp(ui.px(32), ui.px(36)) }
+        return ui.row(ui.tall(down, minWidth = 36), box.also { it.layoutParams = ui.lp(ui.px(38), ui.px(36)) }, ui.tall(up, minWidth = 36), gravity = Gravity.CENTER_VERTICAL)
     }
 
     /** Typeable quantity box (mockup number input). Commits on Done or focus loss. */
     private fun qtyField(value: String, commit: (String) -> Unit): EditText = EditText(activity).apply {
         setText(value); gravity = Gravity.CENTER; setSingleLine(); includeFontPadding = false
-        textSize = ui.sp(15); setTextColor(ui.color(R.color.pos_qty_text)); typeface = ui.font(900)
+        textSize = ui.sp(15); setTextColor(ui.color(R.color.ink)); typeface = ui.font(900)
         inputType = InputType.TYPE_CLASS_NUMBER; imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
-        background = ui.shape(R.color.pos_qty_bg, R.color.pos_blue_line, 9); setPadding(0, 0, 0, 0)
+        background = ui.shape(R.color.paper, R.color.pos_outline_line, 9); setPadding(0, 0, 0, 0)
         contentDescription = "Jumlah item"
         setOnEditorActionListener { v, _, _ -> v.clearFocus(); true }
         setOnFocusChangeListener { v, focus -> if (!focus && (v as EditText).text.toString() != value) commit(v.text.toString()) }

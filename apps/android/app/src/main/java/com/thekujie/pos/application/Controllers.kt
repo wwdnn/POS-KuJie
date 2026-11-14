@@ -489,6 +489,8 @@ data class QueueState(
     val closedList: Boolean = false,
     val closedRows: List<QrisOrder>? = null,
     val late: QrisOrder? = null,
+    /** Orders that can still receive a late payment (null until first load). */
+    val lateCount: Int? = null,
 ) {
     val current: QueueEntry? get() = entries.firstOrNull { it.order.id == selected } ?: entries.firstOrNull()
 }
@@ -501,7 +503,7 @@ class WorkQueueController(
     runner: (() -> Unit) -> Unit = { it() },
 ) : Controller<QueueState>(QueueState(), runner) {
 
-    private class Snapshot(val entries: List<QueueEntry>, val incoming: List<QrisOrder>, val reserves: List<QrisOrder>)
+    private class Snapshot(val entries: List<QueueEntry>, val incoming: List<QrisOrder>, val reserves: List<QrisOrder>, val late: Int?)
 
     /**
      * Pull, then read server progress per order. Offline keeps the last known queue and says so.
@@ -517,11 +519,12 @@ class WorkQueueController(
                 val paid = runCatching { orders.paidReserves().orders }.getOrDefault(old.reserves.filter { it.orderStatus == "reserve_paid" })
                 // FR19/FR20: reserve orders the kitchen has not confirmed yet come first.
                 val kitchen = runCatching { orders.list("awaiting_kitchen") }.getOrDefault(old.reserves.filter { it.orderStatus == "awaiting_kitchen" })
-                Snapshot(entries, waiting.filter { it.serviceType != "reserve" }, kitchen + paid + waiting.filter { it.serviceType == "reserve" })
+                Snapshot(entries, waiting.filter { it.serviceType != "reserve" }, kitchen + paid + waiting.filter { it.serviceType == "reserve" },
+                    runCatching { orders.list("expired").size + orders.list("cancelled").count { it.paymentStatus == "not_found" } }.getOrNull() ?: old.lateCount)
             }.fold({ next ->
                 val old = state
-                if (old.loaded && !manual && old.entries == next.entries && old.incoming == next.incoming && old.reserves == next.reserves) { applyFocus(); return@fold }
-                update { it.copy(entries = next.entries, incoming = next.incoming, reserves = next.reserves, loaded = true, updatedAt = clock(),
+                if (old.loaded && !manual && old.entries == next.entries && old.incoming == next.incoming && old.reserves == next.reserves && old.lateCount == next.late) { applyFocus(); return@fold }
+                update { it.copy(entries = next.entries, incoming = next.incoming, reserves = next.reserves, lateCount = next.late, loaded = true, updatedAt = clock(),
                     selected = it.selected.takeIf { id -> next.entries.any { e -> e.order.id == id } } ?: next.entries.firstOrNull()?.order?.id,
                     dockPage = it.dockPage.coerceAtMost(lastPage(next.incoming.size)), reservePage = it.reservePage.coerceAtMost(lastPage(next.reserves.size)),
                     message = if (manual && it.message.isEmpty()) "Tampilan diperbarui." else it.message) }

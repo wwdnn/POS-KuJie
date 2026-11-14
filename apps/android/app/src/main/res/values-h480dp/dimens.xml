@@ -2,10 +2,10 @@
 <resources>
     <dimen name="nav_item_h">63dp</dimen>
     <dimen name="nav_item_gap">10dp</dimen>
-    <dimen name="nav_pad">16dp</dimen>
+    <dimen name="nav_pad">10dp</dimen>
     <dimen name="nav_pad_v">8dp</dimen>
-    <dimen name="shell_header_h">68dp</dimen>
-    <dimen name="shell_header_pad">10dp</dimen>
+    <dimen name="shell_header_h">52dp</dimen>
+    <dimen name="shell_header_pad">2dp</dimen>
     <dimen name="nav_icon">28dp</dimen>
-    <dimen name="shell_logo">46dp</dimen>
+    <dimen name="shell_logo">38dp</dimen>
 </resources>

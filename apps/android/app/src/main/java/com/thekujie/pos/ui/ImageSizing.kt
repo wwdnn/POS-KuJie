@@ -30,8 +30,9 @@ object ImageSizing {
     fun compactGrid(areaDp: Float): Boolean = areaDp < MIN_PHOTO_AREA_DP
 
     /** Photo URL of the catalog item behind an order line; blank when the line has no menu id, the item is gone, or it has no photo. */
-    fun photoUrl(items: List<com.thekujie.pos.domain.MenuEntry>, menuId: String): String =
-        if (menuId.isEmpty()) "" else items.firstOrNull { it.id == menuId }?.imageUrl.orEmpty()
+    fun photoUrl(items: List<com.thekujie.pos.domain.MenuEntry>, menuId: String, name: String = ""): String =
+        // ponytail: the sync feed carries no menu_id; a line without one matches only an unambiguous name. Upgrade: server adds menu_id to order.upsert items.
+        if (menuId.isEmpty()) items.filter { name.isNotBlank() && it.name == name }.singleOrNull()?.imageUrl.orEmpty() else items.firstOrNull { it.id == menuId }?.imageUrl.orEmpty()
 
     /** First letter for the neutral no-photo block. */
     fun initial(name: String): String = name.trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "•"
@@ -42,7 +43,7 @@ object ImageSizing {
     /** Pixels above a focused field that must stay visible so its label shows too (label line + gap). */
     fun labelReachPx(density: Float): Int = (18 * density).toInt()
     /** Air kept under a focused field so the footer divider never touches its border. */
-    fun airBelowPx(density: Float): Int = (4 * density).toInt()
+    fun airBelowPx(density: Float): Int = (10 * density).toInt()
     /** Edit-form photo box: 4:3-ish, never above ~35% of the screen height, 90..150dp. */
     fun photoBoxDp(screenDp: Float): Int = (screenDp * 0.35f).toInt().coerceIn(90, 150)
     const val PAD_DP = 6

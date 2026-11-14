@@ -183,12 +183,12 @@ class PosUi(val context: Context) {
             if (last?.tag == FOOTER_TAG) {
                 g.removeView(last)
                 (last.layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin = 0
-                lifted = FrameLayout(context).apply { setPadding(g.paddingLeft, px(4), g.paddingRight, px(6)); addView(last, FrameLayout.LayoutParams(-1, -2)) }
-                g.setPadding(g.paddingLeft, g.paddingTop, g.paddingRight, px(18))
+                lifted = FrameLayout(context).apply { setPadding(g.paddingLeft, px(2), g.paddingRight, px(4)); addView(last, FrameLayout.LayoutParams(-1, -2)) }
+                g.setPadding(g.paddingLeft, g.paddingTop, g.paddingRight, px(24))
             }
         }
         // Shared rule: breathing room under the last field so the pinned footer divider never touches it.
-        if (pinned != null && scroll) content.setPadding(content.paddingLeft, content.paddingTop, content.paddingRight, maxOf(content.paddingBottom, px(14)))
+        if (pinned != null && scroll) content.setPadding(content.paddingLeft, content.paddingTop, content.paddingRight, maxOf(content.paddingBottom, px(20)))
         val body = if (scroll) object : ScrollView(context) {
             // Typing makes EditText re-reveal its caret rect; inflate every reveal so label above and air below survive each keystroke.
             override fun requestChildRectangleOnScreen(child: View, rect: android.graphics.Rect, immediate: Boolean): Boolean {
@@ -202,11 +202,13 @@ class PosUi(val context: Context) {
             }
         }.apply { isVerticalScrollBarEnabled = true; scrollBarStyle = View.SCROLLBARS_OUTSIDE_OVERLAY; isVerticalFadingEdgeEnabled = false; addView(content) } else content
         val footer = (pinned ?: lifted)?.let { column(View(context).apply { setBackgroundColor(color(R.color.pos_cart_line)) }.also { v -> v.layoutParams = lp(-1, 1) }, it) }
-        setContentView(DialogFrame(context, header, body, footer, px(20), px(64)).apply {
+        setContentView(DialogFrame(context, header, body, footer, px(6), px(64)).apply {
             background = shape(R.color.paper, radius = 25); outlineProvider = roundOutline(25); clipToOutline = true
         })
         window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        // Shared rule: >=12dp... of air between the status bar / keyboard and the dialog edge (frame margin 40px, window nudged 14px down).
+        window?.attributes = window?.attributes?.apply { y = px(6) }
         window?.setLayout(minOf(px(widthDp), (context.resources.displayMetrics.widthPixels * 0.94f).toInt()), -2)
         setCanceledOnTouchOutside(false)
         noExtractUi(content)
@@ -221,6 +223,7 @@ class PosUi(val context: Context) {
         .apply { setPadding(px(22), px(8), px(22), px(14)) }
 
     private class DialogFrame(context: Context, val header: View?, val body: View, val footer: View?, val margin: Int, val minBody: Int) : ViewGroup(context) {
+        private var footerPad: IntArray? = null
         init { header?.let(::addView); addView(body); footer?.let(::addView) }
 
         override fun onMeasure(widthSpec: Int, heightSpec: Int) {
@@ -230,7 +233,15 @@ class PosUi(val context: Context) {
             val max = minOf(size, screen) - margin
             val cw = MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY)
             var used = 0
-            footer?.let { it.measure(cw, MeasureSpec.makeMeasureSpec(maxOf(0, max), MeasureSpec.AT_MOST)); used += it.measuredHeight }
+            footer?.let {
+                // Keyboard up on a short landscape screen: drop the footer's vertical padding (button keeps its 48dp hit area) so the focused field keeps room.
+                val d = resources.displayMetrics.density
+                val tight = max < (300 * d).toInt()
+                (it as? ViewGroup)?.let { f -> val row = f.getChildAt(f.childCount - 1)
+                    if (footerPad == null) footerPad = intArrayOf(row.paddingTop, row.paddingBottom)
+                    row.setPadding(row.paddingLeft, if (tight) 0 else footerPad!![0], row.paddingRight, if (tight) (4 * d).toInt() else footerPad!![1]) }
+                it.measure(cw, MeasureSpec.makeMeasureSpec(maxOf(0, max), MeasureSpec.AT_MOST)); used += it.measuredHeight
+            }
             header?.let {
                 it.measure(cw, MeasureSpec.makeMeasureSpec(maxOf(0, max - used), MeasureSpec.AT_MOST))
                 // Keyboard up on a short phone: shrink the header to one title line (close button stays, clipped) so the body keeps room and the title stays visible.
@@ -351,7 +362,7 @@ class PosUi(val context: Context) {
         val row = row()
         items.forEachIndexed { i, (id, label) ->
             val on = id == selected
-            row.addView(tall(button(label, 11, if (on) R.color.paper else R.color.pos_chip_text, if (on) R.color.leaf else R.color.pos_chip_bg, radius = 30) { onPick(id) }.also { it.layoutParams = lp(-2, px(40)) }), lp(-2, -2, start = if (i == 0) 0 else 2))
+            row.addView(tall(button(label, 11, if (on) R.color.paper else R.color.pos_chip_text, if (on) R.color.leaf else R.color.pos_chip_bg, radius = 24) { onPick(id) }.also { it.layoutParams = lp(-2, px(48)) }), lp(-2, -2, start = if (i == 0) 0 else 2))
         }
         return HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; addView(row) }
     }

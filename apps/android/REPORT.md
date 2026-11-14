@@ -558,10 +558,26 @@ Bukti: `~/.hermes/cache/scratch/redesignB/` (di luar repo). HP RR8RC0EWJ4R 1080x
 
 Bukti: `~/.hermes/cache/scratch/redesignC/` (di luar repo). Gate: `testDebugUnitTest lintDebug assembleRelease` rc=0.
 
-- Antrean (`QueuePanel.kt`): layar pendek (<480dp) memakai header papan 30dp, baris 34-48dp, kartu "Pesanan masuk" satu permukaan tanpa paginasi footer (halaman di header), Segarkan ikon 48dp, aksi sekunder ringan. Kartu ~370px (sebelumnya ~640px); 2 baris penuh + baris ke-3 terpotong tepi (`99-antrean-final.png`). Baris belum 72px (pitch ~99px). Frame pertama gfxinfo tidak diukur ulang bersih (sampel 7 frame, p50 24ms, p90 113ms).
+- Antrean (`QueuePanel.kt`): layar pendek (<480dp) memakai header papan 30dp, baris 34-48dp, kartu "Pesanan masuk" satu permukaan tanpa paginasi footer (halaman di header), Segarkan ikon 48dp, aksi sekunder ringan. Kartu ~370px (sebelumnya ~640px); 2 baris penuh + baris ke-3 terpotong tepi (`99-antrean-final.png`). Baris belum 72px (pitch ~99px). KOREKSI (Redesign D): klaim 'dialog lain berbagi mekanisme' tidak cukup; D mengetik ulang beberapa dialog. Frame pertama gfxinfo tidak diukur ulang bersih (sampel 7 frame, p50 24ms, p90 113ms).
 - Dialog + keyboard (`PosViews.kt` ScrollView `requestChildRectangleOnScreen`, `ImageSizing.labelReachPx/airBelowPx`): label + teks + footer terlihat di dialog catatan POS (`82-note-kb.png`) dan Kas (`93-kas-kb.png`), jarak ke pembatas masih ~6-10px. Dialog lain (Kategori, Refund, Catat masalah, Kuota, Closing) TIDAK diketik ulang di HP; berbagi mekanisme `PosUi.dialog`.
 - Form menu (`MenuEditors.kt`): buka di atas, foto maks 35% tinggi layar (`photoBoxDp`), tombol X dihapus (satu jalur Batal), zona Nonaktifkan dipisah garis, placeholder italik, tanpa field Urutan.
 - POS: "Setting" -> "Pengaturan" semua tempat; status bar ditint `#E4F2D2`; rail padding 6dp + gap 2dp, ikon nav 22/28dp; placeholder tile gradasi lembut + inisial redup; kontras teks hint rail #4F6642 (4.9:1 di atas #E4F2D2 diperkirakan).
 - Ikon: utensils disederhanakan (garpu + sendok).
 - Foto: thumbnail menu di keranjang, detail antrean (`menu_id` -> katalog lokal), Riwayat detail (`97-riwayat-detail.png`). `menu_id` dibaca dari payload; tanpa id tidak ditebak.
 - Tes JVM: `ImageSizingTest` (photoUrl, inset).
+
+## Redesign D
+
+Bukti: `~/.hermes/cache/scratch/redesignD/` (di luar repo). Gate `testDebugUnitTest lintDebug assembleRelease` rc=0 (sesudah edit terakhir).
+
+Terverifikasi (screenshot dilihat):
+- Antrean `q-final.png`: Pesanan masuk baris pitch 71px (329-400), header kartu 63px, 4 antrean penuh (89px/baris), panel kanan 'Urutan pertama' tidak terpotong, chip Reserve (4) / Pembayaran terlambat outline, 'Perlu diperiksa' di header. Baris antrean ke-5 terpotong (9px) = BELUM >=4 bersih tanpa sisa.
+- Foto baris Antrean: baris antrean tidak punya thumbnail (angka urut); feed sync tidak membawa `menu_id`; thumbnail hanya di detail kanan. Fallback nama unik di `ImageSizing.photoUrl` (`ponytail:`); upgrade: server tambah `menu_id`.
+- Dialog diketik dengan keyboard: Catatan POS, Bayar (Nomor meja 12), Form menu baru (Nama MenuUji, Harga 15000), Kategori (TesToast2), Kas Catat uang (keperluan). Perbaikan: header GONE tidak lagi memakan tinggi (`MenuEditors.kt` EditorFrame), `DialogFrame` margin 6dp, footer rapat saat keyboard. Kas: label Nominal terdorong keluar atas dialog saat Keperluan fokus (SEBAGIAN).
+- Menu uji: MenuUji2 dibuat lewat UI, tampil di akhir grid (`nm11.png`), lalu dinonaktifkan (DB active=f). Kategori TesToast nonaktif (DB active=f).
+- Keranjang POS: stepper dipadatkan (36dp), thumbnail 56dp.
+- wm reset, auto_time=1.
+
+Tidak diketik: Refund, Catat masalah, Kuota, Closing, Pembayaran ganda, Koreksi admin (data/state tidak tersedia atau waktu habis).
+
+Kontras WCAG (cr.py): Perlu diperiksa #8B5A14/#E4F2D2 5.02; /paper 5.88; chip nonaktif 5.79; Pembayaran nonaktif 7.42; Lunas leaf/kq_pill_bg 4.21 (<4.5 lama; Lunas diubah #315D2D, ready/D9EAC9 6.06); hint 5.69/5.31; muted 4.85-5.58; pos_sold 8.02; Reserve outline 6.11; varian pos_note 5.48.

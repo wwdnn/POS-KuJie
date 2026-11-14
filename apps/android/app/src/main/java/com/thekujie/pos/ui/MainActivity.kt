@@ -137,7 +137,12 @@ class MainActivity : Activity() {
         val repo = quarantineRepo ?: return
         val qc = quarantineController ?: com.thekujie.pos.application.QuarantineController(repo, executor.runner()).also { quarantineController = it }
         chip.visibility = View.VISIBLE
-        chip.text = "Perlu diperiksa"
+        val label = { s: com.thekujie.pos.application.QuarantineState -> s.items?.size?.takeIf { it > 0 }?.let { "Perlu diperiksa ($it)" } ?: "Perlu diperiksa" }
+        chip.text = label(qc.state)
+        chip.background = PosUi(this).shape(R.color.pos_attention_bg, R.color.pos_amber_line, 12)
+        chip.contentDescription = chip.text
+        qc.onState = { s -> runOnUiThread { chip.text = label(s); chip.contentDescription = chip.text } }
+        if (qc.state.items == null) qc.load()
         chip.setOnClickListener { QuarantineDialog(this, qc).show() }
     }
 
@@ -289,7 +294,7 @@ class MainActivity : Activity() {
         val clock = DateTimeFormatter.ofPattern("HH:mm")
         val queueController = WorkQueueController(repositories.fulfillment, repositories.orders, repositories.payments, { LocalTime.now().format(clock) }, executor.runner())
         val services = printing ?: return
-        val panel = QueuePanel(this, queueController, findViewById<FrameLayout>(R.id.queue_host), services.controller, printActions ?: return, { controller.state.staff?.name.orEmpty() }, { id -> ImageSizing.photoUrl(posController?.state?.catalog?.items.orEmpty(), id) })
+        val panel = QueuePanel(this, queueController, findViewById<FrameLayout>(R.id.queue_host), services.controller, printActions ?: return, { controller.state.staff?.name.orEmpty() }, { id, name -> ImageSizing.photoUrl(posController?.state?.catalog?.items.orEmpty(), id, name) })
         panel.renderPrint(printState)
         this.queueController = queueController; queue = panel
         (pendingOrder ?: intent?.getStringExtra(OrderWatch.EXTRA_ORDER))?.let { pendingOrder = null; queueController.focus(it) }
