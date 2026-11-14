@@ -191,10 +191,17 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
         val toggle = if (d.isNew) null else btn(if (d.active) "Nonaktifkan menu" else "Aktifkan menu", false) { capture(); state.catalog.items.find { it.id == d.id }?.let(controller::askActive) }
             ?.also { v -> ((v as ViewGroup).getChildAt(v.childCount - 1) as TextView).setTextColor(ui.color(R.color.menu_deactivate)); v.background = null; v.layoutParams = ui.lp(-1, ui.px(48), top = 2) }
         val reason = ui.text("", 10, R.color.menu_amber_text, 700, lh = 1.2f).also { it.layoutParams = ui.lp(-1, -2, top = 4) }
+        val nameErr = fieldError(); val priceErr = fieldError()
         val save = btn("Simpan", true, R.drawable.ic_check) {
             capture(); val x = controller.menuDraft ?: d
             // Dimmed but tappable: an incomplete form says what is missing and scrolls to the first bad field.
-            if (x.name.isBlank() || x.priceRp <= 0) { errorViews.forEach { it.text = if (x.name.isBlank()) "Nama menu wajib diisi." else "Harga wajib diisi." }; firstInvalid()?.let(ui::reveal) }
+            if (x.name.isBlank() || x.priceRp <= 0) {
+                val msg = if (x.name.isBlank()) "Nama menu wajib diisi." else "Harga wajib diisi."
+                errorViews.forEach { it.text = msg }
+                // Side panel is hidden while the keyboard is up, so the message also sits under the field itself.
+                (if (x.name.isBlank()) nameErr else priceErr).apply { text = msg; visibility = View.VISIBLE }
+                firstInvalid()?.let(ui::reveal)
+            }
             else controller.saveMenu(x)
         }.also { it.contentDescription = "Simpan menu"; it.layoutParams = ui.lp(0, ui.px(48), start = 8, weight = 1f) }
         val cancel = btn("Batal", false) { controller.closeEditor() }.also { it.layoutParams = ui.lp(-2, ui.px(48)) }
@@ -226,7 +233,9 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
             fun lab(t: String, req: Boolean) = label(t, if (req) "Wajib" else null).also { labels.add(it) }
             // One field per row (user rule); only the short pair Harga + Urutan shares a row. Order: nama, harga, deskripsi, kategori, dikerjakan oleh, foto.
             val nameRow = fb(lab("Nama menu", true), name, 1f, 0)
+            nameRow.let { it as ViewGroup }.addView(nameErr)
             val priceRow = ui.row(fb(lab("Harga dasar", true), priceBox, 1f, 0), fb(lab("Urutan", false), order, 0f, 12).also { it.layoutParams = ui.lp(ui.px(96), -2, start = 12) }, gravity = Gravity.TOP)
+            ((priceRow as ViewGroup).getChildAt(0) as ViewGroup).addView(priceErr)
             val fields = fb(lab("Deskripsi", false), desc, 1f, 0)
             fun group(title: String, chips: View) = ui.column(lab(title, true), chips.also { it.layoutParams = ui.lp(-1, -2, top = 2) })
             content.addView(nameRow, ui.lp(-1, -2, top = 2))
@@ -239,7 +248,7 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
             val photo = ui.row(ui.text(if (d.mediaId.isEmpty() && d.imageUrl.isEmpty()) "Belum ada foto" else "Foto terpilih · tersimpan saat Simpan menu", 12, R.color.muted).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
                 btn(if (d.mediaId.isEmpty() && d.imageUrl.isEmpty()) "Pilih foto" else "Ganti foto", false) { capture(); controller.gallery() }.also { it.layoutParams = ui.lp(-2, ui.px(48)) })
             content.addView(lab("Foto menu", false), ui.lp(-1, -2, top = 12)); content.addView(photo, ui.lp(-1, -2, top = 2))
-            watch(name) { live(); validate() }; watch(price) { live(); validate() }; watch(desc) { live() }
+            watch(name) { live(); validate(); nameErr.visibility = View.GONE }; watch(price) { live(); validate(); priceErr.visibility = View.GONE }; watch(desc) { live() }
             // keyboard up: hide tab + labels so Nama, Harga, Urutan and Simpan stay visible; no re-parenting keeps the keyboard.
             arrange = { c ->
                 segment.visibility = if (c) View.GONE else View.VISIBLE

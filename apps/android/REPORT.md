@@ -457,3 +457,41 @@ Kode: `PosViews.FitText` (ukur di `TextPaint` cadangan, `setTextSize` hanya bila
 - Item 5, 6: tidak dikerjakan. Item 7: RupiahFitTest (JVM). Item 8: ExecutorSaturationTest, NetworkStatusTest, QueueFocusTest. SyncEngine offline dan skip-render belum.
 - Item 9: tidak dicek.
 - Gate: testDebugUnitTest + lintDebug + assembleRelease rc=0.
+
+## Putaran harness
+Harness: `~/.hermes/cache/scratch/hv2.py` (dump retry 4x + fallback `/dev/tty`, wake, foreground check, tap by node center, wait_for, shot). 10 dump berturut-turut: 0 kosong. Bukti: `~/.hermes/cache/scratch/proof1/`.
+
+| # | Item | Hasil | Bukti |
+|---|---|---|---|
+| 1 | Tap notifikasi "Pembayaran menunggu verifikasi" | Terverifikasi: popup "QRIS · Meja 1", P-00037, Rp18.000 terbuka (app background) | 1_shade.png, 1_after_tap.png |
+| 2 | Banner offline (poll 1 dtk, 3x) | Terverifikasi: muncul 3.9 / 6.4 / 6.1 dtk, hilang 3.3 / 3.2 / 3.0 dtk (target <=12) | off.py, 2_offline.png, 2_online.png |
+| 3 | Karantina | Sebagian: entri baru ujikarantina3 (jam HP +10 mnt, auto_time dipulihkan=1, jam benar). Layar Sinkronisasi 1 -> 2 Perlu admin; Setujui -> dialog kosong, DB status approved. Badge layar Sinkronisasi tetap 1 (bukan 2): baris `emergency.match_note` kertas sengaja tetap CONFLICT sampai dicocokkan (SyncEntities.conflictCount). Angka 2 -> 1 = turun benar | 3_before.png, 3_after.png, 3_dialog.png, 3_after_approve.png |
+| 4 | Auto-scroll/error field Nama (landscape + keyboard) | Bug ditemukan: panel samping (pesan error) disembunyikan saat keyboard; tidak ada pesan. Perbaikan: `nameErr`/`priceErr` di bawah field di MenuEditors.kt. Terverifikasi: "Nama menu wajib diisi." [245,366,1636,397] tepat di bawah field, di atas keyboard. Nama dikembalikan "Es Kopi Susu" (DB: latte|Es Kopi Susu) | 4_keyboard.png, 4_error.png |
+| 5 | Editor grup, satu field per baris, Simpan nonaktif/aktif | Terverifikasi: Nama grup, checkbox, Minimal tiap baris sendiri; Simpan grup redup saat nama kosong, penuh saat terisi. Tidak disimpan | 5_group_empty.png, 5_group_valid.png |
+| 6 | Foto di tombol + | Terverifikasi: UjiAudit01 (foto sudah ada di DB) diaktifkan lewat UI, kartu POS tampil foto + tombol + bulat ber-ring; dinonaktifkan lagi (DB active=f). Picker foto tidak diuji | 6_pos.png |
+| 7 | Rupiah panjang Detail sesi/Struk | Tidak diuji di HP putaran ini (data dev terbesar Rp4.209.000, tidak cukup panjang). JVM RupiahFitTest ada | - |
+
+### Performa (hv2/scenario, noise tinggi)
+| Ukuran | Sebelum | Sesudah |
+|---|---|---|
+| coldtabs 6x, max frame ms median/max: Antrean | 194 / 209 | 181 / 207 |
+| Menu | 208 / 243 | 191 / 236 |
+| Kas | 264 / 294 | 246 / 308 |
+| Riwayat | 255 / 321 | 237 / 278 |
+| Setting | 68 / 79 | 81 / 85 |
+| am start -W TotalTime 5x | 443-519 ms | - |
+| Bayar 8x (pay2.py, 8/8 terukur) | max 33-38 ms, 0 frame >50, p99 <=38 | - |
+| scenario A-D 3x, p99 ms | A 41/44/102, B 44/38/38, C 97/61/40, D 131/144/119 | - |
+
+- Bayar p99 <=50: tercapai (8/8 frame terukur). Frame tab pertama <100 ms: TIDAK tercapai (Antrean/Menu/Kas/Riwayat 180-310 ms).
+- Dicoba: ratakan baris Riwayat/Kas (garis bawah digambar di background, hapus 1 View per baris). Tidak ada perbaikan terukur di Kas/Riwayat (selisih dalam noise), screenshot sama kecuali status bar. DIREVERT. Tidak dicoba: setSingleLine+tinggi tetap, matikan elevation/outline, perfetto/Trace.
+- Perubahan bertahan: hanya MenuEditors.kt (item 4).
+
+### Tes JVM
+- `OfflineQueueTest`: antre offline tanpa push, online push sekali menguras antrean; state yang sama tidak di-emit ulang (skip render). SyncEngine/Room asli butuh instrumented test (dilarang).
+
+### FR121 / T094 (docs/tech-spec.md:685, tasks.md:567; Obsidian "Functional Requirement.md" tidak memuat FR121, hanya ada di "Tambahan Functional Requirement — Ketahanan operasional.md")
+- Terpenuhi: notifikasi order meja baru + klaim bayar, dedup per (order, jenis), channel new_orders, ketuk membuka verifikasi pesanan itu (HP terverifikasi), tombol Matikan + catatan batas tanpa push di Setting.
+- Belum/perlu keputusan: order `reserve` status `awaiting_kitchen`/`reserve_paid` tetap ber-notifikasi TABLE_ORDER hanya bila source=table; ketuk notifikasi pesanan meja biasa (bukan klaim) tujuan belum ke Antrean-detail pesanan itu (hanya tab Antrean). Izin POST_NOTIFICATIONS ditolak tidak diuji di HP.
+
+Gate: `testDebugUnitTest lintDebug assembleRelease` rc=0 (BUILD SUCCESSFUL).
