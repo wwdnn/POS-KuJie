@@ -491,6 +491,9 @@ data class QueueState(
     val late: QrisOrder? = null,
     /** Orders that can still receive a late payment (null until first load). */
     val lateCount: Int? = null,
+    /** Server `created_at` per queued order (epoch ms) and the minute the list was built: waiting time on each row. */
+    val created: Map<String, Long> = emptyMap(),
+    val minute: Long = 0,
 ) {
     val current: QueueEntry? get() = entries.firstOrNull { it.order.id == selected } ?: entries.firstOrNull()
 }
@@ -501,9 +504,10 @@ class WorkQueueController(
     private val payments: PaymentRepository,
     private val clock: () -> String = { "" },
     runner: (() -> Unit) -> Unit = { it() },
+    private val now: () -> Long = System::currentTimeMillis,
 ) : Controller<QueueState>(QueueState(), runner) {
 
-    private class Snapshot(val entries: List<QueueEntry>, val incoming: List<QrisOrder>, val reserves: List<QrisOrder>, val late: Int?)
+    private class Snapshot(val entries: List<QueueEntry>, val incoming: List<QrisOrder>, val reserves: List<QrisOrder>, val late: Int?, val created: Map<String, Long>, val minute: Long)
 
     /**
      * Pull, then read server progress per order. Offline keeps the last known queue and says so.
@@ -519,12 +523,14 @@ class WorkQueueController(
                 val paid = runCatching { orders.paidReserves().orders }.getOrDefault(old.reserves.filter { it.orderStatus == "reserve_paid" })
                 // FR19/FR20: reserve orders the kitchen has not confirmed yet come first.
                 val kitchen = runCatching { orders.list("awaiting_kitchen") }.getOrDefault(old.reserves.filter { it.orderStatus == "awaiting_kitchen" })
+                // ponytail: one extra list call per poll for created_at (the sync feed has none); upgrade: server adds created_at to order.upsert.
+                val created = runCatching { orders.list("queued").filter { it.createdAt > 0 }.associate { it.id to it.createdAt } }.getOrDefault(old.created)
                 Snapshot(entries, waiting.filter { it.serviceType != "reserve" }, kitchen + paid + waiting.filter { it.serviceType == "reserve" },
-                    runCatching { orders.list("expired").size + orders.list("cancelled").count { it.paymentStatus == "not_found" } }.getOrNull() ?: old.lateCount)
+                    runCatching { orders.list("expired").size + orders.list("cancelled").count { it.paymentStatus == "not_found" } }.getOrNull() ?: old.lateCount, created, now() / 60_000)
             }.fold({ next ->
                 val old = state
-                if (old.loaded && !manual && old.entries == next.entries && old.incoming == next.incoming && old.reserves == next.reserves && old.lateCount == next.late) { applyFocus(); return@fold }
-                update { it.copy(entries = next.entries, incoming = next.incoming, reserves = next.reserves, lateCount = next.late, loaded = true, updatedAt = clock(),
+                if (old.loaded && !manual && old.entries == next.entries && old.incoming == next.incoming && old.reserves == next.reserves && old.lateCount == next.late && old.minute == next.minute && old.created == next.created) { applyFocus(); return@fold }
+                update { it.copy(entries = next.entries, incoming = next.incoming, reserves = next.reserves, lateCount = next.late, created = next.created, minute = next.minute, loaded = true, updatedAt = clock(),
                     selected = it.selected.takeIf { id -> next.entries.any { e -> e.order.id == id } } ?: next.entries.firstOrNull()?.order?.id,
                     dockPage = it.dockPage.coerceAtMost(lastPage(next.incoming.size)), reservePage = it.reservePage.coerceAtMost(lastPage(next.reserves.size)),
                     message = if (manual && it.message.isEmpty()) "Tampilan diperbarui." else it.message) }

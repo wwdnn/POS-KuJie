@@ -31,7 +31,8 @@ object CorrectionParser {
 object QrisOrderParser {
     fun order(json: JSONObject): QrisOrder {
         val table = json.optJSONObject("table")
-        val items = json.getJSONArray("items")
+        // An order without lines (cancelled/expired) comes as "items": null: no lines, not a parse failure.
+        val items = json.optJSONArray("items") ?: org.json.JSONArray()
         return QrisOrder(
             json.getString("order_id"), json.getString("order_code"),
             table?.optString("name")?.takeIf { it.isNotBlank() }, json.optString("service_type"),
@@ -49,12 +50,14 @@ object QrisOrderParser {
             json.getLong("paid_rp"), json.getLong("remaining_due_rp"),
             if (json.isNull("queue_number")) null else json.optInt("queue_number").takeIf { it > 0 },
             json.optString("order_status"), json.optString("payment_status"), json.optString("cancel_reason"), json.optLong("version"),
-            json.optString("customer_label")
+            json.optString("customer_label"),
+            json.optString("created_at").takeIf { it.isNotBlank() }?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() } ?: 0L
         )
     }
 
     fun list(json: JSONObject): List<QrisOrder> {
-        val items = json.getJSONObject("data").getJSONArray("items")
+        // The server answers {"items": null} for an empty status: that is an empty list, not a failure (it hid the "(0)" counts).
+        val items = json.getJSONObject("data").optJSONArray("items") ?: return emptyList()
         return (0 until items.length()).map { order(items.getJSONObject(it)) }
     }
 

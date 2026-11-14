@@ -15,6 +15,20 @@ class QrisOrderParserTest {
     """.trimIndent()
 
     @Test
+    fun nullItemsIsEmptyList() {
+        assertEquals(0, QrisOrderParser.list(JSONObject("""{"data":{"items":null}}""")).size)
+        val noLines = """{"order_id":"i","order_code":"P-1","service_type":"dine_in","items":null,"total_due_rp":0,"paid_rp":0,"remaining_due_rp":0}"""
+        assertEquals(0, QrisOrderParser.order(JSONObject(noLines)).items.size)
+    }
+
+    @Test
+    fun createdAtParsesToEpochOrZero() {
+        val iso = order(0, 24000).replace("\"service_type\"", "\"created_at\":\"2026-11-14T09:00:00.5Z\",\"service_type\"")
+        assertEquals(1_794_646_800_500L, QrisOrderParser.order(JSONObject(iso)).createdAt)
+        assertEquals(0L, QrisOrderParser.order(JSONObject(order(0, 24000))).createdAt)
+    }
+
+    @Test
     fun parsesAwaitingOrders() {
         val orders = QrisOrderParser.list(JSONObject("""{"data":{"items":[${order(24000, 0)}]}}"""))
         assertEquals("P-00001", orders.single().code)

@@ -137,11 +137,13 @@ class MainActivity : Activity() {
         val repo = quarantineRepo ?: return
         val qc = quarantineController ?: com.thekujie.pos.application.QuarantineController(repo, executor.runner()).also { quarantineController = it }
         chip.visibility = View.VISIBLE
-        val label = { s: com.thekujie.pos.application.QuarantineState -> s.items?.size?.takeIf { it > 0 }?.let { "Perlu diperiksa ($it)" } ?: "Perlu diperiksa" }
+        val label = { s: com.thekujie.pos.application.QuarantineState -> com.thekujie.pos.domain.reviewLabel(s.items?.size) }
+        // Visual 32dp chip inside the 48dp tap row: smaller than the content, still a full touch target. Amber only when something waits.
+        val look = { s: com.thekujie.pos.application.QuarantineState -> chip.background = android.graphics.drawable.InsetDrawable(if ((s.items?.size ?: 0) > 0) PosUi(this).shape(R.color.pos_attention_bg, R.color.pos_amber_line, 12) else PosUi(this).shape(R.color.paper, R.color.pos_outline_line, 12), 0, PosUi(this).px(8), 0, PosUi(this).px(8)); chip.setPadding(PosUi(this).px(12), 0, PosUi(this).px(12), 0) }
         chip.text = label(qc.state)
-        chip.background = PosUi(this).shape(R.color.pos_attention_bg, R.color.pos_amber_line, 12)
+        look(qc.state)
         chip.contentDescription = chip.text
-        qc.onState = { s -> runOnUiThread { chip.text = label(s); chip.contentDescription = chip.text } }
+        qc.onState = { s -> runOnUiThread { chip.text = label(s); chip.contentDescription = chip.text; look(s) } }
         if (qc.state.items == null) qc.load()
         chip.setOnClickListener { QuarantineDialog(this, qc).show() }
     }

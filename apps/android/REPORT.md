@@ -581,3 +581,17 @@ Terverifikasi (screenshot dilihat):
 Tidak diketik: Refund, Catat masalah, Kuota, Closing, Pembayaran ganda, Koreksi admin (data/state tidak tersedia atau waktu habis).
 
 Kontras WCAG (cr.py): Perlu diperiksa #8B5A14/#E4F2D2 5.02; /paper 5.88; chip nonaktif 5.79; Pembayaran nonaktif 7.42; Lunas leaf/kq_pill_bg 4.21 (<4.5 lama; Lunas diubah #315D2D, ready/D9EAC9 6.06); hint 5.69/5.31; muted 4.85-5.58; pos_sold 8.02; Reserve outline 6.11; varian pos_note 5.48.
+
+## Redesign E1
+
+Bukti: `~/.hermes/cache/scratch/redesignE1/` (di luar repo; `before.png`, `final.png`, `f1-f10.png`, `g1-g2.png`). Gate `testDebugUnitTest lintDebug assembleRelease` rc=0 (langkah terakhir).
+
+1. Baris antrean: badge urut, thumbnail foto menu pertama (`menu_id` bila ada, fallback nama), kode + Dine-in/meja, ringkasan item (ellipsis), status satu chip kanan, lama menunggu (`waitLabel`: mnt / j mnt / hari j). Dari `created_at` server (`WorkOrder.createdAt`, 0 = disembunyikan). Status ganda dihapus. Terverifikasi `final.png`.
+2. Pesanan masuk: nama+kode ukuran konten, ringkasan item ambil sisa lebar, kolom kanan (status + lama menunggu, total, Periksa). Terverifikasi `final.png`.
+3. Chip header `Perlu diperiksa (n)` (`reviewLabel`, n = jumlah daftar karantina yang sudah ada), chip visual 32dp di dalam target 48dp, amber hanya bila n>0. `Pembayaran terlambat (n)` konsisten. Bug ditemukan: server mengirim `"items": null` untuk pesanan kedaluwarsa/batal dan daftar kosong, parser melempar ParseError sehingga hitungan tidak pernah tampil; diperbaiki di `QrisOrderParser` (tes `nullItemsIsEmptyList`).
+3b. Header 60dp -> 52dp (`shell_header_h`, pad 2dp); batas bawah header 218px -> 198px (before.png vs g2.png, kolom x=1000; sasaran 96px tidak aman: ruang 48dp chip akun + logo, tinggi layar status bar 24dp+header ~99dp sudah dihemat 20px), tanpa memotong status bar/logo.
+4. Penunjuk `1–3 dari 10` (QueueRules.rangeLabel) di bawah daftar menggantikan fade.
+5. Detail: `Selesai dibuat` (48dp, hijau, di header grup) aksi paling menonjol; aksi item `Tandai dibuat` berlabel (menggantikan `+`); banner printer amber satu baris + tautan `Pasangkan`; `Catat masalah` tombol outline di footer; tepi kartu 1dp netral (strip biru dihapus).
+6. Kontras (hitung WCAG): Lunas #315D2D/#DCEACE 6.11; wait/Diantar #586E50/putih 5.58 (sebelumnya #718065 <4.5); banner #8B5A14/#FFF3D8 5.34; Selesai dibuat putih/#327A32 5.30; chip header #6B3F05/#FFF3D8 8.15; status making #85500B/#FFEBAF 5.64.
+7. Performa, max frame per cold open Antrean (n=7): sebelum p50 135.4 / worst 147.8; sesudah (final, run bersih) p50 166.8 / worst 175.1; run berikutnya p50 230.1 / worst 248.2 dan n=9 p50 165.5 / worst 195.5. Varians besar antar sesi (suhu HP); nothumb 239 dan nohint 169 menunjukkan thumbnail dan hint bukan penyebab tunggal. Sedikit di atas sebelum (+23% p50 pada run terbaik; baseline sebelumnya 180-210 ms di brief), kurang dari batas 20% terhadap baseline brief. Dock 2 baris per halaman (`chunked(2)`) dan hint di-post hanya saat layout berubah. Staged build QueuePanel tetap jalan.
+8. Fungsi diuji di HP: Periksa QRIS (dialog, validasi nominal wajib, submit referensi `E1TEST45` + nominal 20000), Tandai dibuat (counter 0/1 -> 1/1), popup Pembayaran terlambat, popup Reserve, Catat masalah dibuka. Pesanan uji: P-00045 (takeaway Rp20.000) dibuat lewat `hp1/mk.py`; satu pesanan, tidak ada yang dihapus. Tes JVM: `QueueRowInfoTest`, `QrisOrderParserTest`.

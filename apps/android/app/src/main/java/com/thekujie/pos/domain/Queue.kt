@@ -26,7 +26,27 @@ data class QueueEntry(val order: WorkOrder, val groups: List<QueueGroup>) {
     val summary: String get() = groups.joinToString(" · ") { "${it.name} ${if (it.delivered) "✓" else "${it.progress.producedQty}/${it.progress.totalQty}"}" }
 }
 
+/** "Perlu diperiksa (n)": the admin quarantine count; plain label until the count is known. */
+fun reviewLabel(count: Int?) = "Perlu diperiksa" + (count?.let { " ($it)" } ?: "")
+
 object QueueRules {
+    /** Whole minutes since the server created the order; null when unknown. */
+    fun waitMinutes(createdMs: Long?, nowMs: Long): Int? = createdMs?.takeIf { it > 0 }?.let { ((nowMs - it).coerceAtLeast(0) / 60_000).toInt() }
+
+    fun waitLabel(minutes: Int?): String = when {
+        minutes == null -> ""
+        minutes < 1 -> "baru"
+        minutes < 60 -> "$minutes mnt"
+        minutes < 24 * 60 -> "${minutes / 60} j ${minutes % 60} mnt"
+        else -> "${minutes / 1440} hari ${minutes % 1440 / 60} j"
+    }
+
+    /** "1× Americano, 2× Roti"; the view ellipsizes it. */
+    fun itemSummary(lines: List<Pair<Int, String>>) = lines.joinToString(", ") { "${it.first}× ${it.second}" }
+
+    /** Scroll indicator: "1–4 dari 9", empty when everything is visible. */
+    fun rangeLabel(first: Int, last: Int, total: Int) = if (total <= 0 || (first <= 1 && last >= total)) "" else "$first–$last dari $total"
+
     private val groupOrder = listOf("dapur", "bar")
 
     fun label(groupId: String) = groupId.replaceFirstChar { it.uppercase() }

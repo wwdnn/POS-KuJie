@@ -18,6 +18,8 @@ data class QrisOrder(
     val cancelReason: String = "",
     val version: Long = 0,
     val customerLabel: String = "",
+    /** Epoch millis from the server `created_at`; 0 when the payload has none (waiting time then hidden). */
+    val createdAt: Long = 0,
 ) {
     /** Cashier-facing name: table first, then the FR122 label, else the code. */
     val displayName: String get() = tableName?.let { "Meja $it" } ?: customerLabel.ifBlank { code }

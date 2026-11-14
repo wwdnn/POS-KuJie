@@ -129,7 +129,7 @@
     <color name="kq_ready_line">#BCD2A6</color>
     <color name="kq_ready_bar">#638C47</color>
     <color name="kq_deliv_bg">#F4F5EF</color>
-    <color name="kq_deliv_text">#718065</color>
+    <color name="kq_deliv_text">#586E50</color>
     <color name="kq_made_bg">#E6F1FF</color>
     <color name="kq_finish_bg">#E8EFDE</color>
     <color name="kq_group_icon">#668054</color>

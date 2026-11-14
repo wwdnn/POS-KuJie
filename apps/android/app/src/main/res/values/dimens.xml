@@ -20,8 +20,8 @@
     <dimen name="nav_item_gap">2dp</dimen>
     <dimen name="nav_pad">6dp</dimen>
     <dimen name="nav_pad_v">2dp</dimen>
-    <dimen name="shell_header_h">60dp</dimen>
-    <dimen name="shell_header_pad">6dp</dimen>
+    <dimen name="shell_header_h">52dp</dimen>
+    <dimen name="shell_header_pad">2dp</dimen>
     <dimen name="nav_icon">22dp</dimen>
     <dimen name="shell_logo">34dp</dimen>
 </resources>

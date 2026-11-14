@@ -216,6 +216,7 @@ Dokumen ini menetapkan perilaku pengguna dan acceptance criteria. Mockup mengatu
 
 ### Perilaku
 
+- Baris antrean menampilkan kode, meja/Takeaway, ringkasan item, lama menunggu, satu chip status, dan foto menu pertama. Daftar yang terpotong diberi penunjuk "n dari m". Chip header "Perlu diperiksa (n)" dan "Pembayaran terlambat (n)" menampilkan hitungan.
 - Halaman Antrean: kartu lebar penuh "Pesanan masuk" di paling atas (hanya pesanan langsung/meja, satu baris per pesanan: nomor/meja, ringkasan item, status, total, aksi). Reserve lewat tombol "Reserve (n)" yang membuka daftar reserve; "Pembayaran terlambat" dan "Segarkan" di kartu yang sama. Di bawahnya daftar antrean di kiri dan detail pesanan terpilih di kanan.
 - Form menu tidak punya field urutan: menu baru otomatis ditaruh di akhir kategorinya (urutan terbesar + 1), menu lama mempertahankan urutan. Foto menu diganti dengan tombol "Ganti foto"/"Tambah foto" di dalam kotak foto.
 - Detail menampilkan item per grup pengerjaan, jumlah harus dibuat, sudah dibuat, sudah diserahkan, serta tindakan Buat, Serahkan, dan Cetak.
