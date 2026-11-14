@@ -76,6 +76,15 @@ func TestOrderTotalsParityCustomerStaffSync(t *testing.T) {
 	if arr, ok := sy["removed_items"].([]any); !ok || len(arr) != 0 {
 		t.Fatalf("sync removed_items must be []: %v", sy["removed_items"])
 	}
+	for name, m := range map[string]map[string]any{"staff detail": sd, "sync": sy} {
+		its, _ := m["items"].([]any)
+		if len(its) == 0 {
+			t.Fatalf("%s items empty", name)
+		}
+		if id, ok := its[0].(map[string]any)["menu_id"].(string); !ok || id != item {
+			t.Errorf("%s items[0].menu_id = %v, want %q", name, its[0].(map[string]any)["menu_id"], item)
+		}
+	}
 	if fmt.Sprint(cust["total_due_rp"]) != fmt.Sprint(price+fee) || fee == 0 {
 		t.Fatalf("customer total %v want %d (fee %d)", cust["total_due_rp"], price+fee, fee)
 	}

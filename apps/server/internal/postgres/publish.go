@@ -13,7 +13,7 @@ func (r *TransactionRunner) publishOrder(ctx context.Context, orderID string) er
 			'order_status',o.order_status,'payment_status',o.payment_status,'version',o.version,
 			'total_due_rp',o.total_rp,'takeaway_fee_rp',o.takeaway_fee_rp,
 			'removed_items',coalesce((select jsonb_agg(jsonb_build_object('id',u.item_id,'name_snapshot',u.menu_name_snapshot,'quantity',u.quantity) order by u.item_id) from reserve_unavailable_items u where u.order_id=o.id),'[]'::jsonb),
-			'items',coalesce((select jsonb_agg(jsonb_build_object('name',i.menu_name_snapshot,'quantity',i.quantity,'notes',i.notes,
+			'items',coalesce((select jsonb_agg(jsonb_build_object('menu_id',coalesce(i.menu_id,''),'name',i.menu_name_snapshot,'quantity',i.quantity,'notes',i.notes,
 				'work_group_id',i.work_group_id,'options',coalesce((select jsonb_agg(jsonb_build_object('name',x.option_name_snapshot) order by x.option_name_snapshot)
 					from order_item_options x where x.order_item_id=i.id),'[]'::jsonb)) order by i.id) from order_items i where i.order_id=o.id),'[]'::jsonb))
 		from p, orders o where o.id=$1`, orderID)

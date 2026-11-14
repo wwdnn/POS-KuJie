@@ -614,7 +614,7 @@ Down migration tidak menghapus fakta transaksi. Rollback binary hanya jika schem
 - `expected_versions` wajib untuk master, session, work progress, serta koreksi sensitif uang.
 - Constraint DB menjadi pertahanan terakhir untuk sesi, referensi QRIS, antrean, action, payment, refund, dan transfer.
 - Posisi `change_log` dinaikkan dalam transaksi yang sama. SSE dikirim setelah commit.
-- Payload `order.upsert` (additive) membawa `total_due_rp`, `takeaway_fee_rp`, dan `removed_items` (`[{id,name_snapshot,quantity}]`, selalu array, kosong bila tidak ada) dengan nilai sama seperti `GET /customer/orders/{id}`. `GET /staff/orders/{code}` juga selalu memuat `removed_items` array.
+- Payload `order.upsert` (additive) membawa `total_due_rp`, `takeaway_fee_rp`, dan `removed_items` (`[{id,name_snapshot,quantity}]`, selalu array, kosong bila tidak ada) dengan nilai sama seperti `GET /customer/orders/{id}`. `GET /staff/orders/{code}` juga selalu memuat `removed_items` array. Tiap item di `items[]` payload sync juga membawa `menu_id` (string id menu; `""` bila menu dihapus/tak ada), sama dengan `items[].menu_id` di `GET /staff/orders/{code}`; dipakai klien untuk foto menu di baris antrean.
 - Sync batch maksimal awal 25 action, pull maksimal 100 perubahan, request maksimal 256 KiB. Action independen boleh lanjut; dependency gagal menjadi blocked.
 - Hasil tidak pasti diperiksa melalui submission/action ID lalu retry ID sama.
 - Refund fisik, uang fisik, dan print unknown tidak diulang otomatis.
