@@ -519,3 +519,18 @@ Bukti: ~/.hermes/cache/scratch/proof3/ (shade, popup, form, dock, daftar terlamb
 - Tes: `QueueLateTest` (daftar expired/not_found; validasi + 1 panggilan latePayment).
 - HP: P-00041 dine-in+klaim, app background, ketuk notifikasi -> popup "QRIS · Meja 1" P-00041, referensi+Rp18000+centang -> API queued/verified (antrean 12). P-00042: ketuk notifikasi -> "Tidak ditemukan" -> catatan -> "Simpan untuk diperiksa lagi" -> API awaiting_verification/not_found; dock Antrean tampil "Meja 1, Uang belum ditemukan". `dumpsys` hanya MainActivity.
 Gate: `testDebugUnitTest lintDebug assembleRelease` rc=0 (BUILD SUCCESSFUL). Lint UnusedResources 50 warning sisa (warisan, di luar T060).
+
+## Aksi ganda dan koreksi (2026-11-14)
+Bukti: ~/.hermes/cache/scratch/proof4/ (d*.png, c*.png, before/after_*.txt). Pesanan uji P-00043 (dine-in, Rp18.000).
+
+- Jalur tunggal di Riwayat > Detail transaksi, bagian "Tindak lanjut": daftar refund (ganda/koreksi/terlambat/selisih) + koreksi, dibaca ulang dari `GET /orders/{id}/refunds` dan `GET /orders/{id}/corrections`.
+- "Pembayaran ganda" (semua peran): dialog referensi + nominal -> `POST /orders/{id}/link-double-payment`; server mencatat pembayaran kedua + refund `pending_return` penuh. Selesai lewat "Catat pengembalian" yang sudah ada.
+- "Koreksi admin": tombol hanya tampil untuk admin; controller menolak non-admin; server tetap 403. Alasan wajib; jenis Catatan / Ganti setara / lebih murah / lebih mahal; nominal wajib (>0) hanya untuk murah/mahal, selain itu 0. -> `POST /orders/{id}/corrections`.
+- Kode dipulihkan hanya: `StaffRemoteDataSource.linkDoublePayment/addCorrection/corrections`, `CorrectionParser`, `OrderCorrection`, `HistoryRepository.corrections/linkDoublePayment/addCorrection`, `HistoryController.linkDouble/correct`. Tanpa Activity/QrisController.
+- Tes: `HistoryControllerTest` (+2: validasi ganda + baca ulang; koreksi admin-only, alasan, nominal).
+- HP: P-00043 dibuat + klaim, diverifikasi di popup Antrean (QRIS P4REF1, Rp18000) -> queued/verified paid 18000. Pembayaran ganda DBL-P4-1 Rp18000 -> payments 1->2 baris, refunds +1 (18000 "pembayaran ganda" pending_return), order tetap queued/verified/total 18000/paid 18000/version 3 (identik sebelum-sesudah), pembayaran asal P4REF1 utuh. Koreksi admin catatan "Salah input struk" -> order_corrections +1 (note, 0), order/pembayaran/refund tidak berubah. Detail menampilkan "Refund Rp18.000 · menunggu · pembayaran ganda" dan "Koreksi catatan · Salah input struk" setelah baca ulang.
+- Bounds (uiautomator): Pembayaran ganda 299x126, Koreksi admin 241x126, Batal 135x126, Catat pembayaran ganda 370x126, Simpan koreksi 254x126, pilihan jenis 609x126 (tinggi >=48dp, 126px = 60dp pada d420). Footer rata kanan: Batal kiri, utama kanan.
+- Keyboard: footer pinned membuat input terjepit (terlihat terpotong) -> footer dipindah ke dalam badan yang bisa di-scroll (seperti dialog refund). Sesudah perbaikan: judul + input terisi terlihat di atas keyboard (d4); dialog koreksi dengan alasan 3 baris: teks terpasang tapi bounds hanya 171px dan judul tampak; vision tak memastikan penuh.
+- Acceptance 4 (lebih/ganda/terlambat -> record tindak lanjut/refund terbaca): terpenuhi untuk ganda (refund terbaca di detail); lebih/terlambat memakai jalur yang sudah ada (refund di Riwayat). Acceptance 5 (koreksi admin = record baru, asal utuh, kasir tak bisa): terpenuhi di admin; sisi kasir TIDAK diuji di HP (hanya JVM + server 403 test; tidak login kasir).
+- Batas: tidak ada kasir uji login di HP; koreksi "lebih murah/mahal" tidak dijalankan di HP (hanya JVM).
+Gate: `testDebugUnitTest lintDebug assembleRelease` BUILD SUCCESSFUL.

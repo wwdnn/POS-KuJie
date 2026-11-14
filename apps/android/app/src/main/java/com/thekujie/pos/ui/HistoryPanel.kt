@@ -25,6 +25,7 @@ import com.thekujie.pos.domain.Transaction
 class HistoryPanel(
     private val activity: Activity, private val controller: HistoryController, private val host: FrameLayout, private val actions: PrintActions,
     private val printJobs: () -> List<PrintJob> = { emptyList() },
+    private val isAdmin: () -> Boolean = { false },
 ) {
     private val ui = PosUi(activity)
     private val dynamic = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
@@ -46,6 +47,9 @@ class HistoryPanel(
     private var dialog: Dialog? = null
     private var refundDialog: Dialog? = null
     private var issueDialog: Dialog? = null
+    private var followDialog: Dialog? = null
+    private var lastAction = 0
+    private var correctionKind = "note"
     private var lastIssue = 0
     private var shown: HistoryDetail? = null
     private var drawn = FIRST_ROWS
@@ -60,13 +64,14 @@ class HistoryPanel(
     fun start() = controller.load()
     private var cancelSearch = {}
     fun stop() { cancelSearch(); dismiss() }
-    fun dismiss() { issueDialog?.dismiss(); issueDialog = null; refundDialog?.dismiss(); dialog?.dismiss(); refundDialog = null; dialog = null; shown = null }
+    fun dismiss() { issueDialog?.dismiss(); issueDialog = null; refundDialog?.dismiss(); dialog?.dismiss(); refundDialog = null; dialog = null; shown = null; followDialog?.dismiss(); followDialog = null }
 
     fun render(state: HistoryState) {
         if (!built) build()
         compact = activity.resources.displayMetrics.let { it.widthPixels / it.density } <= 900f
         if (state.done != lastDone) { lastDone = state.done; dismiss() }
         if (state.issueDone != lastIssue) { lastIssue = state.issueDone; issueDialog?.dismiss(); issueDialog = null }
+        if (state.actionDone != lastAction) { lastAction = state.actionDone; followDialog?.dismiss(); followDialog = null }
         error?.text = state.error
         if (state.message.isNotEmpty() && state.message != lastMessage) { PosToast.show(activity, state.message); controller.clearMessage() }
         lastMessage = state.message
@@ -267,6 +272,7 @@ class HistoryPanel(
         val grid: View = if (wide) ui.row(orderCard.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, side.also { it.layoutParams = ui.lp(ui.px(245), -2, start = 18) }, gravity = Gravity.TOP)
         else ui.column(orderCard, side.also { it.layoutParams = ui.lp(-1, -2, top = 14) })
         pad(grid, 22, 18, 22, 0)
+        val follow = followUp(d)
 
         // Footer: every action right-aligned, main action rightmost, like every other popup.
         fun foot(label: String, filled: Boolean, onClick: () -> Unit) = ui.button(label, 12, if (filled) R.color.paper else R.color.pos_outline_text, if (filled) R.color.leaf else R.color.paper,
@@ -287,8 +293,80 @@ class HistoryPanel(
         )
         val note: View = if (blocked == null) ui.spacer() else ui.text(blocked.text, 10, R.color.pos_red_text, 700, Gravity.END or Gravity.CENTER_VERTICAL).apply { maxLines = 3; layoutParams = ui.lp(0, -2, start = 8, weight = 1f) }
         val footer = pad(ui.row(problem, note, actionRow), 22, 15, 22, 15)
-        show(ui.column(header, divider(R.color.kh_head_div), identity, divider(R.color.kh_td_line), grid, ui.column().apply { layoutParams = ui.lp(-1, ui.px(15)) }), 780,
+        show(ui.column(header, divider(R.color.kh_head_div), identity, divider(R.color.kh_td_line), grid, follow, ui.column().apply { layoutParams = ui.lp(-1, ui.px(15)) }), 780,
             pinned = ui.column(divider(R.color.kh_foot_div), footer))
+    }
+
+    /** Records linked to the order (refunds, corrections) and the two follow-up actions; the order and its payments are never edited. */
+    private fun followUp(d: HistoryDetail): View {
+        fun act(label: String, onClick: () -> Unit) = ui.button(label, 12, R.color.pos_outline_text, R.color.paper, R.color.pos_outline_line, radius = 13, padH = 14, padV = 10) { onClick() }
+            .also { it.layoutParams = ui.lp(-2, ui.px(48), start = 0) }
+        val records = d.refunds.map { "Refund ${ui.rupiah(it.amountRp)} · ${if (it.status == "pending_return") "menunggu" else "selesai"} · ${it.reason}" } +
+            d.corrections.map { "Koreksi ${kindLabel(it.kind)}${if (it.amountRp > 0) " ${ui.rupiah(it.amountRp)}" else ""} · ${it.reason}" }
+        val col = ui.column(
+            ui.text("Tindak lanjut", 14, R.color.ink, 800),
+            *(if (!d.loaded) arrayOf(ui.text("Memuat…", 11, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 8) })
+              else if (records.isEmpty()) arrayOf(ui.text("Belum ada refund atau koreksi.", 11, R.color.kh_small).also { it.layoutParams = ui.lp(-2, -2, top = 8) })
+              else records.map { r -> ui.text(r, 11, R.color.kh_ref_reason, 600, lh = 1.5f).also { it.layoutParams = ui.lp(-1, -2, top = 8) } as View }.toTypedArray()),
+            ui.row(act("Pembayaran ganda") { openDouble() }, *(if (isAdmin()) arrayOf(act("Koreksi admin") { openCorrection() }.also { it.layoutParams = ui.lp(-2, ui.px(48), start = 8) }) else emptyArray())).also { it.layoutParams = ui.lp(-1, -2, top = 12) },
+        )
+        return col.also { it.setPadding(ui.px(22), ui.px(18), ui.px(22), 0) }
+    }
+
+    private fun kindLabel(kind: String) = when (kind) {
+        "item_replacement_equal" -> "ganti setara"; "item_replacement_cheaper" -> "ganti lebih murah"; "item_replacement_pricier" -> "ganti lebih mahal"; else -> "catatan"
+    }
+
+    private fun followFooter(primary: String, onSave: () -> Unit) = ui.row(ui.spacer(),
+        ui.button("Batal", 12, R.color.pos_outline_text, R.color.paper, R.color.pos_outline_line, radius = 13, padH = 14, padV = 10) { followDialog?.dismiss(); followDialog = null }.also { it.layoutParams = ui.lp(-2, ui.px(48)) },
+        ui.button(primary, 12, R.color.paper, R.color.leaf, radius = 13, padH = 14, padV = 10) { onSave() }.also { it.layoutParams = ui.lp(-2, ui.px(48), start = 8) },
+    )
+
+    private fun openDouble() {
+        controller.resetDialog()
+        val ref = field("Referensi transfer kedua", "Referensi pembayaran ganda")
+        val amount = field("Nominal (Rp)", "Nominal pembayaran ganda").apply { inputType = InputType.TYPE_CLASS_NUMBER }
+        val body = ui.card(
+            ui.modalHeader(titleOf("Pembayaran ganda")) { followDialog?.dismiss(); followDialog = null },
+            ui.text(controller.state.detail?.row?.code.orEmpty(), 12, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 2) },
+            ui.text("Transfer kedua untuk pesanan yang sudah lunas. Seluruhnya dicatat sebagai refund menunggu pengembalian.", 11, R.color.kh_small).also { it.layoutParams = ui.lp(-1, -2, top = 10) },
+            ui.text("Referensi", 11, R.color.ink, 800).also { it.layoutParams = ui.lp(-1, -2, top = 14) },
+            ref.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 6) },
+            ui.text("Nominal", 11, R.color.ink, 800).also { it.layoutParams = ui.lp(-1, -2, top = 12) },
+            amount.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 6) },
+            ui.text("", 11, R.color.pos_red_text, 700).also { error = it; it.layoutParams = ui.lp(-1, -2, top = 8) },
+            followFooter("Catat pembayaran ganda") { controller.linkDouble(ref.text.toString(), amount.text.toString().filter(Char::isDigit).toLongOrNull() ?: 0L) }.also { it.layoutParams = ui.lp(-1, -2, top = 18) },
+        )
+        followDialog?.dismiss()
+        followDialog = ui.dialog(body, 520).also { it.show() }
+    }
+
+    private fun openCorrection() {
+        controller.resetDialog()
+        val reason = field("Alasan koreksi (wajib)", "Alasan koreksi", 3)
+        val amount = field("Nominal selisih (Rp)", "Nominal koreksi").apply { inputType = InputType.TYPE_CLASS_NUMBER }
+        val kinds = listOf("note" to "Catatan", "item_replacement_equal" to "Ganti setara", "item_replacement_cheaper" to "Ganti lebih murah", "item_replacement_pricier" to "Ganti lebih mahal")
+        fun choice(id: String, label: String) = ui.text(label, 12, if (correctionKind == id) R.color.leaf else R.color.ink, 800, Gravity.CENTER).apply {
+            background = ui.shape(if (correctionKind == id) R.color.cash_in_sel_bg else R.color.paper, if (correctionKind == id) R.color.cash_place_sel_line else R.color.cash_type_line, 10)
+            minimumHeight = ui.px(48); isClickable = true
+            setOnClickListener { correctionKind = id; openCorrection() }
+        }
+        val priced = correctionKind == "item_replacement_cheaper" || correctionKind == "item_replacement_pricier"
+        val body = ui.card(
+            ui.modalHeader(titleOf("Koreksi admin")) { followDialog?.dismiss(); followDialog = null },
+            ui.text(controller.state.detail?.row?.code.orEmpty(), 12, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 2) },
+            ui.text("Menambah record terkait. Pesanan dan pembayaran asal tidak diubah.", 11, R.color.kh_small).also { it.layoutParams = ui.lp(-1, -2, top = 10) },
+            ui.text("Jenis", 11, R.color.ink, 800).also { it.layoutParams = ui.lp(-1, -2, top = 14) },
+            ui.row(choice(kinds[0].first, kinds[0].second).also { it.layoutParams = ui.lp(0, ui.px(48), weight = 1f) }, choice(kinds[1].first, kinds[1].second).also { it.layoutParams = ui.lp(0, ui.px(48), start = 8, weight = 1f) }).also { it.layoutParams = ui.lp(-1, -2, top = 6) },
+            ui.row(choice(kinds[2].first, kinds[2].second).also { it.layoutParams = ui.lp(0, ui.px(48), weight = 1f) }, choice(kinds[3].first, kinds[3].second).also { it.layoutParams = ui.lp(0, ui.px(48), start = 8, weight = 1f) }).also { it.layoutParams = ui.lp(-1, -2, top = 8) },
+            ui.text("Alasan", 11, R.color.ink, 800).also { it.layoutParams = ui.lp(-1, -2, top = 14) },
+            reason.also { it.layoutParams = ui.lp(-1, -2, top = 6) },
+            *(if (priced) arrayOf(amount.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 10) }) else emptyArray()),
+            ui.text("", 11, R.color.pos_red_text, 700).also { error = it; it.layoutParams = ui.lp(-1, -2, top = 8) },
+            followFooter("Simpan koreksi") { controller.correct(reason.text.toString(), correctionKind, amount.text.toString().filter(Char::isDigit).toLongOrNull() ?: 0L, isAdmin()) }.also { it.layoutParams = ui.lp(-1, -2, top = 18) },
+        )
+        followDialog?.dismiss()
+        followDialog = ui.dialog(body, 520).also { it.show() }
     }
 
     private fun openRefund(d: HistoryDetail) {

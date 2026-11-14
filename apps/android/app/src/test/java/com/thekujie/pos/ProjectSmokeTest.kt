@@ -7,6 +7,6 @@ import kotlin.test.assertEquals
 class ProjectSmokeTest {
     @Test
     fun projectNameIsStable() {
-        assertEquals("The Kujie POS", PosTitle.text)
+        assertEquals("Kujie", PosTitle.text)
     }
 }

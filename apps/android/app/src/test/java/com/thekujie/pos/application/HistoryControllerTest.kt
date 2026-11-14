@@ -24,6 +24,9 @@ private class Hist : HistoryRepository {
     override fun refunds(orderId: String) = listOf(QrisRefund("r1", 18000, "Kentang habis", "pending_return", "", ""))
     override fun completeRefund(refundId: String, method: String, reference: String) { calls += "done:$refundId:$method:$reference" }
     override fun recordIssue(orderId: String, note: String): Boolean { calls += "issue:$orderId:$note"; return true }
+    override fun corrections(orderId: String) = listOf(OrderCorrection("c1", "note", "salah ketik", 0)).takeIf { calls.any { it.startsWith("corr:") } }.orEmpty()
+    override fun linkDoublePayment(orderId: String, reference: String, amountRp: Long) { calls += "double:$orderId:$reference:$amountRp" }
+    override fun addCorrection(orderId: String, reason: String, kind: String, amountRp: Long) { calls += "corr:$orderId:$reason:$kind:$amountRp" }
 }
 
 class HistoryControllerTest {
@@ -82,5 +85,29 @@ class HistoryControllerTest {
         val job = PrintJob("j", "r", PrintJobKind.RECEIPT, emptyList(), null, "", PrintJobState.SUCCESS, reprint = true, createdAt = 0, updatedAt = 0, orderId = "o1")
         assertEquals("07.00 · CETAK ULANG · Berhasil", HistoryRules.printLabel(listOf(job), "o1"))
         assertEquals("Batal saat closing", HistoryRules.status(tx("R", status = "cancelled").copy(serviceType = "reserve")).label)
+    }
+
+    @Test fun doublePaymentNeedsReferenceAndAmountThenRereads() {
+        val h = Hist(); val c = controller(h)
+        c.open(c.state.rows[0])
+        c.linkDouble(" ", 5000); assertEquals("Isi referensi dan nominal.", c.state.error)
+        c.linkDouble("R9", 0); assertTrue(h.calls.none { it.startsWith("double:") })
+        c.linkDouble(" R9 ", 5000)
+        assertTrue("double:id-KJ-1:R9:5000" in h.calls)
+        assertEquals(1, c.state.actionDone)
+        assertTrue(c.state.detail!!.loaded)
+    }
+
+    @Test fun correctionIsAdminOnlyWithReasonAndAmountForPricedKinds() {
+        val h = Hist(); val c = controller(h)
+        c.open(c.state.rows[0])
+        c.correct("alasan", "note", 0, admin = false); assertTrue(h.calls.none { it.startsWith("corr:") })
+        c.correct(" ", "note", 0, admin = true); assertEquals("Isi alasan koreksi.", c.state.error)
+        c.correct("habis", "item_replacement_cheaper", 0, admin = true); assertEquals("Isi nominal selisih.", c.state.error)
+        c.correct("habis", "item_replacement_cheaper", 3000, admin = true)
+        assertTrue("corr:id-KJ-1:habis:item_replacement_cheaper:3000" in h.calls)
+        assertEquals("salah ketik", c.state.detail!!.corrections.single().reason)
+        c.correct("catatan", "note", 900, admin = true)
+        assertTrue("corr:id-KJ-1:catatan:note:0" in h.calls)
     }
 }

@@ -111,6 +111,9 @@ class HistoryRepositoryImpl(private val remote: StaffRemoteDataSource, private v
     override fun page(query: String, refundOnly: Boolean, cursor: String?) = remote.transactions(query, refundOnly, cursor)
     override fun order(code: String) = remote.order(code)
     override fun refunds(orderId: String) = remote.refunds(orderId)
+    override fun corrections(orderId: String) = remote.corrections(orderId)
+    override fun linkDoublePayment(orderId: String, reference: String, amountRp: Long) = remote.linkDoublePayment(orderId, reference, amountRp)
+    override fun addCorrection(orderId: String, reason: String, kind: String, amountRp: Long) = remote.addCorrection(orderId, reason, kind, amountRp)
     override fun completeRefund(refundId: String, method: String, reference: String) {
         remote.completeRefund(refundId, method, reference, if (method == "cash") "drawer" else "")
     }

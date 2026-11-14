@@ -105,6 +105,9 @@ class StaffRemoteDataSource(internal val client: ApiClient) {
     }
     fun cancelNotFound(id: String, reason: String): QrisOrder = call("POST", "/orders/$id/cancel-not-found", JSONObject().put("reason", reason)) { QrisOrderParser.updated(it) }
     fun latePayment(id: String, reference: String, amountRp: Long): QrisOrder = call("POST", "/orders/$id/late-payment", JSONObject().put("provider_reference", reference).put("amount_rp", amountRp)) { QrisOrderParser.verified(it) }
+    fun linkDoublePayment(id: String, reference: String, amountRp: Long) { call("POST", "/orders/$id/link-double-payment", JSONObject().put("provider_reference", reference).put("amount_rp", amountRp)) { } }
+    fun corrections(id: String): List<com.thekujie.pos.domain.OrderCorrection> = call("GET", "/orders/$id/corrections") { CorrectionParser.list(it) }
+    fun addCorrection(id: String, reason: String, kind: String, amountRp: Long) { call("POST", "/orders/$id/corrections", JSONObject().put("reason", reason).put("kind", kind).put("amount_rp", amountRp).put("item_lines", "")) { } }
     fun refunds(id: String): List<QrisRefund> = call("GET", "/orders/$id/refunds") { QrisRefundParser.list(it) }
     fun completeRefund(id: String, method: String, ref: String, cashAccountId: String = ""): QrisRefund = call("POST", "/refunds/$id/complete", JSONObject().put("method", method).put("ref", ref).put("cash_account_id", cashAccountId)) { QrisRefundParser.completed(it) }
 

@@ -73,6 +73,7 @@ class MainActivity : Activity() {
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        setTheme(R.style.Theme_Kujie)
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         // Portrait layout is only the rotate guidance: nothing to wire.
@@ -324,7 +325,7 @@ class MainActivity : Activity() {
         if (history != null) return reshow("history").let { if (it) history?.start() }
         live.add("history")
         val historyController = HistoryController(PosServices.repositories(this).history, executor.runner())
-        val panel = HistoryPanel(this, historyController, findViewById<FrameLayout>(R.id.history_host), printActions ?: return) { printState.jobs }
+        val panel = HistoryPanel(this, historyController, findViewById<FrameLayout>(R.id.history_host), printActions ?: return, { printState.jobs }, { controller.state.staff?.role == StaffRole.ADMIN })
         this.historyController = historyController; history = panel
         bindLive("history", historyController, panel::render)
         panel.start()

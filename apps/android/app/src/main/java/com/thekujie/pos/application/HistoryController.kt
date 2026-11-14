@@ -5,7 +5,7 @@ import com.thekujie.pos.domain.QrisRefund
 import com.thekujie.pos.domain.Transaction
 
 /** Detail dialog data: the order lines and refunds load after the row opens. */
-data class HistoryDetail(val row: Transaction, val order: QrisOrder? = null, val refunds: List<QrisRefund> = emptyList(), val loaded: Boolean = false)
+data class HistoryDetail(val row: Transaction, val order: QrisOrder? = null, val refunds: List<QrisRefund> = emptyList(), val corrections: List<com.thekujie.pos.domain.OrderCorrection> = emptyList(), val loaded: Boolean = false)
 
 data class HistoryState(
     val rows: List<Transaction> = emptyList(),
@@ -22,6 +22,8 @@ data class HistoryState(
     val done: Int = 0,
     /** Bumps when a problem note is saved so the panel closes only that dialog. */
     val issueDone: Int = 0,
+    /** Bumps when a follow-up action (double payment, correction) is saved so the panel closes only its form. */
+    val actionDone: Int = 0,
     val message: String = "",
 )
 
@@ -72,8 +74,43 @@ class HistoryController(private val history: HistoryRepository, runner: (() -> U
         update { it.copy(detail = HistoryDetail(row), error = "") }
         background {
             runCatching { history.order(row.code) to history.refunds(row.orderId) }
-                .onSuccess { (order, refunds) -> update { s -> if (s.detail?.row?.orderId == row.orderId) s.copy(detail = HistoryDetail(row, order, refunds, true)) else s } }
+                .onSuccess { (order, refunds) ->
+                    // Corrections are a separate read; if it fails the detail still opens.
+                    val corrections = runCatching { history.corrections(row.orderId) }.getOrDefault(emptyList())
+                    update { s -> if (s.detail?.row?.orderId == row.orderId) s.copy(detail = HistoryDetail(row, order, refunds, corrections, true)) else s }
+                }
                 .onFailure { e -> update { it.copy(message = message(e, "Gagal memuat detail transaksi.")) } }
+        }
+    }
+
+    /** "Pembayaran ganda": records the second transfer on the open order; the detail is re-read so the new refund shows. */
+    fun linkDouble(reference: String, amountRp: Long) {
+        val detail = state.detail ?: return
+        if (reference.isBlank() || amountRp <= 0) return update { it.copy(error = "Isi referensi dan nominal.") }
+        follow(detail, "Pembayaran ganda dicatat · refund menunggu pengembalian.") { history.linkDoublePayment(detail.row.orderId, reference.trim(), amountRp) }
+    }
+
+    /** "Koreksi admin": reason is mandatory; amount is 0 for note/equal and positive for cheaper/pricier replacement. */
+    fun correct(reason: String, kind: String, amountRp: Long, admin: Boolean) {
+        val detail = state.detail ?: return
+        if (!admin) return update { it.copy(error = "Hanya admin dapat membuat koreksi.") }
+        if (reason.isBlank()) return update { it.copy(error = "Isi alasan koreksi.") }
+        val priced = kind == "item_replacement_cheaper" || kind == "item_replacement_pricier"
+        if (priced && amountRp <= 0) return update { it.copy(error = "Isi nominal selisih.") }
+        follow(detail, "Koreksi dicatat.") { history.addCorrection(detail.row.orderId, reason.trim(), kind, if (priced) amountRp else 0L) }
+    }
+
+    private fun follow(detail: HistoryDetail, done: String, action: () -> Unit) {
+        if (!claim({ it.busy }, { it.copy(busy = true, error = "") })) return
+        background {
+            runCatching {
+                action()
+                Triple(history.order(detail.row.code), history.refunds(detail.row.orderId), history.corrections(detail.row.orderId))
+            }.onSuccess { (order, refunds, corrections) ->
+                update { s -> s.copy(busy = false, actionDone = s.actionDone + 1, message = done,
+                    detail = if (s.detail?.row?.orderId == detail.row.orderId) HistoryDetail(detail.row, order, refunds, corrections, true) else s.detail) }
+                load()
+            }.onFailure { e -> update { it.copy(busy = false, error = message(e, "Aksi gagal.")) } }
         }
     }
 

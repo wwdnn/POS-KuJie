@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">The Kujie POS</string>
-    <string name="pos_placeholder">The Kujie POS</string>
+    <string name="app_name">Kujie</string>
+    <string name="pos_placeholder">Kujie</string>
     <string name="brand">Ku Jie</string>
     <string name="nav_pos">POS</string>
     <string name="nav_queue">Antrean</string>
@@ -23,7 +23,7 @@
     <string name="queue_body">Antrean pengerjaan per grup.</string>
     <string name="no_access">Akun ini tidak punya akses kasir.</string>
     <string name="rotate_title">Putar perangkat</string>
-    <string name="rotate_body">The Kujie POS dipakai dalam posisi landscape. Putar perangkat untuk melanjutkan.</string>
+    <string name="rotate_body">Kujie dipakai dalam posisi landscape. Putar perangkat untuk melanjutkan.</string>
     <string name="secure_note">Data tersimpan aman di perangkat.</string>
     <string name="open_session">Buka sesi</string>
     <string name="opening_title">Kas awal laci</string>

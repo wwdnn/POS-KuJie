@@ -25,6 +25,9 @@ data class QrisOrder(
 
 data class QrisRefund(val id: String, val amountRp: Long, val reason: String, val status: String, val doneMethod: String, val doneRef: String)
 
+/** Admin correction: a record linked to a paid order; the order and its payments stay as they were. */
+data class OrderCorrection(val id: String, val kind: String, val reason: String, val amountRp: Long)
+
 
 data class Staff(val id: String, val username: String, val name: String, val role: StaffRole)
 data class SessionInfo(val id: String, val status: SessionStatus, val openingCashRp: Long, val closingCashRp: Long?)

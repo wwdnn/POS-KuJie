@@ -12,12 +12,15 @@
         android:name=".PosApp"
         android:allowBackup="false"
         android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        android:theme="@style/Theme.Kujie">
         <activity android:name=".ui.LoginActivity" android:exported="false" android:screenOrientation="landscape" />
         <activity
             android:name=".ui.MainActivity"
             android:launchMode="singleTop"
+            android:theme="@style/Theme.Kujie.Splash"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

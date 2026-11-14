@@ -20,6 +20,14 @@ object QrisRefundParser {
     fun completed(json: JSONObject): QrisRefund = refund(json.getJSONObject("data"))
 }
 
+object CorrectionParser {
+    fun list(json: JSONObject): List<com.thekujie.pos.domain.OrderCorrection> {
+        val items = json.getJSONObject("data").getJSONArray("items")
+        return (0 until items.length()).map { items.getJSONObject(it).let { j ->
+            com.thekujie.pos.domain.OrderCorrection(j.getString("correction_id"), j.getString("kind"), j.getString("reason"), j.optLong("amount_rp")) } }
+    }
+}
+
 object QrisOrderParser {
     fun order(json: JSONObject): QrisOrder {
         val table = json.optJSONObject("table")

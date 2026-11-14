@@ -93,6 +93,11 @@ interface HistoryRepository {
     fun page(query: String, refundOnly: Boolean, cursor: String?): com.thekujie.pos.domain.TransactionPage
     fun order(code: String): QrisOrder
     fun refunds(orderId: String): List<QrisRefund>
+    fun corrections(orderId: String): List<com.thekujie.pos.domain.OrderCorrection>
+    /** Second transfer for an already paid order: the server records it and owes all of it back as a refund. */
+    fun linkDoublePayment(orderId: String, reference: String, amountRp: Long)
+    /** Admin only (server answers 403 otherwise): adds a linked record, the order and its payments stay untouched. */
+    fun addCorrection(orderId: String, reason: String, kind: String, amountRp: Long)
     /** [method] is "cash" (paid out of the drawer) or "qris" (transfer, needs a reference). */
     fun completeRefund(refundId: String, method: String, reference: String)
     /** Queues `order.record_issue` through the outbox (works offline); true when the server already applied it. */
