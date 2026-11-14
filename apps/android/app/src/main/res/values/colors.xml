@@ -26,10 +26,10 @@
     <color name="pos_cart_line">#D4DFC5</color>
     <color name="pos_cart_head">#EDF6E3</color>
     <color name="pos_pill_bg">#E0F2C8</color>
-    <color name="pos_blue">#2468B5</color>
+    <color name="pos_blue">#327A32</color>
     <color name="pos_blue_bg">#E6F1FF</color>
     <color name="pos_blue_line">#BAD5F6</color>
-    <color name="pos_qty_text">#215B98</color>
+    <color name="pos_qty_text">#235A28</color>
     <color name="pos_qty_bg">#EDF5FF</color>
     <color name="pos_note">#5E6E54</color>
     <color name="pos_amber_bg">#FFFCF2</color>
@@ -51,7 +51,7 @@
     <color name="pos_method_bg">#EAF2DF</color>
     <color name="pos_method_line">#6D9153</color>
     <color name="pos_input_bg">#F0F5FA</color>
-    <color name="pos_money_line">#88A8C6</color>
+    <color name="pos_money_line">#8FB58A</color>
     <color name="pos_change_bg">#E7F0DC</color>
     <color name="pos_change_line">#C5D9AF</color>
     <color name="pos_change_text">#356231</color>

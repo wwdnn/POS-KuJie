@@ -46,6 +46,9 @@ object PosRules {
 
     fun tenderValid(afterRp: Long, tenderedRp: Long): Boolean = tenderedRp >= afterRp
 
+    /** Change to hand back: tendered minus due when covered (0 = exact), null while short or nothing typed. */
+    fun changeFor(tenderedRp: Long, dueRp: Long): Long? = if (tenderedRp > 0 && tenderedRp >= dueRp) tenderedRp - dueRp else null
+
     /** Quick cash chips: exact, then next 20k/50k/100k ceilings, deduped. */
     fun quickAmounts(dueRp: Long): List<Long> = listOf(dueRp, ceilTo(dueRp, 20000), ceilTo(dueRp, 50000), ceilTo(dueRp, 100000)).distinct()
 

@@ -846,6 +846,8 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         private fun moneyBox(field: EditText, size: Int, onDigits: (String) -> Unit): View {
             field.apply {
                 setSingleLine(); inputType = InputType.TYPE_CLASS_NUMBER; background = null; hint = "0"
+                imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI or android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+                setOnEditorActionListener { v, _, _ -> v.clearFocus(); (v.context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(v.windowToken, 0); true }
                 textSize = ui.sp(size); setTextColor(ui.color(R.color.pos_pay_label)); setHintTextColor(ui.color(R.color.pos_hint))
                 typeface = ui.font(900)
                 addTextChangedListener(afterChange { raw -> if (!formatting) { formatting = true; val digits = raw.filter(Char::isDigit).take(12); setText(group(digits)); setSelection(text.length); formatting = false; onDigits(digits) } })
@@ -919,7 +921,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
                 setSingleLine(); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS; background = null
                 filters = arrayOf(android.text.InputFilter { src, st, en, dest, ds, de -> com.thekujie.pos.domain.TextRules.clip(src, st, en, PosRules.LABEL_MAX - com.thekujie.pos.domain.TextRules.length(dest.subSequence(0, ds)) - com.thekujie.pos.domain.TextRules.length(dest.subSequence(de, dest.length))) })
                 imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_NEXT
-                textSize = ui.sp(15); setTextColor(ui.color(R.color.pos_pay_label)); setHintTextColor(ui.color(R.color.pos_hint)); typeface = ui.font(800)
+                textSize = ui.sp(22); setTextColor(ui.color(R.color.pos_pay_label)); setHintTextColor(ui.color(R.color.pos_hint)); typeface = ui.font(900)  // same size and weight as the money field
                 contentDescription = "Identitas pesanan"
                 addTextChangedListener(afterChange { controller.setCustomerLabel(it) })
             }
@@ -1022,8 +1024,10 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
                 state.tenderedRp!! < due -> "Uang kurang ${ui.rupiah(due - state.tenderedRp!!)}."
                 else -> ""
             }
-            footerTotal.text = reason.ifEmpty { summary.text.toString() }
-            footerTotal.setTextColor(ui.color(if (reason.isEmpty()) R.color.muted else R.color.pos_attention_text))
+            // Cash covered: one small line with the change (same rupiah source as the Kembalian box), so it shows even with the keyboard up.
+            val giveBack = if (qris || reason.isNotEmpty() || state.tenderedRp == null) "" else PosRules.changeFor(state.tenderedRp!!, due)?.let { "Kembalian ${ui.rupiah(it)}" }.orEmpty()
+            footerTotal.text = reason.ifEmpty { giveBack.ifEmpty { summary.text.toString() } }
+            footerTotal.setTextColor(ui.color(if (reason.isNotEmpty()) R.color.pos_attention_text else if (giveBack.isNotEmpty()) R.color.pos_change_text else R.color.muted))
             ui.primaryState(confirm, confirm.isEnabled)
             val key = "$due"
             if (key != presetKey) { presetKey = key; buildPresets(due) }

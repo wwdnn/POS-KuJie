@@ -41,4 +41,9 @@ class PosRulesTest {
         assertEquals(listOf(100000L), PosRules.quickAmounts(100000L))
         assertEquals(listOf(0L), PosRules.quickAmounts(0L))
     }
+
+    @Test fun `change is tendered minus due only when covered`() {
+        assertEquals(28000L, PosRules.changeFor(50000, 22000)); assertEquals(0L, PosRules.changeFor(22000, 22000))
+        assertEquals(null, PosRules.changeFor(10000, 22000)); assertEquals(null, PosRules.changeFor(0, 0))
+    }
 }

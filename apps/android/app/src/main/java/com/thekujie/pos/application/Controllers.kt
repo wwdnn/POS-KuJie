@@ -525,8 +525,8 @@ class WorkQueueController(
                 val kitchen = runCatching { orders.list("awaiting_kitchen") }.getOrDefault(old.reserves.filter { it.orderStatus == "awaiting_kitchen" })
                 // ponytail: one extra list call per poll for created_at (the sync feed has none); upgrade: server adds created_at to order.upsert.
                 val created = runCatching { orders.list("queued").filter { it.createdAt > 0 }.associate { it.id to it.createdAt } }.getOrDefault(old.created)
-                Snapshot(entries, waiting.filter { it.serviceType != "reserve" }, kitchen + paid + waiting.filter { it.serviceType == "reserve" },
-                    runCatching { orders.list("expired").size + orders.list("cancelled").count { it.paymentStatus == "not_found" } }.getOrNull() ?: old.lateCount, created, now() / 60_000)
+                QueueRules.split(waiting, kitchen, paid).let { (direct, reserve) -> Snapshot(entries, direct, reserve,
+                    runCatching { orders.list("expired").size + orders.list("cancelled").count { it.paymentStatus == "not_found" } }.getOrNull() ?: old.lateCount, created, now() / 60_000) }
             }.fold({ next ->
                 val old = state
                 if (old.loaded && !manual && old.entries == next.entries && old.incoming == next.incoming && old.reserves == next.reserves && old.lateCount == next.late && old.minute == next.minute && old.created == next.created) { applyFocus(); return@fold }

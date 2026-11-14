@@ -22,7 +22,7 @@ class QueueRowInfoTest {
 
     @Test fun `item summary and range label`() {
         assertEquals("1× Americano, 2× Roti", QueueRules.itemSummary(listOf(1 to "Americano", 2 to "Roti")))
-        assertEquals("1–4 dari 9", QueueRules.rangeLabel(1, 4, 9)); assertEquals("", QueueRules.rangeLabel(1, 3, 3)); assertEquals("", QueueRules.rangeLabel(1, 1, 0))
+        assertEquals("1–4 dari 9", QueueRules.rangeLabel(1, 4, 9)); assertEquals("10 dari 10", QueueRules.rangeLabel(10, 10, 10)); assertEquals("", QueueRules.rangeLabel(1, 3, 3)); assertEquals("", QueueRules.rangeLabel(1, 1, 0))
     }
 
     @Test fun `range label uses the one total and zero pills dim`() {
@@ -32,5 +32,20 @@ class QueueRowInfoTest {
 
     @Test fun `review label shows count once known`() {
         assertEquals("Perlu diperiksa", reviewLabel(null)); assertEquals("Perlu diperiksa (0)", reviewLabel(0)); assertEquals("Perlu diperiksa (3)", reviewLabel(3))
+    }
+
+    @Test fun `board pager reaches every row and clamps`() {
+        // 10 rows, 3 shown whole: pages start at 0,3,6,9 and never pass the end.
+        assertEquals(3, QueueRules.pageFirst(0, 3, 10, 1)); assertEquals(6, QueueRules.pageFirst(3, 3, 10, 1))
+        assertEquals(9, QueueRules.pageFirst(6, 3, 10, 1)); assertEquals(9, QueueRules.pageFirst(9, 3, 10, 1))
+        assertEquals(0, QueueRules.pageFirst(0, 3, 10, -1)); assertEquals(3, QueueRules.pageFirst(6, 3, 10, -1))
+        assertEquals(0, QueueRules.pageFirst(0, 0, 0, 1)); assertEquals(1, QueueRules.pageFirst(0, 0, 5, 1))
+    }
+
+    @Test fun `dock counts are disjoint direct vs reserve`() {
+        fun o(id: String, type: String) = QrisOrder(id, id, null, type, emptyList(), 0, 1000, 0, 1000, null)
+        val (direct, reserve) = QueueRules.split(listOf(o("a", "dine_in"), o("b", "reserve"), o("c", "takeaway")), listOf(o("k", "reserve")), listOf(o("p", "reserve")))
+        assertEquals(listOf("a", "c"), direct.map { it.id }); assertEquals(listOf("k", "p", "b"), reserve.map { it.id })
+        assertEquals("Pesanan langsung (2)", QueueRules.directLabel(direct.size))
     }
 }

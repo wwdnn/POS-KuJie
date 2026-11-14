@@ -649,3 +649,14 @@ Screenshot: `/Users/wwdnn/.hermes/cache/scratch/redesignE3b/`. Kontras dihitung 
 - B5 SEBAGIAN: footer 'dari' y=934–973, baris terakhir turun 921 -> jarak 13px, <16px target; tidak diubah lagi demi 3 baris tetap muat.
 - B6 TERVERIFIKASI: cold first-frame Antrean >=9 (cold.py): sebelum p50 178 ms, sesudah p50 150.6 ms (worst 165.6).
 - Gate: testDebugUnitTest, lintDebug, assembleRelease rc=0.
+
+## Redesign E3c (sebagian)
+
+Terverifikasi di HP (screenshot dilihat, scratch `~/.hermes/cache/scratch/redesignE3c/`):
+- Antrean: pager 2 tombol 48dp di header daftar (`QueueRules.pageFirst`, loncat per baris utuh); header soft + teks ink (hanya "Selesai dibuat" hijau tua); panel detail berborder foreground (sudut bawah membulat, banner di dalam panel); thumbnail 36dp; label "dibuat 0/1"; judul dock "Pesanan langsung (n)" (set terpisah dari Reserve/terlambat, `QueueRules.split`).
+- Bayar: baris footer "Kembalian Rp28.000" (tunai 50.000, total 22.000; `PosRules.changeFor`); IME_ACTION_DONE; font meja = font uang (22sp/900); fokus field = ring leaf 2.5dp; jarak footer-divider-dasar 13-14px dengan keyboard.
+- Biru dihapus dari token pos_blue/pos_qty_text/pos_money_line (stepper satu keluarga hijau).
+- Kontras (cr.py): Habis 9.68, chip nonaktif 5.79, Normal 5.58, wait 5.52, header ink/soft 10.36, muted/soft 4.80, kembalian 7.14.
+- Gate: testDebugUnitTest + lintDebug + assembleRelease rc=0; git diff --check bersih; font_scale 1.0.
+
+BELUM dikerjakan: tabel dialog lengkap (12 dialog + font 1.3), ikon per layar, uji aksi akhir P-00045, docs/features.md, docs/tasks.md, Obsidian, bounds sebelum/sesudah dan gfxinfo.

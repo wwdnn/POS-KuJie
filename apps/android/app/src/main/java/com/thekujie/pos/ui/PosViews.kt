@@ -142,6 +142,11 @@ class PosUi(val context: Context) {
     /** Whole search box focuses its field and opens the keyboard, not only the 13dp text line. */
     fun focusOnTap(box: View, field: EditText) {
         box.isClickable = true
+        // Focus ring: a thick leaf stroke over the box (foreground), so the focused field is visible beyond the caret.
+        val corner = (box.background as? android.graphics.drawable.GradientDrawable)?.cornerRadius ?: 0f
+        val ring = android.graphics.drawable.GradientDrawable().apply { setColor(Color.TRANSPARENT); cornerRadius = corner; setStroke(px(2.5), color(R.color.leaf)) }
+        val before = field.onFocusChangeListener
+        field.setOnFocusChangeListener { v, on -> box.foreground = if (on) ring else null; before?.onFocusChange(v, on) }
         box.setOnClickListener {
             field.requestFocus()
             (context.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).showSoftInput(field, 0)
@@ -277,16 +282,20 @@ class PosUi(val context: Context) {
             val w = MeasureSpec.getSize(widthSpec)
             val screen = resources.displayMetrics.heightPixels
             val size = MeasureSpec.getSize(heightSpec).takeIf { MeasureSpec.getMode(heightSpec) != MeasureSpec.UNSPECIFIED } ?: screen
-            val max = minOf(size, screen) - margin
+            val dens = resources.displayMetrics.density
+            // Keyboard up (short window): the outer air shrinks to 2dp so label and field keep >=12px each side inside the body.
+            val max = minOf(size, screen) - if (minOf(size, screen) - margin < (300 * dens).toInt()) minOf(margin, (2 * dens).toInt()) else margin
             val cw = MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY)
             var used = 0
             footer?.let {
                 // Keyboard up on a short landscape screen: drop the footer's vertical padding (button keeps its 48dp hit area) so the focused field keeps room.
                 val d = resources.displayMetrics.density
-                val tight = max < (300 * d).toInt()
+                val tight = max < (300 * d).toInt()  // ponytail: threshold fixed at 300dp; derive from font scale if a phone needs it
+                // Keyboard up: the status-bar air above the dialog drops 12dp -> 4dp so label + field keep >=12px each side inside the body.
+                rootView.let { r -> val top = ((if (tight) 4 else 12) * d).toInt(); if (r.paddingTop != top) r.post { r.setPadding(0, top, 0, r.paddingBottom) } }
                 (it as? ViewGroup)?.let { f -> val row = f.getChildAt(f.childCount - 1)
                     if (footerPad == null) footerPad = intArrayOf(row.paddingTop, row.paddingBottom)
-                    row.setPadding(row.paddingLeft, if (tight) (3 * d).toInt() else footerPad!![0], row.paddingRight, if (tight) (3 * d).toInt() else footerPad!![1]) }
+                    row.setPadding(row.paddingLeft, if (tight) (5 * d).toInt() else footerPad!![0], row.paddingRight, if (tight) (5 * d).toInt() else footerPad!![1]) }
                 it.measure(cw, MeasureSpec.makeMeasureSpec(maxOf(0, max), MeasureSpec.AT_MOST)); used += it.measuredHeight
             }
             header?.let {

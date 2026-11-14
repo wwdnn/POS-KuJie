@@ -48,7 +48,17 @@ object QueueRules {
     fun itemSummary(lines: List<Pair<Int, String>>) = lines.joinToString(", ") { "${it.first}× ${it.second}" }
 
     /** Scroll indicator: "1–4 dari 9", empty when everything is visible. */
-    fun rangeLabel(first: Int, last: Int, total: Int) = if (total <= 0 || (first <= 1 && last >= total)) "" else "$first–$last dari $total"
+    fun rangeLabel(first: Int, last: Int, total: Int) = if (total <= 0 || (first <= 1 && last >= total)) "" else if (first == last) "$first dari $total" else "$first–$last dari $total"
+
+    /** Dock title: only direct (non-reserve) orders waiting for a payment check; reserves are the "Reserve (n)" chip, expired/cancelled the "terlambat" chip. Disjoint sets. */
+    fun directLabel(count: Int) = "Pesanan langsung ($count)"
+
+    /** Splits the awaiting-verification list: direct orders stay in the dock, reserve orders join the Reserve column (after kitchen and paid reserves). */
+    fun split(waiting: List<QrisOrder>, kitchen: List<QrisOrder>, paid: List<QrisOrder>): Pair<List<QrisOrder>, List<QrisOrder>> =
+        waiting.filter { it.serviceType != "reserve" } to (kitchen + paid + waiting.filter { it.serviceType == "reserve" })
+
+    /** Board pager: first row of the next/previous page of `shown` whole rows, clamped to the list. */
+    fun pageFirst(first: Int, shown: Int, total: Int, delta: Int) = (first + delta * shown.coerceAtLeast(1)).coerceIn(0, (total - 1).coerceAtLeast(0))
 
     /** Count pills: zero (or unknown) is dimmed, anything above stands out. */
     fun dim(count: Int?) = count == null || count <= 0
