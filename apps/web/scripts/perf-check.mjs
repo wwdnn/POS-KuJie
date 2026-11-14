@@ -57,7 +57,7 @@ await page.keyboard.press('Tab');
 const focusVisible = await page.evaluate(() => document.activeElement?.tagName);
 await page.click('text=Ya, pesanan untuk meja ini');
 await page.waitForSelector('.kj-item');
-const photoFallback = await page.evaluate(() => document.querySelectorAll('.menu-image').length > 0);
+const photoFallback = await page.evaluate(() => document.querySelectorAll('.kj-picture').length > 0);
 await card(page).getByRole('button', { name: 'Tambah Menu uji nomor 1' }).click();
 await page.waitForSelector('dialog[open]');
 await page.keyboard.press('Escape');

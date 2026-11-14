@@ -168,3 +168,13 @@ button:disabled { cursor: not-allowed; }
 /* Menu di keranjang yang jadi habis: teks + garis, bukan warna saja. */
 #kujie-menu .kc-page .kc-row-soldout{border-color:var(--error)}
 #kujie-menu .kc-page .kc-soldout{align-self:flex-start;font-size:12px;font-weight:700;color:var(--error);border:1px solid var(--error);border-radius:6px;padding:2px 8px}
+
+/* Teks panjang tanpa spasi (nama menu/opsi, catatan, alasan batal) tidak membungkus karena min-width:auto pada flex/inline-block,
+   lalu terpotong overflow:hidden pada #kujie-menu/#ko-app. Bungkus di mana saja dan izinkan item flex menyusut. */
+#kujie-menu .kj-info p,#kujie-menu .kc-options span,#kujie-menu .kpay-order-line span,#kujie-menu .kpay-order-line p,#kujie-menu .kpay-state p,#kujie-menu .kpay-removed li span,#kujie-menu .kp-product h2,#kujie-menu .kp-product p,#kujie-menu .kp-option span,#kujie-menu .kp-group legend,#kujie-menu .kc-delete-dialog p,#ko-app .ko-line span,#ko-app .ko-line p{overflow-wrap:anywhere;min-width:0}
+#kujie-menu .kc-options span{max-width:100%}
+#kujie-menu .kpay-order-line>div strong,#ko-app .ko-line>div strong,#kujie-menu .kpay-removed s{flex:none;white-space:nowrap}
+/* Nama meja panjang di kotak nomor meja: bungkus dan potong di dalam kotak (nama lengkap ada di aria-label). */
+#kujie-menu .kj-table-number{min-width:0;overflow:hidden;padding:0 4px;text-align:center;overflow-wrap:anywhere}
+/* Tombol tutup panduan terlambat: target sentuh 44px. */
+#kujie-menu .kpay-late-close{width:44px;height:44px}
