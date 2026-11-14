@@ -1,8 +1,11 @@
 // E2E web+server tanpa HP. Dijalankan oleh run.sh (server 18086, DB thekujie_test, web 15186).
-// Skenario: dine-in, takeaway, reserve (konfirmasi dapur lewat aksi staf), ketersediaan menu, tutup sesi, 30 pesanan paralel.
+// Skenario: dine-in, takeaway, reserve (konfirmasi dapur lewat aksi staf), ketersediaan menu, 30 pesanan paralel,
+// restart server + ACK hilang idempoten, backup-restore (opsional), tutup sesi.
 // Exit 1 bila ada cek gagal. Layar tidak disimpan di repo; screenshot kegagalan ke $OUT.
 import { createRequire } from 'node:module';
 import { randomUUID } from 'node:crypto';
+import { spawn, execFileSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
 const API = process.env.API, WEB = process.env.WEB, OUT = process.env.OUT || '.';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -154,6 +157,70 @@ await scenario('menu', async p => {
     check('30 paralel: verifikasi 200 semua', vs.every(v => v.status === 200), JSON.stringify([...new Set(vs.map(v => v.status))]));
     const queues = await Promise.all(ok.map(async r => (await order(r.code)).queue_number));
     check('30 paralel: nomor antrean unik tanpa lubang ganda', queues.every(n => n != null) && new Set(queues).size === 30, `${new Set(queues).size} unik`);
+}
+
+// 7. restart server di tengah sesi: pesanan tetap, kirim ulang idempoten, ACK aksi staf yang hilang dikirim ulang tanpa efek ganda.
+{
+    const s = await j('POST', '/customer/sessions', { body: { table_id: 'T1' } });
+    const h = { Cookie: s.headers.get('set-cookie').split(';')[0], 'X-CSRF-Token': s.data.csrf_token };
+    const oid = randomUUID(), body = { order_id: oid, service_type: 'dine_in', accepted_total_rp: 22000, items: [{ item_id: 'r1', menu_id: 'M1', quantity: 1 }] };
+    const before = await j('POST', '/customer/orders', { headers: { ...h, 'Idempotency-Key': oid }, body });
+    // ACK hilang: aksi staf yang sama (action_id sama) dikirim dua kali.
+    const m1 = (await catalog()).find(i => i.menu_id === 'M1');
+    const aid = randomUUID(), payload = { menu_id: 'M1', available: false, expected_version: m1.version };
+    const send = () => j('POST', '/staff/actions', { token: cashier, body: { action_id: aid, type: 'menu.set_availability', payload, occurred_at: new Date().toISOString() } });
+    const a1 = await send(), a2 = await send();
+    const m1b = (await catalog()).find(i => i.menu_id === 'M1');
+    check('ACK hilang: kirim ulang action_id sama sukses', a1.status === 200 && a2.status === 200, `${a1.status}/${a2.status}`);
+    check('ACK hilang: efek sekali (versi naik 1, bukan 2)', m1b.version === m1.version + 1 && m1b.available === false, `v${m1.version}->v${m1b.version}`);
+    const back = await act(cashier, 'menu.set_availability', { menu_id: 'M1', available: true, expected_version: m1b.version });
+    check('ACK hilang: pulihkan tersedia', back.status === 200);
+    // restart server uji (SERVER_PID dari run.sh), tunggu sehat.
+    const t0 = Date.now();
+    process.kill(Number(process.env.SERVER_PID), 'SIGTERM');
+    await sleep(1500);
+    const child = spawn(process.env.SERVER_BIN, [], { detached: true, stdio: 'ignore', env: process.env }); child.unref();
+    writeFileSync(`${OUT}/server.pid`, String(child.pid));
+    let up = false;
+    for (let i = 0; i < 60 && !up; i++) { up = await fetch(API + '/healthz').then(r => r.ok, () => false); if (!up) await sleep(500); }
+    check('restart: server naik lagi', up, `${Date.now() - t0} ms`);
+    const login2 = await j('POST', '/staff/auth/login', { body: { username: 'cashier', password: 'secret' } });
+    const tok2 = login2.data?.token;
+    check('restart: login staf baru 200', login2.status === 200, 'status ' + login2.status);
+    const old = await j('GET', '/staff/orders/' + before.data.order_code, { token: cashier });
+    check('restart: token staf lama masih berlaku (sesi di DB)', old.status === 200, 'status ' + old.status);
+    const after = await j('GET', '/staff/orders/' + before.data.order_code, { token: tok2 });
+    check('restart: pesanan tetap, total sama', after.status === 200 && after.data?.total_due_rp === 22000, `status ${after.status} total=${after.data?.total_due_rp}`);
+    const dup = await j('POST', '/customer/orders', { headers: { ...h, 'Idempotency-Key': oid }, body });
+    check('restart: kirim ulang pesanan idempoten (kode sama)', dup.data?.order_code === before.data.order_code, `${before.data.order_code} vs ${dup.data?.order_code} status ${dup.status}`);
+    const cl = await j('POST', `/customer/orders/${oid}/payment-claims`, { headers: h });
+    const vr = await verify(await order(before.data.order_code), 'RST-' + before.data.order_code);
+    check('restart: klaim + verifikasi setelah restart 200', cl.status === 200 && vr.status === 200, `${cl.status}/${vr.status}`);
+    const list = (await j('GET', '/staff/transactions?limit=100&q=' + before.data.order_code, { token: tok2 })).data?.items ?? [];
+    check('restart: tidak ada pesanan ganda', list.filter(o => o.order_code === before.data.order_code).length === 1);
+    const a3 = await send();
+    check('restart: ACK lama dikirim ulang setelah restart tetap tanpa efek ganda', a3.status === 200 && (await catalog()).find(i => i.menu_id === 'M1').available === true, 'status ' + a3.status);
+}
+
+// 8. backup lalu restore ke DB kosong lain (hanya bila run.sh diberi RESTORE_DATABASE_URL), bandingkan hitungan/uang.
+if (process.env.OPS_BIN && process.env.RESTORE_DATABASE_URL) {
+    const ops = (cmd, ...args) => execFileSync(process.env.OPS_BIN, [cmd, ...args], { env: process.env, encoding: 'utf8' });
+    const env = { ...process.env, PGBIN: process.env.PGBIN || '/Library/PostgreSQL/16/bin' };
+    process.env.PGBIN = env.PGBIN;
+    try {
+        const b = JSON.parse(ops('backup'));
+        const file = `${process.env.BACKUP_DIR}/${b.manifest.file}`;
+        ops('verify', file);
+        const rs = JSON.parse(ops('restore', file));
+        let rc = 0, out = '';
+        try { out = ops('reconcile'); } catch (e) { rc = e.status; out = String(e.stdout); }
+        const rep = JSON.parse(out || '{}');
+        check('restore: reconcile tanpa selisih', rc === 0 && rep.differences == null, `exit ${rc} diff=${JSON.stringify(rep.differences)}`);
+        check('restore: sync epoch baru', !!rs.new_sync_epoch);
+        const c = rep.source?.counts ?? {};
+        check('restore: hitungan order/payment sama', rep.source?.counts?.orders === rep.restored?.counts?.orders && c.orders > 0, `orders ${c.orders} payments ${c.payments}`);
+        check('restore: uang sama', rep.source?.payments_rp === rep.restored?.payments_rp && rep.source?.ledger_in_rp === rep.restored?.ledger_in_rp, `payments_rp ${rep.source?.payments_rp}`);
+    } catch (e) { check('restore: backup/verify/restore', false, String(e.message).split('\n')[0]); }
 }
 
 // 6. tutup sesi: stop pesanan -> web menolak -> hitung kas -> tutup

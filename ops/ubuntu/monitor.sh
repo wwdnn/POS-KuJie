@@ -7,7 +7,7 @@ STATE_FILE="${STATE_FILE:-/var/lib/thekujie/monitor.state}"
 TELEGRAM_BOT_URL="${TELEGRAM_BOT_URL:-}"
 TELEGRAM_CHAT_ID="${TELEGRAM_CHAT_ID:-}"
 
-CODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$BASE_URL/readyz" || echo 000)
+CODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$BASE_URL/readyz" || true)
 if [ "$CODE" = "200" ]; then NOW=up; else NOW=down; fi
 PREV=unknown
 [ -f "$STATE_FILE" ] && PREV=$(cat "$STATE_FILE")

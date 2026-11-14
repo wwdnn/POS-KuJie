@@ -1,18 +1,20 @@
 # Checklist rollout canary (T082)
 
-Acuan: `docs/tech-spec.md` 17.1 sampai 17.3. Cara deploy/rollback: `ops/DEPLOY.md`. Centang tiap butir dengan bukti (perintah, tangkapan, atau tautan log), tulis waktu dan penanggung jawab. Satu butir gagal = berhenti, lihat bagian Berhenti dan rollback.
+Acuan: `docs/tech-spec.md` 17.1 sampai 17.3. Cara deploy/rollback: `ops/DEPLOY.md`. Centang `[x]` hanya bila terbukti dengan bukti (perintah, tangkapan, atau tautan log), tulis waktu dan penanggung jawab; selain itu tetap `[ ]` dengan alasan. Satu butir gagal = berhenti, lihat bagian Berhenti dan rollback.
+
+Status per 14 Nov 2026 (mesin dev, bukti `ops/DRILL-REPORT.md`; scratch di `~/.hermes/cache/scratch/ops1/`). Belum ada butir yang bisa dicentang penuh: semuanya butuh staging/produksi/HP.
 
 ## 0. Prasyarat (blokir bila belum)
-- [ ] T081 lulus: `apps/web/e2e/run.sh` hijau dan skenario HP (browser/perangkat/printer) UAT fisik tercatat.
-- [ ] Gate hijau: `make lint`, `make test`, web `vitest`, `tsc`, `build`, `perf-check` (LCP/CLS/INP dalam budget).
-- [ ] Drill backup + restore lulus: `ops backup`, `ops restore`, `ops reconcile` tanpa selisih.
-- [ ] Disk cukup, `HTTPS`, secret (`DATABASE_URL`, `CURSOR_SECRET`, `PUBLIC_BASE_URL`) terisi, tanpa `DEV_SEED`.
-- [ ] Artefak N dan N-1 ada: web+server tarball (`ops/ubuntu/build-release.sh`, `.sha256` cocok), APK N-1 tersimpan.
+- [ ] T081 lulus. Sebagian: `apps/web/e2e/run.sh` hijau 2x (47 cek, 14 Nov, DRILL-REPORT bagian 4). Blocker: UAT fisik browser/HP/printer belum ada.
+- [ ] Gate hijau: `make lint` dan tes M8 QRIS hijau 14 Nov; `make test` penuh, `perf-check` (LCP/CLS/INP) belum dijalankan dalam sesi ini.
+- [ ] Drill backup + restore lulus. Sebagian: lokal lulus nol selisih (DRILL-REPORT bagian 1-2). Blocker: offsite GDrive asli (rclone remote + kunci age produksi) dan data produksi.
+- [ ] Disk cukup, `HTTPS`, secret (`DATABASE_URL`, `CURSOR_SECRET`, `PUBLIC_BASE_URL`) terisi, tanpa `DEV_SEED`. Blocker: host produksi.
+- [ ] Artefak N dan N-1 ada: web+server tarball (`ops/ubuntu/build-release.sh`, `.sha256` cocok), APK N-1 tersimpan. Belum diverifikasi hari ini.
 
 ## 1. Staging (menyerupai production)
-- [ ] `install.sh update <tarball>` di staging: smoke `/readyz` 200, `/version` = versi baru.
-- [ ] E2E dan soak delapan jam lulus; `ops/ubuntu/test-install.sh` (update, rollback otomatis, tarball rusak) lulus.
-- [ ] Alert monitor (`thekujie-monitor.timer`) diuji: transisi mati dan pulih sampai Telegram.
+- [ ] (blocker: tidak ada staging) `install.sh update <tarball>` di staging: smoke `/readyz` 200, `/version` = versi baru.
+- [ ] (blocker: tidak ada staging; E2E lokal hijau, soak 8 jam belum) E2E dan soak delapan jam lulus; `ops/ubuntu/test-install.sh` (update, rollback otomatis, tarball rusak) lulus.
+- [ ] Alert monitor (`thekujie-monitor.timer`) diuji. Sebagian: `monitor.sh` kirim satu GANGGUAN dan satu PULIH ke endpoint tiruan (DRILL-REPORT bagian 3). Blocker: timer systemd dan bot Telegram asli.
 
 ## 2. Maintenance production
 - [ ] Umumkan jendela; stop orders (`session.stop_orders`), selesaikan transaksi aktif, tutup/serahkan sesi.
@@ -28,11 +30,12 @@ Acuan: `docs/tech-spec.md` 17.1 sampai 17.3. Cara deploy/rollback: `ops/DEPLOY.m
 - [ ] 10% sesi baru, observasi 30 menit; dashboard dan log bersih.
 - [ ] 50%, observasi dua jam.
 - [ ] 100%.
-- Catatan audit: repo belum punya mekanisme persentase/sticky (tidak ada flag di `apps/web/src` atau server). Putuskan sebelum rollout: split di Caddy (cookie sticky) atau tambah flag baca-saja. Flag hanya mematikan UI/baca baru, bukan jalur mutasi ganda.
+- Catatan audit: repo belum punya mekanisme persentase/sticky (tidak ada flag di `apps/web/src` atau server). Butir 10/50/100% tidak dapat dijalankan apa adanya.
+- USULAN, menunggu keputusan Wildan (belum diputuskan): untuk satu toko, canary = satu perangkat/satu sesi kasir dengan satu jam observasi, tanpa split persentase dan tanpa Caddy. Stop criteria tabel Pantau tetap berlaku. Alternatif: tambah flag baca-saja di server (pekerjaan kode baru).
 
 ## 5. Android
 - [ ] Satu perangkat satu sesi (printer ECO80BT nyata, notifikasi pesanan, offline/restart).
-- [ ] 25% perangkat satu hari.
+- [ ] 25% perangkat satu hari (tidak berlaku bila toko hanya punya satu perangkat; menunggu keputusan di atas).
 - [ ] Seluruh perangkat.
 
 ## 6. Observasi 24 jam

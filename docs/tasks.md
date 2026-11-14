@@ -468,6 +468,7 @@ Bukti frontend (WebKit 26, mesin Safari, 375x635 / 320x568 / 390x844, dine-in da
 - Selesai: gangguan integrasi tidak membatalkan transaksi atau closing; retry tidak menggandakan efek.
 - Verifikasi: restart/partial failure/idempotency/backoff tests.
 - Rollback: worker dapat dihentikan; job tertunda tetap tersimpan.
+- Status (14 Nov 2026): **Sebagian.** Worker outbox + retry terbukti di mesin dev dengan endpoint HTTP tiruan (gagal 500, retry, sukses ke-3, payload benar; lihat `ops/DRILL-REPORT.md` bagian 3). Bukan bukti: bot Telegram dan Apps Script/Sheets asli.
 
 ### T072. Backup, restore, reconciliation
 
@@ -477,6 +478,7 @@ Bukti frontend (WebKit 26, mesin Safari, 375x635 / 320x568 / 390x844, dine-in da
 - Selesai: RPO/RTO tech spec dibuktikan; Android unsynced tidak diklaim terbackup.
 - Verifikasi: restore drill dan laporan count/uang/schema.
 - Rollback: backup lama tidak dihapus sampai backup baru terverifikasi.
+- Status (14 Nov 2026): **Sebagian.** Drill lokal nyata: backup, enkripsi age, offsite rclone `local`, restore ke DB lain, reconcile nol selisih, hitungan + checksum baris sama, media identik, dump rusak ditolak (`ops/DRILL-REPORT.md` bagian 1-2). Bukan bukti: GDrive asli, data produksi, RTO 30 menit pada ukuran produksi (dump drill 150 KB, restore 0,23 dtk), host Ubuntu, WAL/PITR.
 
 ### T073. Ubuntu systemd dan Caddy artifacts
 
@@ -486,6 +488,7 @@ Bukti frontend (WebKit 26, mesin Safari, 375x635 / 320x568 / 390x844, dine-in da
 - Selesai: install/update/rollback staging dapat diulang tanpa secret repo.
 - Verifikasi: config validation, clean host deployment, readyz/version/TLS/rollback smoke.
 - Rollback: atomic symlink ke artifact kompatibel; forward fix bila schema tidak kompatibel.
+- Status (14 Nov 2026): **Kode ada, belum terbukti.** Artefak (systemd, Caddyfile, install.sh) ada; `caddy` dan `systemd-analyze` tidak ada di mesin ini; host Ubuntu bersih, TLS, timer nyata belum diuji. Blocker: staging Ubuntu dari Wildan.
 
 ## 10. Milestone M7, acceptance dan rollout
 
@@ -505,6 +508,7 @@ Bukti frontend (WebKit 26, mesin Safari, 375x635 / 320x568 / 390x844, dine-in da
 - Selesai: satu sumber state resmi; tidak ada efek ganda atau status palsu.
 - Verifikasi: automated where possible, physical UAT for browser/device/printer.
 - Rollback: rilis diblokir pada kegagalan.
+- Status (14 Nov 2026): **Sebagian.** Otomatis web+server tanpa HP: `apps/web/e2e/run.sh` hijau 2x berurutan (47 cek, termasuk restart server di tengah sesi, ACK aksi hilang idempoten, backup-restore-reconcile). Belum: UAT fisik browser/HP/printer, skenario Android (revoked user, changed master di perangkat), mode offline Android. Bukti: `ops/DRILL-REPORT.md` bagian 4.
 
 ### T082. Rollout canary
 
@@ -514,6 +518,7 @@ Bukti frontend (WebKit 26, mesin Safari, 375x635 / 320x568 / 390x844, dine-in da
 - Selesai: seluruh stop criteria tech spec tetap nol atau dalam budget.
 - Verifikasi: dashboard, reconciliation, readiness, logs, staff sign-off.
 - Rollback: stop orders, capability flag, compatible artifact rollback atau forward fix sesuai tech spec.
+- Status (14 Nov 2026): **Belum.** Tanpa staging, tanpa mekanisme persentase 10/50/100% di repo. Checklist `ops/CANARY.md` diberi status nyata; opsi canary satu toko menunggu keputusan Wildan.
 
 ### T083. Hapus compatibility path
 
@@ -523,6 +528,7 @@ Bukti frontend (WebKit 26, mesin Safari, 375x635 / 320x568 / 390x844, dine-in da
 - Selesai: satu jalur produksi per use case; full gate dan restore tetap lulus.
 - Verifikasi: repo search, clean builds, E2E, restart/restore.
 - Rollback: hanya dilakukan setelah artifact sebelumnya dan data compatibility diverifikasi.
+- Status (14 Nov 2026): **Belum.** Syarat: T082 selesai, satu siklus kompatibilitas Android berjalan bersih (N dan N-1), sign-off Wildan, lalu full gate, E2E, dan restore drill ulang setelah penghapusan.
 
 ## 10b. Milestone M8, Setting admin dan notifikasi (FR120 sampai FR124)
 
@@ -590,6 +596,7 @@ Acuan: tech-spec 7.5. Dependensi bersama: T020, T023, T057, T059. Urutan: T090, 
 - Selesai: satu jalur produksi tiap fitur; gate penuh lulus.
 - Verifikasi: `make test`, `make lint`, E2E admin vs kasir.
 - Rollback: kembalikan fallback env bila gambar QRIS belum diunggah di produksi.
+- Status (14 Nov 2026): **Sebagian.** Acceptance server FR120..FR123 ada dan lulus (`TestM8Acceptance*`, `TestQRIS*` pada `thekujie_test`); jalur admin unggah `POST /staff/settings/qris` ada. Fallback env `QRIS_IMAGE_FILE` tetap: tabel `qris_settings` di dev 0 baris, produksi tidak diketahui. Belum: E2E admin vs kasir lewat UI, bukti Android. Opsi pensiun: `ops/DRILL-REPORT.md` bagian 5.
 
 ## 11. Dependency paralel
 
@@ -613,5 +620,6 @@ Implementasi dimulai setelah Wildan menyetujui dokumen ini. Task pertama adalah 
 
 ## Riwayat perubahan
 
+- 14 November 2026: tambah baris Status T071 sampai T073, T081 sampai T083, T095 berdasarkan drill lokal; bukti di `ops/DRILL-REPORT.md`.
 - 11 November 2026: tambah milestone M8 (T090 sampai T095) untuk FR120 sampai FR124; menunggu persetujuan Wildan.
 - 6 November 2026: daftar lama diganti dengan task implementasi berdasarkan product spec, features, dan tech spec yang disetujui; task diurutkan dari arsitektur/data/security menuju kontrak, web, Android, operasi, QA, dan rollout.
