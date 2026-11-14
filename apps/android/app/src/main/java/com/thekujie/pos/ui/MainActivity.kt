@@ -290,7 +290,6 @@ class MainActivity : Activity() {
         val services = printing ?: return
         val panel = QueuePanel(this, queueController, findViewById<FrameLayout>(R.id.queue_host), services.controller, printActions ?: return) { controller.state.staff?.name.orEmpty() }
         panel.renderPrint(printState)
-        panel.onVerify = { startActivity(Intent(this, QrisVerificationActivity::class.java)) }
         this.queueController = queueController; queue = panel
         (pendingOrder ?: intent?.getStringExtra(OrderWatch.EXTRA_ORDER))?.let { pendingOrder = null; queueController.focus(it) }
         bindLive("queue", queueController, panel::render)

@@ -53,15 +53,13 @@ class QueuePanel(
     private var compact = false
     /** Short phone-landscape screens: the row may shrink so the detail footer stays on screen; the page scrolls to the dock. */
     private var minTop = 434
-    /** Late payment, double QRIS, refund and correction live on the cashier-orders screen. */
-    var onVerify: (QrisOrder) -> Unit = {}
 
     private val poll = object : Runnable {
         override fun run() { controller.refresh(); handler.postDelayed(this, POLL_MS) }
     }
 
     fun start() { handler.removeCallbacks(poll); poll.run() }
-    fun dismiss() { staged.cancel(); handler.removeCallbacks(poll); manualDialog?.dismiss(); manualDialog = null; handoffDialog?.dismiss(); finishDialog?.dismiss(); problemDialog?.dismiss(); verifyDialog?.dismiss(); missingDialog?.dismiss(); reserveDialog?.dismiss() }
+    fun dismiss() { staged.cancel(); handler.removeCallbacks(poll); manualDialog?.dismiss(); manualDialog = null; handoffDialog?.dismiss(); finishDialog?.dismiss(); problemDialog?.dismiss(); verifyDialog?.dismiss(); missingDialog?.dismiss(); closedDialog?.dismiss(); lateDialog?.dismiss(); reserveDialog?.dismiss() }
 
     private var last = QueueState()
     private val scrolls = HashMap<String, Int>()
@@ -354,9 +352,9 @@ class QueuePanel(
     // ---------- dock
 
     private fun dock(state: QueueState, defer: Boolean = false): View {
-        val others = ui.text("Pesanan kasir", 11, R.color.pos_outline_text, 800, Gravity.CENTER).apply {
+        val others = ui.text("Pembayaran terlambat", 11, R.color.pos_outline_text, 800, Gravity.CENTER).apply {
             minimumHeight = ui.px(48); setPadding(ui.px(8), 0, ui.px(8), 0); isClickable = true; isFocusable = true
-            contentDescription = "Buka pesanan kasir: pembayaran terlambat, QRIS ganda, refund"; setOnClickListener { onVerify(QrisOrder("", "", null, "", emptyList(), 0, 0, 0, 0, null)) }
+            contentDescription = "Pesanan kedaluwarsa atau batal: terima pembayaran terlambat"; setOnClickListener { controller.openClosedList() }
         }
         val top = ui.row(ui.text("Pesanan masuk", 14, R.color.ink, 900).also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, others,
             ui.text(if (state.updatedAt.isEmpty()) "" else "Diperbarui ${state.updatedAt}", 10, R.color.muted),
@@ -451,6 +449,10 @@ class QueuePanel(
         popup(state.verify, verifyShown, { verifyShown = it }, { verifyDialog }, { verifyDialog = it }, ::verifyDialog)
         popup(state.missing, missingShown, { missingShown = it }, { missingDialog }, { missingDialog = it }, ::missingDialog)
         popup(state.reserve, reserveShown, { reserveShown = it }, { reserveDialog }, { reserveDialog = it }, ::reserveDialog)
+        if (state.closedList && closedDialog == null) closedDialog = closedDialog().also { it.show() }
+        if (!state.closedList) { closedDialog?.dismiss(); closedDialog = null; closedHost = null }
+        if (state.closedList) fillClosed(state)
+        popup(state.late, lateShown, { lateShown = it }, { lateDialog }, { lateDialog = it }, ::lateDialog)
         if (state.reserveList && reserveListDialog == null) reserveListDialog = reserveListDialog(state).also { it.show() }
         if (!state.reserveList) { reserveListDialog?.dismiss(); reserveListDialog = null; reserveListHost = null }
         if (state.reserveList) fillReserveList(state)
@@ -585,6 +587,44 @@ class QueuePanel(
                 outline("Lepas") { controller.closeReserveList(); controller.openReserve(o) }).apply { setPadding(0, ui.px(6), 0, ui.px(6)) } }.toTypedArray(),
                 *(if (state.reserveNext == null) emptyArray() else arrayOf(outline("Muat lebih banyak") { controller.searchReserves(state.reserveQuery, more = true) })))
         }, android.widget.FrameLayout.LayoutParams(-1, -2))
+    }
+
+    private var closedHost: FrameLayout? = null
+    private var closedDialog: Dialog? = null
+    private var lateShown: QrisOrder? = null
+    private var lateDialog: Dialog? = null
+
+    /** Expired or written-off orders; money that still arrives for one of them is recorded here and owed back. */
+    private fun closedDialog(): Dialog {
+        closedHost = FrameLayout(activity)
+        val card = ui.card(ui.modalHeader(ui.text("Pembayaran terlambat", 22, R.color.ink, 900)) { controller.closeClosedList() },
+            ui.text("Pesanan kedaluwarsa atau dibatalkan karena uang tidak ditemukan", 12, R.color.muted),
+            closedHost!!.also { it.layoutParams = ui.lp(-1, -2, top = 10) }).apply { setPadding(ui.px(24), ui.px(24), ui.px(24), ui.px(8)); background = null }
+        return ui.dialog(card, 560, pinned = confirmFooter({ controller.closeClosedList() }, "Tutup", "Segarkan") { controller.loadClosed() }).apply { setOnCancelListener { controller.closeClosedList() } }
+    }
+
+    private fun fillClosed(state: QueueState) {
+        val host = closedHost ?: return
+        host.removeAllViews()
+        val rows = state.closedRows
+        host.addView(when {
+            rows == null -> ui.skeleton(2)
+            rows.isEmpty() -> ui.emptyState(R.drawable.ic_calendar_clock, "Tidak ada pesanan", "Belum ada pesanan kedaluwarsa atau batal.", 0, small = true).also { it.setPadding(0, ui.px(24), 0, ui.px(24)) }
+            else -> ui.column(*rows.map { o -> ui.row(ui.column(ui.text(o.code, 13, R.color.ink, 900), ui.text("${o.tableName ?: "Takeaway"} · ${ui.rupiah(o.totalDueRp)}", 11, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 2) }).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
+                outline("Terima bayar") { controller.openLate(o) }).apply { setPadding(0, ui.px(6), 0, ui.px(6)) } }.toTypedArray())
+        }, FrameLayout.LayoutParams(-1, -2))
+    }
+
+    private fun lateDialog(order: QrisOrder): Dialog {
+        val reference = field("Referensi transaksi masuk", "Referensi penerimaan")
+        val (amountBox, amount) = ui.moneyInput("Nominal uang masuk")
+        val card = ui.card(ui.modalHeader(ui.text("Pembayaran terlambat · ${order.code}", 22, R.color.ink, 900)) { controller.closeLate() },
+            ui.text("Seluruh uang yang masuk dicatat sebagai refund menunggu pengembalian. Pesanan tidak dibuka lagi.", 11, R.color.muted).also { it.layoutParams = ui.lp(-1, -2, top = 8) },
+            label("Referensi penerimaan"), reference.also { it.layoutParams = ui.lp(-1, -2, top = 6) },
+            label("Nominal uang masuk"), amountBox.also { it.layoutParams = ui.lp(-1, -2, top = 6) }).apply { setPadding(ui.px(24), ui.px(24), ui.px(24), ui.px(8)); background = null }
+        ui.focusOnTap(amountBox, amount)
+        val save = primary("Catat penerimaan") { controller.latePayment(reference.text.toString(), amount.text.toString().filter(Char::isDigit).toLongOrNull() ?: 0L) }
+        return ui.dialog(card, 520, pinned = footer(outline("Batal") { controller.closeLate() }, save)).apply { setOnCancelListener { controller.closeLate() } }
     }
 
     private var reserveListHost: FrameLayout? = null

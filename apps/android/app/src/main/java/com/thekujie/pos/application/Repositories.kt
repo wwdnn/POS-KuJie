@@ -60,10 +60,6 @@ interface PaymentRepository {
     fun confirmReserve(orderId: String, expectedVersion: Long, unavailableItemIds: List<String>) { error("Belum tersedia.") }
     fun cancelNotFound(orderId: String, reason: String): QrisOrder
     fun latePayment(orderId: String, reference: String, amountRp: Long): QrisOrder
-    fun linkDoublePayment(orderId: String, reference: String): QrisOrder
-    fun refunds(orderId: String): List<QrisRefund>
-    fun completeRefund(refundId: String, method: String, reference: String): QrisRefund
-    fun addCorrection(orderId: String, reason: String, kind: String, amountRp: Long, itemLines: String): QrisOrder
 }
 
 interface FulfillmentRepository {

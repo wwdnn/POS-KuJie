@@ -507,3 +507,15 @@ Bukti: ~/.hermes/cache/scratch/proof2/ (shade + hasil ketuk), build fast, server
 | Bayar 8x (pay.py, build notifikasi) | max ms: 50.2, 36.5, 27.9, 33.9, 28.5, 31.4, 35.2, 36.0 (median 34.5, max 50.2); >50ms total 1 | - |
 
 Gate: `testDebugUnitTest lintDebug assembleRelease` rc=0. Tab pertama <100ms tetap tidak tercapai.
+
+## T060 (2026-11-14): Activity operasional lama dihapus
+Bukti: ~/.hermes/cache/scratch/proof3/ (shade, popup, form, dock, daftar terlambat).
+
+- `QrisVerificationActivity` (269 baris), entri manifest, `QrisController`/`QrisState`, `PaymentRepository.refunds/completeRefund/addCorrection/linkDoublePayment` + impl/remote/fake tes, layout mati `activity_work_queue`/`activity_emergency_note` dihapus. Satu jalur verifikasi: popup di shell (QueuePanel).
+- Paritas fitur: verifikasi, "Tidak ditemukan" (simpan/batal dengan alasan), parsial, nomor antrean (kartu antrean + pesan) sudah ada di shell. "Terima pembayaran terlambat" DIPINDAH ke shell (tombol "Pembayaran terlambat" di dock Antrean -> daftar expired/batal-tak-ditemukan -> dialog referensi+nominal; seluruh uang jadi refund menunggu, selesai lewat Riwayat). Refund selesai & catat masalah sudah ada di Riwayat.
+- Tidak dipindah (keputusan user opsi 1, tidak ada padanan di mockup/server shell): "Pembayaran ganda" (link-double-payment), "Koreksi admin" (corrections), catatan masalah sementara lokal. Endpoint server tetap; UI belum ada. Foto/bukti tidak ada di Activity lama (brief: tidak menyimpan foto bukti).
+- Notifikasi: PendingIntent sudah MainActivity + extra QUEUE + order id (T lalu); tidak ada pemanggil Activity lama tersisa (grep bersih).
+- LoginActivity DIPERTAHANKAN: layar kunci sebelum shell.
+- Tes: `QueueLateTest` (daftar expired/not_found; validasi + 1 panggilan latePayment).
+- HP: P-00041 dine-in+klaim, app background, ketuk notifikasi -> popup "QRIS · Meja 1" P-00041, referensi+Rp18000+centang -> API queued/verified (antrean 12). P-00042: ketuk notifikasi -> "Tidak ditemukan" -> catatan -> "Simpan untuk diperiksa lagi" -> API awaiting_verification/not_found; dock Antrean tampil "Meja 1, Uang belum ditemukan". `dumpsys` hanya MainActivity.
+Gate: `testDebugUnitTest lintDebug assembleRelease` rc=0 (BUILD SUCCESSFUL). Lint UnusedResources 50 warning sisa (warisan, di luar T060).

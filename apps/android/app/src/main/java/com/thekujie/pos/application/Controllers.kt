@@ -452,100 +452,6 @@ class PosCashController(
 
 // ---------- QRIS verification
 
-data class QrisState(
-    val status: String = "awaiting_verification",
-    val orders: List<QrisOrder> = emptyList(),
-    val selected: QrisOrder? = null,
-    val refunds: List<QrisRefund>? = null,
-    val message: String = "",
-    val busy: Boolean = false,
-    val isAdmin: Boolean = false,
-    val announceQueue: String? = null,
-    val issues: Map<String, String> = emptyMap(),
-)
-
-class QrisController(
-    private val auth: AuthRepository,
-    private val orders: OrderRepository,
-    private val payments: PaymentRepository,
-    runner: (() -> Unit) -> Unit = { it() },
-) : Controller<QrisState>(QrisState(), runner) {
-    private var loadingList = false
-
-    fun start() {
-        update { it.copy(message = "Memuat pesanan…") }
-        background { update { s -> s.copy(isAdmin = runCatching { auth.currentStaff()?.role == StaffRole.ADMIN }.getOrDefault(false)) } }
-        loadList(true)
-    }
-
-    fun selectStatus(status: String) { update { it.copy(status = status) }; loadList(true) }
-
-    /** Poll tick or manual refresh; ignored while a detail is open or a load is already in flight. */
-    fun loadList(manual: Boolean) {
-        if (state.selected != null || loadingList) return
-        loadingList = true
-        val requested = state.status
-        background {
-            val result = runCatching { orders.list(requested) }
-            loadingList = false
-            if (state.selected != null || requested != state.status) return@background
-            result.fold({ list -> update { it.copy(orders = list, message = "") } },
-                { e -> if (manual) update { it.copy(orders = emptyList(), message = message(e, "Gagal memuat pesanan.")) } })
-        }
-    }
-
-    fun open(code: String) {
-        update { it.copy(selected = PLACEHOLDER.copy(code = code), message = "Memuat $code…", refunds = null) }
-        background {
-            runCatching { orders.get(code) }.fold({ o -> update { it.copy(selected = o, message = "") } },
-                { e -> update { it.copy(selected = null, message = message(e, "Gagal memuat pesanan.")) } })
-        }
-    }
-
-    fun back() { update { it.copy(selected = null, refunds = null, message = "") }; loadList(true) }
-    fun noMessage() = update { it.copy(message = "") }
-    fun info(text: String) = update { it.copy(message = text) }
-
-    fun verify(order: QrisOrder, reference: String, amountRp: Long) = change(order) { payments.verifyQris(order.id, reference, amountRp) }
-    fun markNotFound(order: QrisOrder) = change(order) { payments.markNotFound(order.id) }
-    fun cancel(order: QrisOrder, reason: String) = change(order) { payments.cancelNotFound(order.id, reason) }
-    fun latePayment(order: QrisOrder, reference: String, amountRp: Long) = change(order) { payments.latePayment(order.id, reference, amountRp) }
-    fun linkDouble(order: QrisOrder, reference: String) = change(order) { payments.linkDoublePayment(order.id, reference) }
-    fun correct(order: QrisOrder, reason: String, kind: String, amountRp: Long, items: String) =
-        change(order) { payments.addCorrection(order.id, reason, kind, amountRp, items) }
-
-    fun noteIssue(order: QrisOrder, text: String) = update { it.copy(issues = it.issues + (order.id to text)) }
-
-    fun loadRefunds(order: QrisOrder) = background {
-        runCatching { payments.refunds(order.id) }.fold({ list -> update { it.copy(refunds = list, message = "") } },
-            { e -> update { it.copy(message = message(e, "Gagal memuat refund.")) } })
-    }
-
-    fun completeRefund(order: QrisOrder, refund: QrisRefund, method: String, reference: String) = background {
-        runCatching { payments.completeRefund(refund.id, method, reference) }.fold({ loadRefunds(order) },
-            { e -> update { it.copy(message = message(e, "Gagal menyelesaikan refund.")) } })
-    }
-
-    fun dismissQueue() { update { it.copy(announceQueue = null, selected = null) }; loadList(true) }
-
-    /** One mutating call at a time; announces the queue number when this action issued it. */
-    private fun change(order: QrisOrder, action: () -> QrisOrder) {
-        if (!claim({ it.busy }, { it.copy(busy = true, message = "Memproses…") })) return
-        background {
-            runCatching(action).fold({ updated ->
-                val firstQueue = updated.queueNumber != null && order.queueNumber == null
-                update { it.copy(busy = false, selected = updated, message = partialMessage(updated),
-                    announceQueue = if (firstQueue && updated.remainingDueRp <= 0) updated.queueNumber.toString() else it.announceQueue) }
-            }, { e -> update { it.copy(busy = false, message = message(e, "Aksi gagal.")) } })
-        }
-    }
-
-    private fun partialMessage(order: QrisOrder) =
-        if (order.remainingDueRp > 0 && order.paidRp > 0) "Pembayaran parsial berhasil. Sisa ${order.remainingDueRp}. Verifikasi penerimaan berikutnya dengan referensi berbeda." else ""
-
-    private companion object { val PLACEHOLDER = QrisOrder("", "", null, "", emptyList(), 0, 0, 0, 0, null) }
-}
-
 // ---------- Work queue
 
 data class QueueState(
@@ -577,6 +483,10 @@ data class QueueState(
     val reserveQuery: String = "",
     val reserveRows: List<QrisOrder>? = null,
     val reserveNext: String? = null,
+    /** Expired / written-off orders that can still receive a late payment (opened from "Pesanan kasir"). */
+    val closedList: Boolean = false,
+    val closedRows: List<QrisOrder>? = null,
+    val late: QrisOrder? = null,
 ) {
     val current: QueueEntry? get() = entries.firstOrNull { it.order.id == selected } ?: entries.firstOrNull()
 }
@@ -687,6 +597,28 @@ class WorkQueueController(
                 if (e is VersionConflict) { update { it.copy(busy = false, reserve = null, message = "Pesanan berubah. Data dimuat ulang.") }; refresh(true) }
                 else update { it.copy(busy = false, formError = message(e, "Gagal mengonfirmasi reserve.")) }
             })
+        }
+    }
+
+    fun openClosedList() { update { it.copy(closedList = true, closedRows = null, late = null, formError = "") }; loadClosed() }
+    fun closeClosedList() = update { it.copy(closedList = false, closedRows = null, late = null, formError = "") }
+    fun loadClosed() = background {
+        runCatching { orders.list("expired") + orders.list("cancelled").filter { it.paymentStatus == "not_found" } }.fold(
+            { rows -> update { it.copy(closedRows = rows) } },
+            { e -> update { it.copy(closedRows = it.closedRows ?: emptyList(), formError = message(e, "Gagal memuat pesanan.")) } })
+    }
+    fun openLate(order: QrisOrder) = update { it.copy(late = order, formError = "") }
+    fun closeLate() = update { it.copy(late = null, formError = "") }
+
+    /** Money that arrived after expiry or write-off: the server records it and owes all of it back as a pending refund. */
+    fun latePayment(reference: String, amountRp: Long) {
+        val order = state.late ?: return
+        if (reference.isBlank() || amountRp <= 0) return update { it.copy(formError = "Isi referensi dan nominal.") }
+        if (!claim({ it.busy }, { it.copy(busy = true, formError = "") })) return
+        background {
+            runCatching { payments.latePayment(order.id, reference.trim(), amountRp) }.fold({
+                update { it.copy(busy = false, late = null, message = "Pembayaran terlambat tercatat · refund menunggu pengembalian di Riwayat.") }; loadClosed(); refresh()
+            }, { e -> update { it.copy(busy = false, formError = message(e, "Aksi gagal.")) } })
         }
     }
 

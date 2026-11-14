@@ -45,3 +45,30 @@ class QueueFocusTest {
         assertNull(c.state.verify)
     }
 }
+
+/** Late payment moved into the shell: expired/not-found orders list, then one call records the money. */
+class QueueLateTest {
+    private val calls = mutableListOf<String>()
+    private val payments = java.lang.reflect.Proxy.newProxyInstance(PaymentRepository::class.java.classLoader, arrayOf(PaymentRepository::class.java)) { _, m, a ->
+        if (m.name == "latePayment") { calls += "late:${a!![1]}:${a[2]}"; waiting("x") } else error("unused")
+    } as PaymentRepository
+    private val orders = object : OrderRepository {
+        override fun list(status: String) = when (status) { "expired" -> listOf(waiting("x")); "cancelled" -> listOf(waiting("y"), waiting("z").copy(paymentStatus = "not_found")); else -> emptyList() }
+        override fun get(code: String): QrisOrder = error("x")
+    }
+
+    @Test fun listsExpiredAndNotFoundCancelledOnly() {
+        val c = WorkQueueController(FocusIdle(), orders, payments)
+        c.openClosedList()
+        assertEquals(listOf("x", "z"), c.state.closedRows?.map { it.id })
+    }
+
+    @Test fun lateNeedsReferenceAndAmountThenRecords() {
+        val c = WorkQueueController(FocusIdle(), orders, payments)
+        c.openLate(waiting("x"))
+        c.latePayment(" ", 5000); assertEquals(emptyList(), calls)
+        c.latePayment("R1", 0); assertEquals(emptyList(), calls)
+        c.latePayment("R1", 5000)
+        assertEquals(listOf("late:R1:5000"), calls); assertNull(c.state.late)
+    }
+}

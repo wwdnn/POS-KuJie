@@ -15,10 +15,6 @@ private class Pay : PaymentRepository {
     override fun releaseReserve(orderId: String, expectedVersion: Long) { calls += "release:$orderId:$expectedVersion" }
     override fun cancelNotFound(orderId: String, reason: String) = order(orderId, "cancelled", payment = "not_found").also { calls += "cancel:$reason" }
     override fun latePayment(orderId: String, reference: String, amountRp: Long): QrisOrder = error("unused")
-    override fun linkDoublePayment(orderId: String, reference: String): QrisOrder = error("unused")
-    override fun refunds(orderId: String) = emptyList<QrisRefund>()
-    override fun completeRefund(refundId: String, method: String, reference: String): QrisRefund = error("unused")
-    override fun addCorrection(orderId: String, reason: String, kind: String, amountRp: Long, itemLines: String): QrisOrder = error("unused")
 }
 
 private class Orders(val byStatus: Map<String, List<QrisOrder>>) : OrderRepository {

@@ -164,11 +164,6 @@ class PaymentRepositoryImpl(private val remote: StaffRemoteDataSource) : Payment
         onlineOnly("Offline. Konfirmasi dapur butuh koneksi ke server.") { remote.confirmReserve(orderId, expectedVersion, unavailableItemIds) }
     override fun cancelNotFound(orderId: String, reason: String) = remote.cancelNotFound(orderId, reason)
     override fun latePayment(orderId: String, reference: String, amountRp: Long) = remote.latePayment(orderId, reference, amountRp)
-    override fun linkDoublePayment(orderId: String, reference: String) = remote.linkDoublePayment(orderId, reference)
-    override fun refunds(orderId: String): List<QrisRefund> = remote.refunds(orderId)
-    override fun completeRefund(refundId: String, method: String, reference: String) = remote.completeRefund(refundId, method, reference)
-    override fun addCorrection(orderId: String, reason: String, kind: String, amountRp: Long, itemLines: String) =
-        remote.addCorrection(orderId, reason, kind, amountRp, itemLines)
 }
 
 class FulfillmentRepositoryImpl(private val engine: SyncEngine, private val database: PosDatabase, private val remote: StaffRemoteDataSource) : FulfillmentRepository {

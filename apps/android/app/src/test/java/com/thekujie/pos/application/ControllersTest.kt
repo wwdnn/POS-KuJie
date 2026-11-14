@@ -75,10 +75,6 @@ private class NoPayments : PaymentRepository {
     override fun releaseReserve(orderId: String, expectedVersion: Long) {}
     override fun cancelNotFound(orderId: String, reason: String): QrisOrder = error("unused")
     override fun latePayment(orderId: String, reference: String, amountRp: Long): QrisOrder = error("unused")
-    override fun linkDoublePayment(orderId: String, reference: String): QrisOrder = error("unused")
-    override fun refunds(orderId: String) = emptyList<QrisRefund>()
-    override fun completeRefund(refundId: String, method: String, reference: String): QrisRefund = error("unused")
-    override fun addCorrection(orderId: String, reason: String, kind: String, amountRp: Long, itemLines: String): QrisOrder = error("unused")
 }
 
 class ControllersTest {
