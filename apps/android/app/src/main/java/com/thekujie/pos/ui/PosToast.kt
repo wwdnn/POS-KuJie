@@ -46,6 +46,8 @@ object PosToast {
         val loc = IntArray(2).also { root.getLocationOnScreen(it) }
         val extra = if (loc[1] >= inset) 0 else inset - loc[1]
         root.addView(view, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = topMarginPx(extra, ui.px(12)) })
+        // A landscape cutout inset shifts the content root right; centre on the physical screen, not on the shifted root.
+        view.post { val at = IntArray(2).also { view.getLocationOnScreen(it) }; view.translationX = android.util.DisplayMetrics().also { @Suppress("DEPRECATION") activity.windowManager.defaultDisplay.getRealMetrics(it) }.widthPixels / 2f - (at[0] + view.width / 2f) }
         view.announceForAccessibility(text)
         view.postDelayed({ root.removeView(view) }, 3200)
     }

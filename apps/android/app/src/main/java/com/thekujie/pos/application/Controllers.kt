@@ -480,6 +480,8 @@ data class QueueState(
     val formError: String = "",
     /** FR25 list: paid reserves not yet released, searched on the server. */
     val reserveList: Boolean = false,
+    /** The "Reserve (n)" popup: every reserve in the queue, one line each. */
+    val reserveRowsOpen: Boolean = false,
     val reserveQuery: String = "",
     val reserveRows: List<QrisOrder>? = null,
     val reserveNext: String? = null,
@@ -623,6 +625,8 @@ class WorkQueueController(
     }
 
     fun openReserveList() { update { it.copy(reserveList = true, reserveQuery = "", reserveRows = null, reserveNext = null, formError = "") }; searchReserves("") }
+    fun openReserveRows() = update { it.copy(reserveRowsOpen = true) }
+    fun closeReserveRows() = update { it.copy(reserveRowsOpen = false) }
     fun closeReserveList() = update { it.copy(reserveList = false, reserveRows = null) }
 
     /** FR25: server-side search over paid unreleased reserves; [more] appends the next keyset page. */

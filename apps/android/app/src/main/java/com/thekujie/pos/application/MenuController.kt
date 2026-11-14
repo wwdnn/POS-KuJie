@@ -92,7 +92,7 @@ class MenuController(
     private fun open(screen: MenuScreen, tab: String = state.tab, fromMenu: Boolean = state.fromMenu) =
         update { it.copy(screen = screen, tab = tab, fromMenu = fromMenu, formError = "", rev = it.rev + 1) }
 
-    fun newMenu() { if (!state.admin) return; menuDraft = MenuAdminRules.blankMenu(ids.next(), MenuAdminRules.nextOrder(state.catalog.items)); update { it.copy(detail = null) }; open(MenuScreen.MENU, "info") }
+    fun newMenu() { if (!state.admin) return; menuDraft = MenuAdminRules.blankMenu(ids.next(), 0); update { it.copy(detail = null) }; open(MenuScreen.MENU, "info") }
     fun editMenu(entry: MenuEntry) { if (!state.admin) return; menuDraft = MenuAdminRules.menuOf(entry); update { it.copy(detail = null) }; open(MenuScreen.MENU, "info") }
     fun tab(value: String) = open(MenuScreen.MENU, value)
     fun gallery() = open(MenuScreen.GALLERY)
@@ -130,7 +130,8 @@ class MenuController(
         }
     }
 
-    fun saveMenu(draft: MenuDraft) {
+    fun saveMenu(input: MenuDraft) {
+        val draft = MenuAdminRules.withAutoOrder(input, state.catalog.items)
         menuDraft = draft
         MenuAdminRules.menuError(draft, state.catalog.items.filter { it.id != draft.id })?.let { return update { s -> s.copy(formError = it, rev = s.rev + 1) } }
         write("menu:${draft.id}", "Menu disimpan.", "Menu belum tersimpan.", after = { menuDraft = null }) { repo().saveMenu(it, draft) }

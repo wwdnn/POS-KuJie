@@ -187,7 +187,7 @@ class PosUi(val context: Context) {
                 g.setPadding(g.paddingLeft, g.paddingTop, g.paddingRight, px(8))
             }
         }
-        val body = if (scroll) ScrollView(context).apply { isVerticalScrollBarEnabled = true; scrollBarStyle = View.SCROLLBARS_OUTSIDE_OVERLAY; isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(px(28)); addView(content) } else content
+        val body = if (scroll) ScrollView(context).apply { isVerticalScrollBarEnabled = true; scrollBarStyle = View.SCROLLBARS_OUTSIDE_OVERLAY; isVerticalFadingEdgeEnabled = false; addView(content) } else content
         val footer = (pinned ?: lifted)?.let { column(View(context).apply { setBackgroundColor(color(R.color.pos_cart_line)) }.also { v -> v.layoutParams = lp(-1, 1) }, it) }
         setContentView(DialogFrame(context, header, body, footer, px(12), px(64)).apply {
             background = shape(R.color.paper, radius = 25); outlineProvider = roundOutline(25); clipToOutline = true
@@ -235,8 +235,8 @@ class PosUi(val context: Context) {
             header?.let { it.layout(0, y, r - l, y + it.measuredHeight); y += it.measuredHeight }
             body.layout(0, y, r - l, y + body.measuredHeight); y += body.measuredHeight
             footer?.layout(0, y, r - l, y + footer.measuredHeight)
-            // Shared keyboard rule: whenever the frame resizes, the focused field scrolls fully into the body, above the keyboard.
-            post { (findFocus() as? EditText)?.let { f -> f.requestRectangleOnScreen(android.graphics.Rect(0, 0, f.width, f.height), true) } }
+            // Shared keyboard rule: whenever the frame resizes, the focused field scrolls into the body above the keyboard, with 44dp above it so its label stays visible.
+            postDelayed({ (findFocus() as? EditText)?.let { f -> f.requestRectangleOnScreen(android.graphics.Rect(0, -(resources.displayMetrics.density * 44).toInt(), f.width, f.height), true) } }, 120) // after the framework's own focus scroll
         }
     }
 
@@ -309,7 +309,7 @@ class PosUi(val context: Context) {
 
     /** Small photo tile (CENTER_CROP, rounded clip); no photo or a failed load shows the dish initial on a soft block, never an icon. */
     fun photoTile(imageUrl: String, name: String, wDp: Int, hDp: Int, radius: Int): View {
-        val tile = FrameLayout(context).apply { layoutParams = lp(px(wDp), px(hDp)); background = shape(R.color.soft, radius = radius) }
+        val tile = FrameLayout(context).apply { layoutParams = lp(if (wDp > 0) px(wDp) else -1, px(hDp)); background = shape(R.color.soft, radius = radius) }
         fun fallback() { if (tile.childCount == 0) tile.addView(text(ImageSizing.initial(name), hDp / 2.4f, R.color.muted, 800, Gravity.CENTER), FrameLayout.LayoutParams(-1, -1)) }
         if (imageUrl.isEmpty()) { fallback(); return tile }
         val img = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true; outlineProvider = roundOutline(radius) }

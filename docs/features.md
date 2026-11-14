@@ -216,7 +216,8 @@ Dokumen ini menetapkan perilaku pengguna dan acceptance criteria. Mockup mengatu
 
 ### Perilaku
 
-- Halaman Antrean memakai daftar di kiri, detail pesanan terpilih di kanan, dan dock pesanan masuk sesuai mockup.
+- Halaman Antrean: kartu lebar penuh "Pesanan masuk" di paling atas (hanya pesanan langsung/meja, satu baris per pesanan: nomor/meja, ringkasan item, status, total, aksi). Reserve lewat tombol "Reserve (n)" yang membuka daftar reserve; "Pembayaran terlambat" dan "Segarkan" di kartu yang sama. Di bawahnya daftar antrean di kiri dan detail pesanan terpilih di kanan.
+- Form menu tidak punya field urutan: menu baru otomatis ditaruh di akhir kategorinya (urutan terbesar + 1), menu lama mempertahankan urutan. Foto menu diganti dengan tombol "Ganti foto"/"Tambah foto" di dalam kotak foto.
 - Detail menampilkan item per grup pengerjaan, jumlah harus dibuat, sudah dibuat, sudah diserahkan, serta tindakan Buat, Serahkan, dan Cetak.
 - Dibuat berbeda dari diserahkan. Grup bergerak independen. Pesanan selesai setelah seluruh grup diserahkan.
 - Print queue lokal bertahan setelah restart dan membedakan pending, berhasil, gagal, tidak pasti, cetak ulang, serta manual/darurat.

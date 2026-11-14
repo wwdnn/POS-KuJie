@@ -18,9 +18,13 @@ object ImageSizing {
     /** Byte budget: 1/8 of the heap, at most 16 MB, at least 1 MB. */
     fun cacheBytes(maxHeap: Long): Int = (maxHeap / 8).coerceIn(1L * 1024 * 1024, MAX_CACHE.toLong()).toInt()
 
-    /** Photo-first card: 4:3 media (max 168dp) inside [PAD_DP] padding + [TEXT_DP] name/price block. Never squeezed to fit rows: the grid scrolls instead, so the photo keeps its ratio. */
-    fun cardHeightDp(cardWidthDp: Float): Int = (mediaHeightDp(cardWidthDp) + 2 * PAD_DP + TEXT_DP).toInt()
-    fun mediaHeightDp(cardWidthDp: Float): Float = minOf((cardWidthDp - 2 * PAD_DP) * 3f / 4f, 168f)
+    /** Photo-first card: 4:3 photo (max 168dp) + [TEXT_DP] name/price row, shrunk so two full rows fit the grid [areaDp] (never below 120dp); more rows scroll. */
+    fun cardHeightDp(cardWidthDp: Float, areaDp: Float, gapDp: Int): Int {
+        val natural = ((cardWidthDp - 2 * PAD_DP) * 3f / 4f).coerceAtMost(168f) + 2 * PAD_DP + TEXT_DP
+        return minOf(natural.toInt(), maxOf(120, ((areaDp - gapDp) / 2f).toInt()))
+    }
+    /** Photo height inside a card of [cardDp]: whatever padding and the text row leave. */
+    fun mediaHeightDp(cardDp: Int): Float = (cardDp - 2 * PAD_DP - TEXT_DP).toFloat()
 
     /** Keyboard leaves too little grid for a photo card: switch to one-line name/price rows. */
     fun compactGrid(areaDp: Float): Boolean = areaDp < MIN_PHOTO_AREA_DP
@@ -33,5 +37,5 @@ object ImageSizing {
         if (avail <= 0f || need <= avail) base else maxOf(base * 0.6f, base * avail / need * 0.98f)
     const val PAD_DP = 6
     const val MIN_PHOTO_AREA_DP = 130f
-    const val TEXT_DP = 38
+    const val TEXT_DP = 48
 }

@@ -59,7 +59,7 @@ class QueuePanel(
     }
 
     fun start() { handler.removeCallbacks(poll); poll.run() }
-    fun dismiss() { staged.cancel(); handler.removeCallbacks(poll); manualDialog?.dismiss(); manualDialog = null; handoffDialog?.dismiss(); finishDialog?.dismiss(); problemDialog?.dismiss(); verifyDialog?.dismiss(); missingDialog?.dismiss(); closedDialog?.dismiss(); lateDialog?.dismiss(); reserveDialog?.dismiss() }
+    fun dismiss() { staged.cancel(); handler.removeCallbacks(poll); manualDialog?.dismiss(); manualDialog = null; handoffDialog?.dismiss(); finishDialog?.dismiss(); problemDialog?.dismiss(); verifyDialog?.dismiss(); missingDialog?.dismiss(); closedDialog?.dismiss(); lateDialog?.dismiss(); reserveDialog?.dismiss(); reserveRowsDlg?.dismiss() }
 
     private var last = QueueState()
     private val scrolls = HashMap<String, Int>()
@@ -75,6 +75,7 @@ class QueuePanel(
     private var verifyDialog: Dialog? = null
     private var missingDialog: Dialog? = null
     private var reserveDialog: Dialog? = null
+    private var reserveRowsDlg: Dialog? = null
     private var formError: android.widget.TextView? = null
 
     /** Print jobs changed (a job finished, was recorded manual): only the detail follows the job. */
@@ -93,8 +94,8 @@ class QueuePanel(
         body.setPadding(ui.px(side), ui.px(18), ui.px(side), ui.px(if (compact) 15 else 22))
         top = ui.row(boardHost.also { it.layoutParams = ui.lp(0, -1, weight = if (compact) 1f else 1.06f) },
             detailHost.also { it.layoutParams = ui.lp(0, -1, start = if (compact) 16 else 22, weight = if (compact) 1.1f else 1f) }, gravity = Gravity.TOP)
-        body.addView(top, ui.lp(-1, ui.px(minTop)))
-        body.addView(dockHost, ui.lp(-1, -2, top = 13))
+        body.addView(dockHost, ui.lp(-1, -2))
+        body.addView(top, ui.lp(-1, ui.px(minTop), top = 13))
         host.removeAllViews()
         host.addOnLayoutChangeListener { _, _, t, _, b, _, _, _, _ -> if (b - t != size) { size = b - t; layoutTop() } }
         host.addView(ScrollView(activity).apply { isFillViewport = true; isVerticalScrollBarEnabled = false; addView(body) }, FrameLayout.LayoutParams(-1, -1))
@@ -351,82 +352,63 @@ class QueuePanel(
 
     // ---------- dock
 
+    /** One full-width card on top: direct (dine-in / takeaway) orders only, one line each. Reserves live behind the "Reserve (n)" button. */
     private fun dock(state: QueueState, defer: Boolean = false): View {
-        val others = ui.text("Pembayaran terlambat", 11, R.color.pos_outline_text, 800, Gravity.CENTER).apply {
-            minimumHeight = ui.px(48); setPadding(ui.px(8), 0, ui.px(8), 0); isClickable = true; isFocusable = true
-            contentDescription = "Pesanan kedaluwarsa atau batal: terima pembayaran terlambat"; setOnClickListener { controller.openClosedList() }
+        fun small(label: String, desc: String, click: () -> Unit) = ui.text(label, 12, R.color.pos_outline_text, 800, Gravity.CENTER).apply {
+            minimumHeight = ui.px(48); setPadding(ui.px(14), 0, ui.px(14), 0); background = ui.shape(R.color.paper, R.color.pos_outline_line, 13)
+            isClickable = true; isFocusable = true; contentDescription = desc; setOnClickListener { click() }; layoutParams = ui.lp(-2, ui.px(48), start = 8)
         }
-        val top = ui.row(ui.text("Pesanan masuk", 14, R.color.ink, 900).also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, others,
-            ui.text(if (state.updatedAt.isEmpty()) "" else "Diperbarui ${state.updatedAt}", 10, R.color.muted),
-            ui.row(ui.icon(R.drawable.ic_refresh_cw, R.color.pos_outline_text, 15), ui.text("Refresh", 11, R.color.pos_outline_text, 800).also { it.layoutParams = ui.lp(-2, -2, start = 6) }, gravity = Gravity.CENTER).apply {
-                background = ui.shape(R.color.paper, R.color.pos_outline_line, 13); minimumHeight = ui.px(48); setPadding(ui.px(11), ui.px(8), ui.px(11), ui.px(8))
-                isClickable = true; isFocusable = true; setOnClickListener { controller.refresh(true) }; layoutParams = ui.lp(-2, -2, start = 10)
-            })
-        val shell = ui.column(top.also { it.layoutParams = ui.lp(-1, -2) }).apply {
-            background = ui.shape(R.color.kq_dock_bg, R.color.kq_dock_line, 19); setPadding(ui.px(14), ui.px(11), ui.px(14), ui.px(10))
-        }
-        if (defer) { shell.addView(View(activity), ui.lp(-1, ui.px(if (compact) 160 else 190), top = 10)); deferred = deferred + { shell.removeViewAt(1); dockBody(state, shell) } } else dockBody(state, shell)
-        return shell
-    }
-
-    private fun dockBody(state: QueueState, shell: LinearLayout) {
-        val direct = dockColumn("Langsung / meja", state.incoming, state.dockPage, false)
-        val reserve = if (staged.pending > 0) LinearLayout(activity).also { box -> deferred = listOf({ box.addView(dockColumn("Reserve", state.reserves, state.reservePage, true)) }) + deferred } else dockColumn("Reserve", state.reserves, state.reservePage, true)
-        direct.setPadding(0, 0, ui.px(if (compact) 9 else 13), 0)
-        val divider = View(activity).apply { setBackgroundColor(ui.color(R.color.kq_dock_divider)) }
-        val groups = ui.row(direct.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, divider.also { it.layoutParams = ui.lp(1, -1) }, reserve.also { it.layoutParams = ui.lp(0, -2, start = if (compact) 9 else 13, weight = 1f) }, gravity = Gravity.TOP)
-        shell.addView(groups, ui.lp(-1, -2, top = if (compact) 6 else 10))
-        dockHost.post { layoutTop() }
-    }
-
-    /** Mockup dockCards(): two cards a page, then "a–b dari n pesanan" with prev/next. [reserve] picks card look and the page it pages. */
-    private fun dockColumn(title: String, all: List<QrisOrder>, page: Int, reserve: Boolean): LinearLayout {
+        val head = ui.row(ui.text("Pesanan masuk", 16, R.color.ink, 900).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
+            small("Reserve (${state.reserves.size})", "Daftar reserve, ${state.reserves.size} pesanan") { controller.openReserveRows() },
+            small("Pembayaran terlambat", "Pesanan kedaluwarsa atau batal: terima pembayaran terlambat") { controller.openClosedList() },
+            small("Segarkan", "Segarkan antrean") { controller.refresh(true) }, gravity = Gravity.CENTER_VERTICAL)
         val per = WorkQueueController.DOCK_PAGE
-        val cards = all.drop(page * per).take(per)
-        val h3 = ui.row(ui.text(title, 12, R.color.kq_dock_h3, 900).apply { if (reserve) { minimumHeight = ui.px(48); gravity = Gravity.CENTER_VERTICAL; text = "$title · lihat lunas"; isClickable = true; contentDescription = "Daftar reserve lunas"; setOnClickListener { controller.openReserveList() } } }, ui.text(all.size.toString(), 11, R.color.leaf, 900, Gravity.CENTER).apply {
-            background = ui.shape(R.color.kq_count_bg, radius = 7); minimumWidth = ui.px(22); minimumHeight = ui.px(22); setPadding(ui.px(5), 0, ui.px(5), 0); layoutParams = ui.lp(-2, ui.px(22), start = 6)
-        })
-        val row = ui.row(gravity = Gravity.TOP)
-        if (cards.isEmpty()) row.addView(ui.column(ui.text("Belum ada pesanan masuk", 12, R.color.kq_empty_h, 900, Gravity.CENTER), ui.text("Pesanan baru akan tampil di sini.", 10, R.color.muted, 400, Gravity.CENTER).also { it.layoutParams = ui.lp(-2, -2, top = 3) }).apply {
-            gravity = Gravity.CENTER; setPadding(ui.px(10), ui.px(10), ui.px(10), ui.px(10)); background = ui.shape(R.color.paper, R.color.line, 12); minimumHeight = ui.px(66)
-        }, ui.lp(-1, -2))
-        else for (i in 0 until per) row.addView(cards.getOrNull(i)?.let { if (reserve) reserveCard(it) else incoming(it) } ?: View(activity), ui.lp(0, -2, start = if (i == 0) 0 else 8, weight = 1f))
-        val from = if (all.isEmpty()) 0 else page * per + 1
-        val to = minOf(page * per + per, all.size)
-        val kind = if (reserve) "reserve" else "meja"
-        val pager = ui.row(ui.text("$from–$to dari ${all.size} pesanan", if (compact) 10 else 11, R.color.muted).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
-            pageButton(R.drawable.ic_chevron_left, page > 0, "sebelumnya", kind) { controller.page(-1, reserve) },
-            pageButton(R.drawable.ic_chevron_right, page < WorkQueueController.lastPage(all.size), "berikutnya", kind) { controller.page(1, reserve) }).apply { minimumHeight = ui.px(48) }
-        return ui.column(h3.also { it.layoutParams = ui.lp(-1, -2) }, row.also { it.layoutParams = ui.lp(-1, -2, top = 8) }, pager.also { it.layoutParams = ui.lp(-1, -2, top = 8) })
-    }
-
-    /** Shared card: tinted icon square, bold name + small status, chevron, 3dp colored bottom edge. */
-    private fun dockCard(icon: Int, iconBg: Int, iconFg: Int, edge: Int, name: String, status: String, desc: String, click: () -> Unit): View {
-        val badge = ui.row(ui.icon(icon, iconFg, 17), gravity = Gravity.CENTER).apply {
-            background = ui.shape(iconBg, radius = 10); layoutParams = ui.lp(ui.px(30), ui.px(34)); visibility = if (compact) View.GONE else View.VISIBLE
-        }
-        val label = ui.column(ui.text(name, 13, R.color.ink, 900).apply { maxLines = 1 }, ui.text(status, 10, R.color.muted, lh = 1.4f).also { it.layoutParams = ui.lp(-2, -2, top = 3) })
-        return ui.row(badge, label.also { it.layoutParams = ui.lp(0, -2, start = if (compact) 0 else 8, weight = 1f) }, ui.icon(R.drawable.ic_chevron_right, R.color.kq_in_chev, 15).also { it.layoutParams = ui.lp(ui.px(12), ui.px(15)) }).apply {
-            minimumHeight = ui.px(66); setPadding(ui.px(if (compact) 8 else 9), ui.px(if (compact) 9 else 11), ui.px(if (compact) 8 else 9), ui.px(if (compact) 9 else 11))
-            background = LayerDrawable(arrayOf(ui.shape(R.color.kq_in_line), ui.shape(edge), ui.shape(R.color.paper))).apply {
-                setLayerInset(1, 0, 0, 0, 0); setLayerInset(2, ui.px(1), ui.px(1), ui.px(1), ui.px(3)); (getDrawable(0) as GradientDrawable).cornerRadius = ui.px(12).toFloat(); (getDrawable(1) as GradientDrawable).cornerRadius = ui.px(12).toFloat(); (getDrawable(2) as GradientDrawable).cornerRadius = ui.px(11).toFloat()
-            }
-            isClickable = true; isFocusable = true; contentDescription = desc; setOnClickListener { click() }
+        val rows = state.incoming.drop(state.dockPage * per).take(per).map { directRow(it) }
+        val list = if (rows.isEmpty()) listOf(ui.text("Belum ada pesanan masuk", 13, R.color.muted, 700).also { it.layoutParams = ui.lp(-1, ui.px(48), top = 6); it.gravity = Gravity.CENTER_VERTICAL })
+            else rows.map { it.also { r -> r.layoutParams = ui.lp(-1, -2, top = 6) } }
+        val pager = if (state.incoming.size <= per) null else ui.row(
+            ui.text("${state.dockPage * per + 1}–${minOf(state.dockPage * per + per, state.incoming.size)} dari ${state.incoming.size}", 11, R.color.muted).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
+            pageButton(R.drawable.ic_chevron_left, state.dockPage > 0, "sebelumnya", "meja") { controller.page(-1, false) },
+            pageButton(R.drawable.ic_chevron_right, state.dockPage < WorkQueueController.lastPage(state.incoming.size), "berikutnya", "meja") { controller.page(1, false) }).apply { minimumHeight = ui.px(48) }
+        return ui.column(head.also { it.layoutParams = ui.lp(-1, -2) }, *list.toTypedArray(), *(listOfNotNull(pager?.also { it.layoutParams = ui.lp(-1, -2, top = 4) })).toTypedArray()).apply {
+            background = ui.shape(R.color.kq_dock_bg, R.color.kq_dock_line, 16); setPadding(ui.px(14), ui.px(10), ui.px(14), ui.px(12))
         }
     }
 
-    private fun incoming(order: QrisOrder): View {
-        val status = when { order.paymentStatus == "not_found" -> "Uang belum ditemukan"; order.paidRp > 0 -> "Lunasi selisih"; else -> "Periksa QRIS" }
-        val name = order.displayName
-        return dockCard(R.drawable.ic_armchair, R.color.kq_amber_icon_bg, R.color.kq_amber_icon, R.color.kq_amber_edge, name, status, "$name, $status") { controller.openVerify(order) }
+    private fun directStatus(order: QrisOrder) = when { order.paymentStatus == "not_found" -> "Uang belum ditemukan"; order.paidRp > 0 -> "Lunasi selisih"; else -> "Periksa QRIS" }
+    private fun summary(order: QrisOrder) = order.items.joinToString(", ") { "${it.quantity}× ${it.name}" }
+
+    /** One line: name, items, status, total, one main action. */
+    private fun directRow(order: QrisOrder): View = orderLine(order.displayName, summary(order), directStatus(order), order.remainingDueRp.takeIf { it > 0 } ?: order.totalDueRp, "Periksa") { controller.openVerify(order) }
+
+    private fun orderLine(name: String, items: String, status: String, total: Long, action: String, click: () -> Unit): View {
+        val txt = { t: String, sp: Int, c: Int, w: Int -> ui.text(t, sp, c, w).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END } }
+        return ui.row(txt(name, 14, R.color.ink, 900).also { it.layoutParams = ui.lp(ui.px(110), -2) },
+            txt(items, 12, R.color.muted, 500).also { it.layoutParams = ui.lp(0, -2, start = 8, weight = 1f) },
+            txt(status, 12, R.color.kq_amber_icon, 800).also { it.layoutParams = ui.lp(-2, -2, start = 10) },
+            txt(ui.rupiah(total), 13, R.color.ink, 900).also { it.layoutParams = ui.lp(-2, -2, start = 14) },
+            ui.button(action, 12, R.color.paper, R.color.leaf, radius = 13, padH = 16, padV = 10) { click() }.apply { minimumHeight = ui.px(48); contentDescription = "$action $name, $status"; layoutParams = ui.lp(-2, ui.px(48), start = 14) },
+            gravity = Gravity.CENTER_VERTICAL).apply { background = ui.shape(R.color.paper, R.color.line, 12); setPadding(ui.px(12), ui.px(4), ui.px(8), ui.px(4)) }
     }
 
-    /** ponytail: the server order carries no customer name, so the order code stands in for the reserve name until it does. */
-    private fun reserveCard(order: QrisOrder): View {
-        val paid = order.orderStatus == "reserve_paid"
-        val status = if (paid) "Lunas · Lepas ke antrean" else when (order.orderStatus) { "awaiting_kitchen" -> "Menunggu konfirmasi dapur"; "awaiting_verification" -> "Periksa pembayaran"; else -> "Menunggu pembayaran" }
-        return dockCard(R.drawable.ic_calendar_clock, if (paid) R.color.kq_green_icon_bg else R.color.kq_amber_icon_bg, if (paid) R.color.leaf else R.color.kq_amber_icon,
-            if (paid) R.color.kq_green_edge else R.color.kq_amber_edge, order.code, status, "Reserve ${order.code}, $status") { if (order.orderStatus == "awaiting_verification") controller.openVerify(order) else controller.openReserve(order) }
+    /** Reserve list popup: every reserve, same actions as before (confirm with kitchen, release, verify). */
+    private fun reserveRowsDialog(state: QueueState): Dialog {
+        var dlg: Dialog? = null
+        fun act(o: QrisOrder) {
+            dlg?.dismiss(); controller.closeReserveRows()
+            if (o.orderStatus == "awaiting_verification") controller.openVerify(o) else controller.openReserve(o)
+        }
+        val lines = state.reserves.map { o ->
+            val paid = o.orderStatus == "reserve_paid"
+            val status = if (paid) "Lunas" else when (o.orderStatus) { "awaiting_kitchen" -> "Tunggu dapur"; "awaiting_verification" -> "Periksa bayar"; else -> "Belum bayar" }
+            val action = if (paid) "Lepas" else if (o.orderStatus == "awaiting_verification") "Periksa" else "Buka"
+            orderLine(o.code, summary(o), status, o.totalDueRp, action) { act(o) }.also { it.layoutParams = ui.lp(-1, -2, top = 8) }
+        }
+        val card = ui.card(ui.modalHeader(ui.text("Reserve (${state.reserves.size})", 22, R.color.ink, 900)) { controller.closeReserveRows() },
+            *(if (lines.isEmpty()) arrayOf<View>(ui.text("Belum ada reserve.", 13, R.color.muted).also { it.layoutParams = ui.lp(-1, -2, top = 12) }) else lines.toTypedArray())
+        ).apply { setPadding(ui.px(24), ui.px(24), ui.px(24), ui.px(8)); background = null }
+        return ui.dialog(card, 760, pinned = confirmFooter({ controller.closeReserveRows() }, "Tutup", "Reserve lunas") { controller.closeReserveRows(); controller.openReserveList() })
+            .apply { setOnCancelListener { controller.closeReserveRows() } }.also { dlg = it }
     }
 
     private fun pageButton(icon: Int, enabled: Boolean, label: String, kind: String, click: () -> Unit) = ui.row(ui.icon(icon, R.color.leaf, 18), gravity = Gravity.CENTER).apply {
@@ -453,6 +435,8 @@ class QueuePanel(
         if (!state.closedList) { closedDialog?.dismiss(); closedDialog = null; closedHost = null }
         if (state.closedList) fillClosed(state)
         popup(state.late, lateShown, { lateShown = it }, { lateDialog }, { lateDialog = it }, ::lateDialog)
+        if (state.reserveRowsOpen && reserveRowsDlg == null) reserveRowsDlg = reserveRowsDialog(state).also { it.show() }
+        if (!state.reserveRowsOpen) { reserveRowsDlg?.dismiss(); reserveRowsDlg = null }
         if (state.reserveList && reserveListDialog == null) reserveListDialog = reserveListDialog(state).also { it.show() }
         if (!state.reserveList) { reserveListDialog?.dismiss(); reserveListDialog = null; reserveListHost = null }
         if (state.reserveList) fillReserveList(state)

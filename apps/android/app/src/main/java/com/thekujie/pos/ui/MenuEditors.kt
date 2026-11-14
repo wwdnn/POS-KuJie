@@ -8,6 +8,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.thekujie.pos.R
@@ -175,10 +176,9 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
         price.textSize = ui.sp(16); price.setPadding(ui.px(8), 0, ui.px(11), 0); price.minHeight = ui.px(48); priceBox.minimumHeight = ui.px(48)
         greenFocus(priceBox, price); ((priceBox as ViewGroup).getChildAt(0) as TextView).setTextColor(ui.color(R.color.muted))
         val desc = field("Deskripsi singkat (opsional)", d.description, "Deskripsi menu", 500).apply { setSingleLine(false); minLines = 2; maxLines = 2; gravity = Gravity.TOP or Gravity.START; setPadding(ui.px(12), ui.px(10), ui.px(12), ui.px(10)); minHeight = ui.px(64) }
-        val order = field("0", d.displayOrder.toString(), "Urutan tampil", 4, number = true)
         fun digits() = price.text.toString().filter(Char::isDigit).toLongOrNull() ?: 0
         capture = {
-            if (tab == "info") d = d.copy(name = name.text.toString(), priceRp = digits(), description = desc.text.toString(), displayOrder = order.text.toString().toIntOrNull() ?: 0)
+            if (tab == "info") d = d.copy(name = name.text.toString(), priceRp = digits(), description = desc.text.toString())
             controller.menuDraft = d
         }
         // side panel (live preview)
@@ -231,11 +231,11 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
             fun fb(label: View, input: View, weight: Float, start: Int): View = ui.column(label, input.also { it.layoutParams = ui.lp(-1, -2, top = 2) }).apply { layoutParams = ui.lp(0, -2, start = start, weight = weight) }
             val labels = mutableListOf<View>()
             fun lab(t: String, req: Boolean) = label(t, if (req) "Wajib" else null).also { labels.add(it) }
-            // One field per row (user rule); only the short pair Harga + Urutan shares a row. Order: nama, harga, deskripsi, kategori, dikerjakan oleh, foto.
+            // One field per row (user rule); Order: nama, harga, deskripsi, kategori, dikerjakan oleh, foto.
             val nameRow = fb(lab("Nama menu", true), name, 1f, 0)
             nameRow.let { it as ViewGroup }.addView(nameErr)
-            val priceRow = ui.row(fb(lab("Harga dasar", true), priceBox, 1f, 0), fb(lab("Urutan", false), order, 0f, 12).also { it.layoutParams = ui.lp(ui.px(96), -2, start = 12) }, gravity = Gravity.TOP)
-            ((priceRow as ViewGroup).getChildAt(0) as ViewGroup).addView(priceErr)
+            val priceRow = fb(lab("Harga dasar", true), priceBox, 1f, 0)
+            (priceRow as ViewGroup).addView(priceErr)
             val fields = fb(lab("Deskripsi", false), desc, 1f, 0)
             fun group(title: String, chips: View) = ui.column(lab(title, true), chips.also { it.layoutParams = ui.lp(-1, -2, top = 2) })
             content.addView(nameRow, ui.lp(-1, -2, top = 2))
@@ -245,14 +245,21 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
                 group("Kategori", radioChips(cats, { d.categoryId }, dummy) { d = d.copy(categoryId = it); validate() }).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
                 group("Dikerjakan oleh", radioChips(works, { d.workGroupId }, dummy) { d = d.copy(workGroupId = it); validate() }).also { it.layoutParams = ui.lp(0, -2, start = 12, weight = 1f) }, gravity = Gravity.TOP), ui.lp(-1, -2, top = 4))
             content.addView(fields, ui.lp(-1, -2, top = 12))
-            val photo = ui.row(ui.text(if (d.mediaId.isEmpty() && d.imageUrl.isEmpty()) "Belum ada foto" else "Foto terpilih · tersimpan saat Simpan menu", 12, R.color.muted).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
-                btn(if (d.mediaId.isEmpty() && d.imageUrl.isEmpty()) "Pilih foto" else "Ganti foto", false) { capture(); controller.gallery() }.also { it.layoutParams = ui.lp(-2, ui.px(48)) })
-            content.addView(lab("Foto menu", false), ui.lp(-1, -2, top = 12)); content.addView(photo, ui.lp(-1, -2, top = 2))
+            // Photo box: the picture itself, with the 48dp Ganti/Tambah foto button overlaid on its corner (centered when empty).
+            val has = d.mediaId.isNotEmpty() || d.imageUrl.isNotEmpty()
+            val pick = btn(if (has) "Ganti foto" else "Tambah foto", false) { capture(); controller.gallery() }.also { it.layoutParams = FrameLayout.LayoutParams(-2, ui.px(48), if (has) Gravity.BOTTOM or Gravity.END else Gravity.CENTER).apply { if (has) { marginEnd = ui.px(8); bottomMargin = ui.px(8) } } }
+            val photo = FrameLayout(activity).apply {
+                background = ui.shape(R.color.soft, R.color.line, 14)
+                if (has) addView(ui.photoTile(d.imageUrl, d.name, 0, 150, 14), FrameLayout.LayoutParams(-1, -1))
+                addView(pick)
+            }
+            content.addView(lab("Foto menu", false), ui.lp(-1, -2, top = 12)); content.addView(photo, ui.lp(-1, ui.px(150), top = 4))
             watch(name) { live(); validate(); nameErr.visibility = View.GONE }; watch(price) { live(); validate(); priceErr.visibility = View.GONE }; watch(desc) { live() }
-            // keyboard up: hide tab + labels so Nama, Harga, Urutan and Simpan stay visible; no re-parenting keeps the keyboard.
+            // keyboard up: hide the tab only; labels stay so the focused field keeps its label (the dialog frame scrolls it into view); no re-parenting keeps the keyboard.
             arrange = { c ->
                 segment.visibility = if (c) View.GONE else View.VISIBLE
-                labels.forEach { it.visibility = if (c) View.GONE else View.VISIBLE }
+                // Keyboard up leaves ~200px of body: a one-line description box lets its label and the box fit together.
+                desc.minHeight = ui.px(if (c) 48 else 64); desc.minLines = if (c) 1 else 2; desc.maxLines = if (c) 1 else 2
             }
         } else {
             val count = ui.text("${d.optionGroupIds.size} grup dipilih", 13, R.color.ink, 800)
@@ -319,6 +326,8 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
         override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
             header.layout(0, 0, r - l, header.measuredHeight)
             body.layout(0, header.measuredHeight, r - l, header.measuredHeight + body.measuredHeight)
+            // Same keyboard rule as PosUi.dialog: focused field scrolls into view with 44dp above it so its label stays visible.
+            postDelayed({ (findFocus() as? android.widget.EditText)?.let { f -> f.requestRectangleOnScreen(android.graphics.Rect(0, -(resources.displayMetrics.density * 44).toInt(), f.width, f.height), true) } }, 120) // after the framework's own focus scroll
         }
     }
 

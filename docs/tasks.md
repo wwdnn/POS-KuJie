@@ -620,6 +620,7 @@ Implementasi dimulai setelah Wildan menyetujui dokumen ini. Task pertama adalah 
 
 ## Riwayat perubahan
 
+- 14 November 2026: Redesign B Android (celah A, ikon satu keluarga, Antrean sederhana, urutan menu otomatis, tombol foto di preview); bukti di `apps/android/REPORT.md` bagian Redesign B.
 - 14 November 2026: tambah baris Status T071 sampai T073, T081 sampai T083, T095 berdasarkan drill lokal; bukti di `ops/DRILL-REPORT.md`.
 - 11 November 2026: tambah milestone M8 (T090 sampai T095) untuk FR120 sampai FR124; menunggu persetujuan Wildan.
 - 6 November 2026: daftar lama diganti dengan task implementasi berdasarkan product spec, features, dan tech spec yang disetujui; task diurutkan dari arsitektur/data/security menuju kontrak, web, Android, operasi, QA, dan rollout.

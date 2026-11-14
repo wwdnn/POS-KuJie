@@ -26,12 +26,16 @@ class ImageSizingTest {
         assertEquals(17f * 100f / 125f * 0.98f, ImageSizing.fitSize(17f, 100f, 125f), 0.001f)
         assertEquals(17f * 0.6f, ImageSizing.fitSize(17f, 10f, 500f), 0.001f)
     }
-    @Test fun cardKeepsFourThreePhotoAndScrolls() {
-        // 154dp card: photo (154-12)*3/4 = 106.5dp, + 12 padding + 38 text
-        assertEquals(156, ImageSizing.cardHeightDp(154f))
-        assertEquals(4f / 3f, (154f - 12f) / ImageSizing.mediaHeightDp(154f), 0.001f)
-        // media never exceeds the 168dp cap
-        assertEquals(168 + 2 * ImageSizing.PAD_DP + ImageSizing.TEXT_DP, ImageSizing.cardHeightDp(400f))
+    @Test fun cardShrinksSoTwoRowsFitAndNeverExceedsNatural() {
+        // roomy grid: natural 4:3 card = (156-12)*3/4 + 12 + 48
+        assertEquals(168, ImageSizing.cardHeightDp(156f, 600f, 8))
+        // 277dp grid: two rows of 134dp + gap fit
+        val h = ImageSizing.cardHeightDp(156f, 277f, 8)
+        assertEquals(134, h)
+        assert(2 * h + 8 <= 277)
+        assertEquals(h - 12 - ImageSizing.TEXT_DP, ImageSizing.mediaHeightDp(h).toInt())
+        // never below 120dp
+        assertEquals(120, ImageSizing.cardHeightDp(156f, 100f, 8))
     }
     @Test fun compactOnlyWhenKeyboardLeavesLittleGrid() {
         assertEquals(false, ImageSizing.compactGrid(213f))

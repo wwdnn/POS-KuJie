@@ -37,6 +37,8 @@
     <color name="pos_amber_badge">#FFE9B5</color>
     <color name="pos_amber_text">#83520F</color>
     <color name="pos_attention_bg">#FFF3D8</color>
+    <color name="pos_sold_bg">#ECEADF</color>
+    <color name="pos_sold_text">#5C3F08</color>
     <color name="pos_attention_text">#8B5A14</color>
     <color name="pos_optional_bg">#F7FAFF</color>
     <color name="pos_optional_line">#C8DAED</color>
