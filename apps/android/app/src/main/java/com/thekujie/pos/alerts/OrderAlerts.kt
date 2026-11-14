@@ -21,7 +21,6 @@ import com.thekujie.pos.domain.AlertNotifier
 import com.thekujie.pos.domain.OrderAlert
 import com.thekujie.pos.domain.OrderAlertKind
 import com.thekujie.pos.ui.MainActivity
-import com.thekujie.pos.ui.QrisVerificationActivity
 
 /** FR121 on/off, default on. */
 class AlertPrefs(context: Context) {
@@ -38,6 +37,7 @@ private const val CHANNEL_WATCH = "order_watch"
 object OrderWatch {
     const val REQUEST_CODE = 4760
     const val EXTRA_OPEN = "open_destination"
+    const val EXTRA_ORDER = "open_order_id"
 
     fun permissionGranted(context: Context) =
         Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
@@ -74,8 +74,8 @@ class OrderNotifier(private val context: Context) : AlertNotifier {
         OrderWatch.ensureChannels(context)
         val summary = alert.count > 1
         val claim = !summary && alert.kind == OrderAlertKind.PAYMENT_CLAIM
-        val target = if (claim) Intent(context, QrisVerificationActivity::class.java)
-        else Intent(context, MainActivity::class.java).putExtra(OrderWatch.EXTRA_OPEN, "QUEUE")
+        // Claim opens that order in Antrean (payment popup); table order opens Antrean (summary: no single order).
+        val target = Intent(context, MainActivity::class.java).putExtra(OrderWatch.EXTRA_OPEN, "QUEUE").apply { if (!summary) putExtra(OrderWatch.EXTRA_ORDER, alert.orderId) }
         target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         val id = (alert.orderId + alert.kind.key).hashCode()
         val tap = PendingIntent.getActivity(context, id, target, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)

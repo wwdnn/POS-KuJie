@@ -431,3 +431,29 @@ Bukti: ~/.hermes/cache/scratch/hp1/, perf6/. Build fast, server dev 8081, sesi l
 - Target <100ms per frame NOT met. Remaining root: cold TextView/measure inside one doFrame (Antrean detail group 100ms, dock 70-110ms), not splittable below one widget tree.
 - Antrean full content ~550ms after tap (target <=400 not met); first frame skeleton ~45ms.
 - Helper: ui/Staged.kt + StagedTest.kt (order, cancel, rerun). Pay dialog, HP evidence extras, SyncEngine/executor tests: not done.
+
+## Opsi 1: kurangi biaya measure (opt1, bukti: ~/.hermes/cache/scratch/opt1/)
+
+Kode: `PosViews.FitText` (ukur di `TextPaint` cadangan, `setTextSize` hanya bila berubah; dulu 2x setTextSize tiap measure), `QueuePanel.pill` tanpa ikon (1 TextView, bukan row+TextView; dipakai tiap baris Antrean). Tampilan sama (padding/warna/radius identik).
+
+| Ukuran | Sebelum (cold_before.txt, 3x) | Sesudah (cold_after1.txt, 3x) |
+|---|---|---|
+| Antrean max frame ms | 187, 236, 90 | 89, 100, 137 |
+| Menu | 177, 93, 90 | 108, 165, 204 |
+| Kas | 283, 150, 151 | 158, 156, 18 |
+| Riwayat | 275, 193, 250 | 237, 218, 264 |
+| am start -W TotalTime | - | 429-530 |
+
+- Noise antar-run besar (n=3, bukan 6); tidak ada perbedaan yang terbukti selain Antrean (mungkin membaik) dan Kas. Menu/Riwayat tidak membaik. Target <100ms per frame tidak tercapai (Riwayat/Kas/Menu 150-260).
+- Bayar 8x (pay_after.txt): hanya 2 dari 8 tap menghasilkan frame terukur (58ms, 52ms); harness tap tidak andal (keranjang/posisi). p99<=50 TIDAK terbukti. Tidak ada perubahan di dialog Bayar.
+- Tidak dikerjakan: perfetto/Trace per panel, flatten Riwayat/Kas/Menu, elevation/outline clip (a-e selain di atas), scenario A-D, perbandingan screenshot, am start sebelum. am start -W 5x hanya sesudah.
+- Gate `testDebugUnitTest lintDebug assembleRelease` rc=0. POS tampil, keranjang kosong.
+
+## Func6 (agen fungsional)
+- Item 1 sebagian: `WorkQueueController.focus(id)` (Controllers.kt) buka popup verifikasi pesanan terkait; tes JVM QueueFocusTest hijau. Tap notifikasi di HP belum terbaca bersih.
+- Item 2 sebagian: NetworkStatus offline setelah 2 gagal beruntun, read timeout 4 dtk, `Connection: close` untuk GET cepat; tes JVM NetworkStatusTest. Ukuran detik di HP belum tercatat.
+- Item 3 sebagian: karantina dibuat lewat app (jam HP +10 mnt, auto_time dipulihkan=1). DB sync_quarantine: cash.record_movement approved + rejected. Layar Sinkronisasi: 1 Perlu admin. Badge belum dibandingkan sebelum/sesudah.
+- Item 4: MenuEditors Simpan kini tetap bisa diketuk saat form tak valid, tampil pesan wajib + scroll ke field. Belum terbukti di HP (uji pertama menyimpan nama "5", sudah dikembalikan "Es Kopi Susu").
+- Item 5, 6: tidak dikerjakan. Item 7: RupiahFitTest (JVM). Item 8: ExecutorSaturationTest, NetworkStatusTest, QueueFocusTest. SyncEngine offline dan skip-render belum.
+- Item 9: tidak dicek.
+- Gate: testDebugUnitTest + lintDebug + assembleRelease rc=0.

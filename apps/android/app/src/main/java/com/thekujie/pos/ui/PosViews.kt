@@ -74,14 +74,15 @@ class PosUi(val context: Context) {
     /** One line; when the text is wider than its box, shrinks to fit (down to 60%) with a single measureText instead of autosize's repeated layouts. */
     class FitText(context: Context) : TextView(context) {
         private var base = 0f
+        private val probe = android.text.TextPaint()
         override fun onMeasure(w: Int, h: Int) {
             if (base == 0f) base = textSize
-            val mode = MeasureSpec.getMode(w)
-            if (mode != MeasureSpec.UNSPECIFIED) {
+            if (MeasureSpec.getMode(w) != MeasureSpec.UNSPECIFIED) {
+                // Measure on a scratch paint at base size: no setTextSize round-trip (each one drops the cached layout + requestLayout).
+                probe.set(paint); probe.textSize = base
                 val avail = MeasureSpec.getSize(w) - compoundPaddingLeft - compoundPaddingRight
-                setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, base)
-                val need = paint.measureText(text, 0, text.length)
-                setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, ImageSizing.fitSize(base, avail.toFloat(), need))
+                val want = ImageSizing.fitSize(base, avail.toFloat(), probe.measureText(text, 0, text.length))
+                if (want != textSize) setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, want)
             }
             super.onMeasure(w, h)
         }

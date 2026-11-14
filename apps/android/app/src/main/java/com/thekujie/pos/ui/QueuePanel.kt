@@ -645,10 +645,16 @@ class QueuePanel(
         isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(ui.px(26))
         addView(content); post { scrollTo(0, scrolls[key] ?: 0) } }
 
-    private fun pill(label: String, bg: Int, fg: Int, icon: Int?, radius: Int = 7, padH: Int = 7) = ui.row(gravity = Gravity.CENTER).apply {
-        background = ui.shape(bg, radius = radius); setPadding(ui.px(padH), ui.px(5), ui.px(padH), ui.px(5))
-        if (icon != null) addView(ui.icon(icon, fg, 14).also { it.layoutParams = ui.lp(ui.px(14), ui.px(14)) })
-        addView(ui.text(label, 10, fg, 800, lh = 1.5f).also { it.layoutParams = ui.lp(-2, -2, start = if (icon != null) 5 else 0) })
+    private fun pill(label: String, bg: Int, fg: Int, icon: Int?, radius: Int = 7, padH: Int = 7): View {
+        // No icon (every queue row): the label itself carries bg+padding, one view instead of row+text.
+        if (icon == null) return ui.text(label, 10, fg, 800, Gravity.CENTER, lh = 1.5f).apply {
+            background = ui.shape(bg, radius = radius); setPadding(ui.px(padH), ui.px(5), ui.px(padH), ui.px(5))
+        }
+        return ui.row(gravity = Gravity.CENTER).apply {
+            background = ui.shape(bg, radius = radius); setPadding(ui.px(padH), ui.px(5), ui.px(padH), ui.px(5))
+            addView(ui.icon(icon, fg, 14).also { it.layoutParams = ui.lp(ui.px(14), ui.px(14)) })
+            addView(ui.text(label, 10, fg, 800, lh = 1.5f).also { it.layoutParams = ui.lp(-2, -2, start = 5) })
+        }
     }
 
     private fun iconButton(icon: Int, label: String, click: () -> Unit) = ui.row(ui.icon(icon, R.color.leaf, 21), gravity = Gravity.CENTER).apply {

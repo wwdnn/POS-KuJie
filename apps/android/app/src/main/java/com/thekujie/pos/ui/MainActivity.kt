@@ -50,6 +50,7 @@ class MainActivity : Activity() {
     private var posController: PosCashController? = null
     private var queue: QueuePanel? = null
     private var queueController: WorkQueueController? = null
+    private var pendingOrder: String? = null
     private var menu: MenuPanel? = null
     private var menuController: MenuController? = null
     private var cash: CashPanel? = null
@@ -116,6 +117,16 @@ class MainActivity : Activity() {
         column.addView(bar, 0, android.widget.LinearLayout.LayoutParams(-1, -2))
         offlineBanner = bar
         com.thekujie.pos.data.NetworkStatus.onChange = { up -> runOnUiThread { bar.visibility = if (up) View.GONE else View.VISIBLE } }
+        beat.run()
+    }
+
+    /** Heartbeat: one cheap GET every 5 s feeds NetworkStatus even when no panel is polling. */
+    private val beat = object : Runnable {
+        override fun run() {
+            if (isFinishing || isDestroyed) return
+            if (PosServices.repositories(this@MainActivity).remote.client.hasToken) executor.execute { runCatching { PosServices.repositories(this@MainActivity).remote.client.call("GET", "/api/v1/staff/me") { } } }
+            window.decorView.postDelayed(this, 5_000)
+        }
     }
 
     /** FR96: admin-only entry point; count comes from the server, so it only updates while online. */
@@ -133,6 +144,7 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        intent.getStringExtra(OrderWatch.EXTRA_ORDER)?.let { id -> queueController?.focus(id) ?: run { pendingOrder = id } }
         if (::controller.isInitialized) intent.getStringExtra(OrderWatch.EXTRA_OPEN)?.let { runCatching { Destination.valueOf(it) }.getOrNull() }?.let(controller::select)
     }
 
@@ -280,6 +292,7 @@ class MainActivity : Activity() {
         panel.renderPrint(printState)
         panel.onVerify = { startActivity(Intent(this, QrisVerificationActivity::class.java)) }
         this.queueController = queueController; queue = panel
+        (pendingOrder ?: intent?.getStringExtra(OrderWatch.EXTRA_ORDER))?.let { pendingOrder = null; queueController.focus(it) }
         bindLive("queue", queueController, panel::render)
         panel.start()
     }
@@ -442,6 +455,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        window.decorView.removeCallbacks(beat)
         com.thekujie.pos.data.NetworkStatus.onChange = {}
         unsubscribePrint()
         stopPos(); stopQueue(); stopMenu(); stopCash(); stopHistory(); stopSettings()

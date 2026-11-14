@@ -191,7 +191,12 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
         val toggle = if (d.isNew) null else btn(if (d.active) "Nonaktifkan menu" else "Aktifkan menu", false) { capture(); state.catalog.items.find { it.id == d.id }?.let(controller::askActive) }
             ?.also { v -> ((v as ViewGroup).getChildAt(v.childCount - 1) as TextView).setTextColor(ui.color(R.color.menu_deactivate)); v.background = null; v.layoutParams = ui.lp(-1, ui.px(48), top = 2) }
         val reason = ui.text("", 10, R.color.menu_amber_text, 700, lh = 1.2f).also { it.layoutParams = ui.lp(-1, -2, top = 4) }
-        val save = btn("Simpan", true, R.drawable.ic_check) { capture(); controller.saveMenu(controller.menuDraft ?: d) }.also { it.contentDescription = "Simpan menu"; it.layoutParams = ui.lp(0, ui.px(48), start = 8, weight = 1f) }
+        val save = btn("Simpan", true, R.drawable.ic_check) {
+            capture(); val x = controller.menuDraft ?: d
+            // Dimmed but tappable: an incomplete form says what is missing and scrolls to the first bad field.
+            if (x.name.isBlank() || x.priceRp <= 0) { errorViews.forEach { it.text = if (x.name.isBlank()) "Nama menu wajib diisi." else "Harga wajib diisi." }; firstInvalid()?.let(ui::reveal) }
+            else controller.saveMenu(x)
+        }.also { it.contentDescription = "Simpan menu"; it.layoutParams = ui.lp(0, ui.px(48), start = 8, weight = 1f) }
         val cancel = btn("Batal", false) { controller.closeEditor() }.also { it.layoutParams = ui.lp(-2, ui.px(48)) }
         val actions = ui.row(cancel, save, gravity = Gravity.END or Gravity.CENTER_VERTICAL)
         val head = ui.row(icon, ui.column(pName, pPrice.also { it.layoutParams = ui.lp(-1, -2, top = 1) }).also { it.layoutParams = ui.lp(0, -2, start = 8, weight = 1f) })
@@ -209,7 +214,7 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
         validate = {
             val x = if (tab == "info") d.copy(name = name.text.toString(), priceRp = digits()) else d
             val ok = valid(x) && !state.busy
-            save.alpha = if (ok) 1f else 0.4f; save.isEnabled = valid(x); save.isClickable = valid(x)
+            save.alpha = if (ok) 1f else 0.4f; save.isEnabled = !state.busy; save.isClickable = !state.busy
             val missing = listOfNotNull("nama".takeIf { x.name.isBlank() }, "harga".takeIf { x.priceRp <= 0 }, "kategori".takeIf { x.categoryId.isEmpty() }, "dikerjakan oleh".takeIf { x.workGroupId.isEmpty() })
             reason.text = if (missing.isEmpty()) "" else "Lengkapi: " + missing.joinToString(", ") + "."
         }

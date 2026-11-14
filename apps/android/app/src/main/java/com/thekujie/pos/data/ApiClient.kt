@@ -52,6 +52,8 @@ class ApiClient(
     private val tokens: TokenStore,
     private val onSignedOut: () -> Unit = {},
     private val timeoutMs: Int = 10_000,
+    /** Reads fail fast so the offline banner follows within one heartbeat; writes keep the long timeout (uploads). */
+    private val readTimeoutMs: Int = 4_000,
 ) {
     private val lock = Any()
 
@@ -74,9 +76,11 @@ class ApiClient(
         var written = false
         try {
             connection.requestMethod = method
-            connection.connectTimeout = timeoutMs
-            connection.readTimeout = timeoutMs
+            val quick = method == "GET"
+            connection.connectTimeout = if (quick) readTimeoutMs else timeoutMs
+            connection.readTimeout = if (quick) readTimeoutMs else timeoutMs
             connection.setRequestProperty("Accept", "application/json")
+            if (quick) connection.setRequestProperty("Connection", "close") // a pooled socket can outlive the route and hide an outage
             connection.setRequestProperty("X-Request-Id", UUID.randomUUID().toString())
             sent?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
             if (body != null || raw != null) {

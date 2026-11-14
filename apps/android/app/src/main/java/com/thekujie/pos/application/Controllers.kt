@@ -608,16 +608,30 @@ class WorkQueueController(
                 Snapshot(entries, waiting.filter { it.serviceType != "reserve" }, kitchen + paid + waiting.filter { it.serviceType == "reserve" })
             }.fold({ next ->
                 val old = state
-                if (old.loaded && !manual && old.entries == next.entries && old.incoming == next.incoming && old.reserves == next.reserves) return@fold
+                if (old.loaded && !manual && old.entries == next.entries && old.incoming == next.incoming && old.reserves == next.reserves) { applyFocus(); return@fold }
                 update { it.copy(entries = next.entries, incoming = next.incoming, reserves = next.reserves, loaded = true, updatedAt = clock(),
                     selected = it.selected.takeIf { id -> next.entries.any { e -> e.order.id == id } } ?: next.entries.firstOrNull()?.order?.id,
                     dockPage = it.dockPage.coerceAtMost(lastPage(next.incoming.size)), reservePage = it.reservePage.coerceAtMost(lastPage(next.reserves.size)),
                     message = if (manual && it.message.isEmpty()) "Tampilan diperbarui." else it.message) }
+                applyFocus()
             }, { e -> if (!state.loaded || state.message.isEmpty()) update { it.copy(loaded = true, message = message(e, "Gagal memuat antrean.")) } })
         }
     }
 
     fun select(id: String) = update { it.copy(selected = id) }
+
+    /** Notification tap: open this order (payment popup for a waiting one, selected row for a queued one) once it shows up in the lists. */
+    @Volatile private var focusId: String? = null
+    fun focus(id: String) { focusId = id; applyFocus(); refresh(true) }
+    private fun applyFocus() {
+        val id = focusId ?: return
+        val s = state
+        val waiting = (s.incoming + s.reserves).firstOrNull { it.id == id && it.orderStatus == "awaiting_verification" }
+        when {
+            waiting != null -> { focusId = null; openVerify(waiting) }
+            s.entries.any { it.order.id == id } -> { focusId = null; select(id) }
+        }
+    }
     fun page(delta: Int, reserve: Boolean = false) = update {
         if (reserve) it.copy(reservePage = (it.reservePage + delta).coerceIn(0, lastPage(it.reserves.size)))
         else it.copy(dockPage = (it.dockPage + delta).coerceIn(0, lastPage(it.incoming.size)))
