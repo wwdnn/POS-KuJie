@@ -87,6 +87,9 @@ button:disabled { cursor: not-allowed; }
 
 /* Kartu di luar layar tidak dirender sampai dekat; tinggi perkiraan mencegah scrollbar melompat. */
 #kujie-menu .kj-item{content-visibility:auto;contain-intrinsic-size:auto 166px}
+/* Nama menu panjang atau tanpa spasi tidak boleh melebarkan kolom grid (min-width:auto) atau keluar kartu. */
+#kujie-menu .kj-list{grid-template-columns:minmax(0,1fr)}
+#kujie-menu .kj-info h3{overflow-wrap:anywhere}
 #kujie-menu .kj-more{display:block;width:100%;margin:6px 0 12px;min-height:48px;border:2px solid #c9d7b8;border-radius:16px;background:#fff;color:#365e2d;font-weight:800;font-size:14px;cursor:pointer}
 
 /* Pembayaran QRIS di HP: layar penuh, header/jumlah/footer dirapatkan supaya QR terlihat tanpa scroll. */
