@@ -170,10 +170,10 @@ class QueuePanel(
             setPadding(ui.px(13), ui.px(8), ui.px(13), ui.px(8)); visibility = if (compact || short) View.GONE else View.VISIBLE
         }
         // Scroll hint: "1–4 dari 9" under the list (replaces the fade that hid the last row); empty when all rows fit.
-        val range = ui.text("", 11, R.color.muted, 700, Gravity.CENTER).apply { visibility = View.GONE }
-        val list = ui.column().apply { setPadding(0, ui.px(if (short) 8 else 12), ui.px(3), ui.px(if (short) 4 else 10)) }
+        val range = ui.text(" ", 11, R.color.muted, 700, Gravity.CENTER).apply { visibility = View.INVISIBLE }
+        val list = ui.column().apply { setPadding(0, ui.px(if (short) 8 else 2), ui.px(3), ui.px(if (short) 8 else 6)) }
         if (state.entries.isEmpty() && !state.loaded) list.addView(ui.skeleton(4, 64), ui.lp(-1, -2)) else if (state.entries.isEmpty()) list.addView(empty(R.drawable.ic_check_circle, "Antrean kosong", "Pesanan siap dikerjakan akan tampil di sini.", leaf = true), ui.lp(-1, ui.px(220)))
-        val add = { i: Int -> list.addView(row(i, state.entries[i], state.entries[i].order.id == state.current?.order?.id, state), ui.lp(-1, -2, top = if (i == 0) 0 else if (short) 4 else 9)) }
+        val add = { i: Int -> list.addView(row(i, state.entries[i], state.entries[i].order.id == state.current?.order?.id, state), ui.lp(-1, -2, top = if (i == 0) 0 else if (short) 4 else 8)) }
         if (defer && state.entries.isNotEmpty()) { list.addView(ui.skeleton(minOf(state.entries.size, 5), 56)); deferred = deferred + listOf({ list.removeAllViews() }) + state.entries.indices.chunked(2).map { c -> { c.forEach(add) } } } else state.entries.indices.forEach(add)
         return ui.column(head.also { it.layoutParams = ui.lp(-1, -2) },
             labels.also { it.layoutParams = ui.lp(-1, -2, top = 4) },
@@ -184,29 +184,30 @@ class QueuePanel(
     }
 
     private fun row(index: Int, entry: QueueEntry, selected: Boolean, state: QueueState): View {
-        val rank = ui.text((index + 1).toString(), 12, if (selected) R.color.paper else R.color.muted, 800, Gravity.CENTER).apply {
-            background = ui.shape(if (selected) R.color.leaf else R.color.kq_rank_bg, radius = 10)
-        }
+        // Plain small number: the code, not the order, is what the eye should land on.
+        val rank = ui.text((index + 1).toString(), 11, if (selected) R.color.leaf else R.color.muted, 800, Gravity.CENTER)
         val one = { t: String, sp: Int, c: Int, w: Int -> ui.text(t, sp, c, w, lh = 1.2f).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END } }
         val first = entry.groups.flatMap { it.items }.firstOrNull()
-        val tile = if (short) 34 else 40
+        val tile = if (short) 30 else 34
         val thumb = if (first == null) null else ui.photoTile(photoOf(first.menuId, first.name), first.name, tile, tile, 10).also { it.layoutParams = ui.lp(ui.px(tile), ui.px(tile), start = 10) }
         val items = QueueRules.itemSummary(entry.groups.flatMap { g -> g.items.map { it.quantity to it.name } })
         // Code + table, then the item summary: rows differ at a glance.
         val identity = ui.column(
-            ui.row(one(entry.code, if (short) 17 else 19, if (selected) R.color.kq_sel_ident else R.color.ink, 900).apply { letterSpacing = -0.03f },
-                one(entry.place, 11, R.color.muted, 700).also { it.layoutParams = ui.lp(0, -2, start = 8, weight = 1f) }),
-            one(items, 11, R.color.ink, 500).also { it.layoutParams = ui.lp(-1, -2, top = 2) })
-        val chip = pill(entry.statusLabel, if (entry.ready) R.color.kq_ready_pill_bg else R.color.kq_making_bg, if (entry.ready) R.color.kq_ready_pill_text else R.color.kq_making_text, null)
+            ui.row(*listOfNotNull(one(entry.code, 17, if (selected) R.color.kq_sel_ident else R.color.ink, 900).apply { letterSpacing = -0.03f },
+                one(entry.place, 11, R.color.muted, 700).also { it.layoutParams = ui.lp(0, -2, start = 8, weight = 1f) },
+                QueueRules.moreLabel(entry.groups.sumOf { it.items.size }).takeIf { it.isNotEmpty() }?.let { m -> one(m, 11, R.color.ink, 900).also { it.layoutParams = ui.lp(-2, -2, start = 6) } }).toTypedArray()),
+            one(items, 11, R.color.ink, 500).also { it.layoutParams = ui.lp(-1, -2, top = 0) })
+        // Chip only for the exception (ready to hand over); the default "making" state is silence. Waiting time is the loud part.
+        // ponytail: no preparation-time threshold exists in docs/spec (only the 15 min QRIS window), so queue waits stay neutral.
+        val chip = if (entry.ready) pill(entry.statusLabel, R.color.kq_ready_pill_bg, R.color.kq_ready_pill_text, null) else null
         val wait = QueueRules.waitLabel(QueueRules.waitMinutes(state.created[entry.order.id], state.minute * 60_000))
-        // One status only (right-aligned chip); the waiting time sits under it.
-        val status = ui.column(chip.also { it.layoutParams = LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.END } },
-            *(if (wait.isEmpty()) emptyArray() else arrayOf(one(wait, 10, R.color.muted, 700).apply { gravity = Gravity.END; contentDescription = "Menunggu $wait" }.also { it.layoutParams = ui.lp(-1, -2, top = 3) })))
+        val status = ui.column(*listOfNotNull(chip?.also { it.layoutParams = LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.END } },
+            if (wait.isEmpty()) null else one(wait, 13, R.color.ink, 900).apply { gravity = Gravity.END; contentDescription = "Menunggu $wait" }.also { it.layoutParams = ui.lp(-1, -2, top = if (chip == null) 0 else 3) }).toTypedArray())
         val chevron = ui.icon(R.drawable.ic_chevron_right, R.color.kq_chev, 17).apply { layoutParams = ui.lp(ui.px(13), ui.px(17), start = 10); visibility = if (compact) View.GONE else View.VISIBLE }
-        val cell = ui.row(*listOfNotNull(rank.also { it.layoutParams = ui.lp(ui.px(if (short) 24 else 27), ui.px(if (short) 24 else 29)) }, thumb,
+        val cell = ui.row(*listOfNotNull(rank.also { it.layoutParams = ui.lp(ui.px(18), ui.px(if (short) 24 else 29)) }, thumb,
             identity.also { it.layoutParams = ui.lp(0, -2, start = 10, weight = 1f) }, status.also { it.layoutParams = ui.lp(-2, -2, start = 10) }, chevron).toTypedArray())
         return cell.apply {
-            minimumHeight = ui.px(if (short) 34 else 56); setPadding(ui.px(12), ui.px(if (short) 2 else 6), ui.px(10), ui.px(if (short) 2 else 6))
+            minimumHeight = ui.px(if (short) 34 else 48); setPadding(ui.px(12), ui.px(2), ui.px(10), ui.px(2))
             background = if (selected && short) ui.shape(R.color.kq_row_sel_bg, R.color.leaf, 15, 2) else if (selected) barred(R.color.kq_row_sel_bg, R.color.kq_row_sel_line, 15, R.color.leaf, 5) else ui.shape(R.color.paper, R.color.kq_row_line, 15)
             isClickable = true; isFocusable = true; setOnClickListener { controller.select(entry.order.id) }
             contentDescription = "Antrean ${entry.code}, ${entry.place}, ${entry.statusLabel}" + (if (wait.isEmpty()) "" else ", menunggu $wait")
@@ -225,7 +226,7 @@ class QueuePanel(
         val place = ui.text(entry.place, if (compact) 10 else 12, R.color.kq_place_text, 700, Gravity.CENTER).apply {
             background = ui.shape(R.color.paper, radius = 8); val p = ui.px(if (compact) 5 else 6); setPadding(ui.px(if (compact) 5 else 8), p, ui.px(if (compact) 5 else 8), p)
         }
-        val title = ui.row(ui.text(entry.code, 22, R.color.pos_blue, 900, lh = 1.12f).apply { letterSpacing = -0.022f }, place.also { it.layoutParams = ui.lp(-2, -2, start = if (compact) 4 else 8) })
+        val title = ui.row(ui.text(entry.code, 22, R.color.ink, 900, lh = 1.12f).apply { letterSpacing = -0.022f }, place.also { it.layoutParams = ui.lp(-2, -2, start = if (compact) 4 else 8) })
         title.addView(ui.text(if (isFirst) "Urutan pertama" else "Pesanan dipilih", 11, R.color.kq_place_text).also { it.layoutParams = ui.lp(-2, -2, start = 10) })
         val left = title
         val right: View = if (isFirst) pill("Lunas", R.color.kq_pill_bg, R.color.kq_ready_pill_text, null, radius = 8, padH = 8)
@@ -251,12 +252,12 @@ class QueuePanel(
         }.apply { minimumHeight = ui.px(48); contentDescription = "Cetak struk pelanggan ${entry.code}"; isEnabled = canPrint; alpha = if (canPrint) 1f else .6f }
         // Printer not ready: ONE footer row. Left "Catat masalah", then a thin amber banner (message + small "Pasangkan" link) instead of the disabled print button.
         val banner: View? = blockedNotice?.let { n ->
-            ui.row(ui.text(n.text, 10, R.color.pos_attention_text, 700, lh = 1.2f).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }.also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
-                *(if (!n.bluetoothFix) emptyArray() else arrayOf(ui.text("Pasangkan", 11, R.color.pos_outline_text, 900, Gravity.CENTER).apply {
-                    setPadding(ui.px(10), 0, ui.px(2), 0); isClickable = true; isFocusable = true
-                    contentDescription = "Pasangkan printer di pengaturan Bluetooth"; setOnClickListener { actions.openBluetoothSettings() }
-                    paint.isUnderlineText = true
-                }.also { it.layoutParams = ui.lp(-2, ui.px(48)) }))).apply { background = ui.shape(R.color.pos_attention_bg, R.color.pos_amber_line, 10); setPadding(ui.px(10), ui.px(2), ui.px(6), ui.px(2)) }
+            // One short line + a real 48dp button; the neutral card (not the status-chip yellow) keeps it from reading as a status.
+            val short1 = n.text.substringBefore(". ").trimEnd('.')
+            ui.row(ui.icon(R.drawable.ic_alert, R.color.pos_attention_text, 16),
+                ui.text(short1, 11, R.color.ink, 700, lh = 1.2f).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }.also { it.layoutParams = ui.lp(0, -2, start = 6, weight = 1f) },
+                *(if (!n.bluetoothFix) emptyArray() else arrayOf(ui.tall(ui.button(if (n.text.startsWith("Bluetooth mati")) "Nyalakan" else "Pasangkan", 11, R.color.pos_outline_text, R.color.paper, R.color.pos_outline_line, radius = 10, padH = 12, padV = 0) { actions.openBluetoothSettings() }
+                    .apply { contentDescription = "Buka pengaturan Bluetooth untuk printer"; layoutParams = ui.lp(-2, ui.px(34)) }, minWidth = 48).also { it.layoutParams = ui.lp(-2, ui.px(48), start = 6) }))).apply { background = ui.shape(R.color.kq_dock_bg, R.color.kq_dock_line, 10); setPadding(ui.px(10), ui.px(4), ui.px(6), ui.px(4)); gravity = Gravity.CENTER_VERTICAL }
         }
         val foot = ui.row(problem, *(if (banner != null) arrayOf(banner.also { it.layoutParams = ui.lp(0, -2, start = 8, weight = 1f) }) else arrayOf(ui.spacer(), receipt.also { it.layoutParams = ui.lp(-2, ui.px(48), start = 8) }))).apply {
             background = ui.shape(R.color.paper); setPadding(ui.px(13), ui.px(4), ui.px(13), ui.px(4))
@@ -277,7 +278,7 @@ class QueuePanel(
             when { g.delivered -> pill("Diantar", R.color.kq_deliv_pill_bg, R.color.kq_deliv_text, R.drawable.ic_check_check)
                 g.done -> pill("Siap", R.color.kq_ready_pill_bg, R.color.kq_ready_pill_text, R.drawable.ic_hand_platter)
                 // Main action of a group, in its header (on screen without scrolling): labelled, strongest button here.
-                else -> ui.row(ui.icon(R.drawable.ic_check_circle, R.color.paper, 19), ui.text("Selesai dibuat", 12, R.color.paper, 900).also { it.layoutParams = ui.lp(-2, -2, start = 6) }, gravity = Gravity.CENTER).apply {
+                else -> ui.row(ui.icon(R.drawable.ic_check_circle, R.color.paper, 19), ui.text(if (g.progress.totalQty > 1) "Selesai semua" else "Selesai dibuat", 12, R.color.paper, 900).also { it.layoutParams = ui.lp(-2, -2, start = 6) }, gravity = Gravity.CENTER).apply {
                     background = ui.shape(R.color.leaf, radius = 13); setPadding(ui.px(12), 0, ui.px(14), 0); isClickable = true; isFocusable = true
                     contentDescription = "Semua ${name.lowercase()} selesai dibuat"; setOnClickListener { controller.askFinish(entry.order.id, g.progress.groupId) }
                 }.also { it.layoutParams = ui.lp(-2, ui.px(48), start = 8) } }.also { if (g.delivered || g.done) it.layoutParams = ui.lp(-2, -2, start = 7) })
@@ -292,8 +293,8 @@ class QueuePanel(
             if (!g.delivered && !g.done) {
                 val can = item.made < item.quantity
                 line.addView(ui.text("${item.made}/${item.quantity}", 14, R.color.ink, 900, Gravity.CENTER).also { it.layoutParams = ui.lp(ui.px(44), -2, start = 6) })
-                // Same call as the old "+": record one more made. Secondary look, labelled; the group's "Selesai dibuat" below is the main action.
-                line.addView(ui.text(if (can) "Tandai dibuat" else "Sudah semua", 11, if (can) R.color.pos_outline_text else R.color.muted, 800, Gravity.CENTER).apply {
+                // One main action per group: a single unit has only "Selesai dibuat" (header). With several units, this outline button records ONE more ("Tandai 1").
+                if (g.progress.totalQty > 1) line.addView(ui.text(if (can) "Tandai 1" else "Lengkap", 11, if (can) R.color.pos_outline_text else R.color.muted, 800, Gravity.CENTER).apply {
                     background = ui.shape(R.color.paper, if (can) R.color.pos_outline_line else R.color.kq_row_line, 13); isEnabled = can; isClickable = can; isFocusable = can
                     contentDescription = if (can) "Tandai satu ${item.name} dibuat, sudah ${item.made} dari ${item.quantity}" else "${item.name} sudah dibuat semua"
                     setOnClickListener { controller.make(entry.order.id, g.progress.groupId) }
@@ -395,7 +396,7 @@ class QueuePanel(
         }
         val per = WorkQueueController.DOCK_PAGE
         val many = state.incoming.size > per
-        val page = if (!many) null else ui.text("${state.dockPage * per + 1}–${minOf(state.dockPage * per + per, state.incoming.size)} dari ${state.incoming.size}", 11, R.color.muted, 700).also { it.layoutParams = ui.lp(-2, -2, start = 10) }
+        val page = if (!many) null else ui.text("${state.dockPage * per + 1} dari ${state.incoming.size}", 11, R.color.muted, 700).also { it.layoutParams = ui.lp(-2, -2, start = 10) }
         fun small(icon: Int, desc: String, click: () -> Unit, on: Boolean = true) = ui.row(ui.icon(icon, R.color.leaf, 16), gravity = Gravity.CENTER).apply {
             alpha = if (on) 1f else 0.35f; isClickable = on; isFocusable = on; contentDescription = desc; layoutParams = ui.lp(ui.px(28), ui.px(24)); if (on) setOnClickListener { click() }
         }
@@ -410,7 +411,7 @@ class QueuePanel(
             gravity = Gravity.CENTER_VERTICAL)
         val rows = state.incoming.drop(state.dockPage * per).take(per).map { directRow(it) }
         val list = if (rows.isEmpty()) listOf(ui.text("Belum ada pesanan masuk", 12, R.color.muted, 700).also { it.layoutParams = ui.lp(-1, ui.px(27)); it.gravity = Gravity.CENTER_VERTICAL })
-            else rows.flatMap { r -> listOf(View(activity).apply { setBackgroundColor(ui.color(R.color.kq_dock_divider)) }.also { it.layoutParams = ui.lp(-1, 1) }, r.also { it.layoutParams = ui.lp(-1, ui.px(27)) }) }
+            else rows.flatMap { r -> listOf(View(activity).apply { setBackgroundColor(ui.color(R.color.kq_dock_divider)) }.also { it.layoutParams = ui.lp(-1, 1) }, r.also { it.layoutParams = ui.lp(-1, ui.px(48)) }) }
         return ui.column(head.also { it.layoutParams = ui.lp(-1, ui.px(24)) }, *list.toTypedArray()).apply {
             background = ui.shape(R.color.kq_dock_bg, R.color.kq_dock_line, 12); setPadding(ui.px(12), ui.px(3), ui.px(12), ui.px(1))
         }
@@ -428,10 +429,12 @@ class QueuePanel(
         // Columns (weights add up, so no wide gap): place + code | items | status | total | action.
         val ident = if (dense) ui.row(txt(name, 13, R.color.ink, 900), txt(code, 11, R.color.muted, 600).also { it.layoutParams = ui.lp(-2, -2, start = 6) })
             else ui.column(txt(name, 14, R.color.ink, 900), txt(code, 10, R.color.muted, 600))
-        val btn = ui.button(action, 11, R.color.paper, R.color.leaf, radius = if (dense) 8 else 12, padH = 12, padV = if (dense) 3 else 8) { click() }
+        // Secondary (outline): the queue's own "Selesai dibuat" is the one filled action on this page.
+        val btn = (if (dense) ui.button(action, 11, R.color.pos_outline_text, R.color.paper, R.color.pos_outline_line, radius = 10, padH = 12, padV = 3) { click() }
+            else ui.button(action, 11, R.color.paper, R.color.leaf, radius = 12, padH = 12, padV = 8) { click() })
             .apply { contentDescription = "$action $name $code, $status" + (if (wait.isEmpty()) "" else ", menunggu $wait") }
-        val h = if (dense) 22 else 38
-        val act: View = if (dense) btn.also { it.layoutParams = ui.lp(ui.px(72), ui.px(h), start = 10) } else ui.tall(btn.also { it.layoutParams = ui.lp(-1, ui.px(h)) }, fillWidth = true).also { it.layoutParams = ui.lp(ui.px(96), ui.px(48), start = 12) }
+        val h = if (dense) 36 else 38
+        val act: View = ui.tall(btn.also { it.layoutParams = ui.lp(-1, ui.px(h)) }, fillWidth = true).also { it.layoutParams = ui.lp(ui.px(if (dense) 88 else 96), ui.px(48), start = if (dense) 10 else 12) }
         // Name+code take their size, the item summary takes ALL the width left, then status / total / action stay flush right (no empty gap).
         val statusCol = ui.column(txt(status, 11, R.color.muted, 700).apply { gravity = Gravity.END }.also { it.layoutParams = ui.lp(-1, -2) },
             *(if (wait.isEmpty()) emptyArray() else arrayOf(txt(wait, 10, R.color.muted, 600).apply { gravity = Gravity.END }.also { it.layoutParams = ui.lp(-1, -2) })))
@@ -528,7 +531,7 @@ class QueuePanel(
     /** Mockup verifyOrder(): QRIS check; the amount, reference and tick are all required (FR66-FR68). */
     private fun verifyDialog(order: QrisOrder): Dialog {
         val paid = order.paidRp
-        val hero = ui.column(ui.text(order.code, 12, R.color.pos_blue), ui.money(ui.rupiah(order.remainingDueRp.coerceAtLeast(0)), 31, R.color.pos_blue, 900, lh = 1.2f).also { it.layoutParams = ui.lp(-2, -2, top = 4) },
+        val hero = ui.column(ui.text(order.code, 12, R.color.muted), ui.money(ui.rupiah(order.remainingDueRp.coerceAtLeast(0)), 31, R.color.ink, 900, lh = 1.2f).also { it.layoutParams = ui.lp(-2, -2, top = 4) },
             ui.money(if (paid > 0) "Sisa pembayaran · sudah diterima ${ui.rupiah(paid)}" else "Total tagihan", 11, R.color.kq_hero_small, 400).also { it.layoutParams = ui.lp(-2, -2, top = 4) }).apply {
             background = ui.shape(R.color.kq_made_bg, R.color.kq_hero_line, 17); setPadding(ui.px(18), ui.px(16), ui.px(18), ui.px(16))
         }
@@ -667,7 +670,7 @@ class QueuePanel(
 
     private fun handoffDialog(entry: QueueEntry, groupId: String): Dialog {
         val g = entry.groups.firstOrNull { it.progress.groupId == groupId }
-        val identity = ui.column(ui.text(entry.code, 36, R.color.pos_blue, 900, lh = 1.2f), ui.text("${entry.place} · ${g?.name.orEmpty()}", 13, R.color.pos_blue)).apply {
+        val identity = ui.column(ui.text(entry.code, 36, R.color.ink, 900, lh = 1.2f), ui.text("${entry.place} · ${g?.name.orEmpty()}", 13, R.color.muted)).apply {
             background = ui.shape(R.color.kq_made_bg, radius = 16); setPadding(ui.px(15), ui.px(15), ui.px(15), ui.px(15))
         }
         val footer = confirmFooter({ controller.cancelHandoff() }, "Belum", "Ya, sudah diterima") { controller.confirmHandoff() }
@@ -713,16 +716,31 @@ class QueuePanel(
         private fun hint() {
             val list = getChildAt(0) as? ViewGroup ?: return
             if (range == null || height == 0 || list.childCount == 0) return
-            val top = scrollY; val bottom = scrollY + height - list.paddingBottom
+            val top = scrollY; val bottom = scrollY + height
             val rows = (0 until list.childCount).map { list.getChildAt(it) }
             // Only rows seen whole count, so "1–3 dari 9" never claims the half-cut row.
             val whole = rows.indices.filter { rows[it].top >= top + list.paddingTop - 2 && rows[it].bottom <= bottom + 2 }
             val first = (whole.firstOrNull() ?: 0) + 1
             val last = (whole.lastOrNull() ?: 0) + 1
             val text = QueueRules.rangeLabel(first, last, rows.size)
-            if (range.text.toString() != text) { range.text = text; range.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE }
+            if (range.text.toString() != text) { range.text = text; range.visibility = if (text.isEmpty()) View.INVISIBLE else View.VISIBLE }
         }
-        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) { super.onLayout(changed, l, t, r, b); if (changed) post { hint() } }
+        // Snap the viewport to whole rows (+16dp air): a list that overflows never ends in a clipped row or a sliver of the next one.
+        override fun onMeasure(w: Int, h: Int) {
+            super.onMeasure(w, h)
+            val list = getChildAt(0) as? ViewGroup ?: return
+            if (range == null || list.childCount < 2 || list.measuredHeight <= measuredHeight) return
+            // The air below the last whole row is the next row's own top margin, so the next row starts exactly at the viewport edge (never a sliver).
+            var end = list.paddingTop; var fit = end; var air = 0
+            for (i in 0 until list.childCount) {
+                val c = list.getChildAt(i); val m = c.layoutParams as ViewGroup.MarginLayoutParams
+                end += m.topMargin + c.measuredHeight
+                val next = (list.getChildAt(i + 1)?.layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin ?: 0
+                if (end + next <= measuredHeight) { fit = end; air = next } else break
+            }
+            if (fit > list.paddingTop) setMeasuredDimension(measuredWidth, fit + air)
+        }
+        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) { super.onLayout(changed, l, t, r, b); post { hint() } }  // every layout: deferred rows arrive after the first one
         override fun onScrollChanged(l: Int, t: Int, ol: Int, ot: Int) { super.onScrollChanged(l, t, ol, ot); if (height > 0) scrolls[key] = t; hint() }
         override fun dispatchTouchEvent(e: android.view.MotionEvent): Boolean {
             if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN && (canScrollVertically(1) || canScrollVertically(-1))) parent.requestDisallowInterceptTouchEvent(true)

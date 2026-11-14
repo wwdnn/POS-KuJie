@@ -745,7 +745,7 @@ class WorkQueueController(
     }
 
     companion object {
-        const val DOCK_PAGE = 2
+        const val DOCK_PAGE = 1
         fun lastPage(size: Int) = maxOf(0, (size - 1) / DOCK_PAGE)
     }
 }

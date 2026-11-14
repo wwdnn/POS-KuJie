@@ -14,7 +14,8 @@ class QueueRowInfoTest {
 
     @Test fun `waiting label`() {
         assertEquals("", QueueRules.waitLabel(null)); assertEquals("baru", QueueRules.waitLabel(0))
-        assertEquals("12 mnt", QueueRules.waitLabel(12)); assertEquals("1 j 5 mnt", QueueRules.waitLabel(65)); assertEquals("5 hari 4 j", QueueRules.waitLabel(5 * 1440 + 4 * 60 + 9))
+        assertEquals("12 mnt", QueueRules.waitLabel(12)); assertEquals("1 j 5 mnt", QueueRules.waitLabel(65)); assertEquals("5 hari", QueueRules.waitLabel(5 * 1440 + 4 * 60 + 9)); assertEquals("1 hari", QueueRules.waitLabel(1440)); assertEquals("23 j 59 mnt", QueueRules.waitLabel(1439))
+        assertEquals("", QueueRules.moreLabel(1)); assertEquals("+2", QueueRules.moreLabel(3))
     }
 
     @Test fun `item summary and range label`() {

@@ -38,8 +38,11 @@ object QueueRules {
         minutes < 1 -> "baru"
         minutes < 60 -> "$minutes mnt"
         minutes < 24 * 60 -> "${minutes / 60} j ${minutes % 60} mnt"
-        else -> "${minutes / 1440} hari ${minutes % 1440 / 60} j"
+        else -> "${minutes / 1440} hari"
     }
+
+    /** "+2" beside the code when the order holds more than one item line; empty for one. */
+    fun moreLabel(lines: Int) = if (lines > 1) "+${lines - 1}" else ""
 
     /** "1× Americano, 2× Roti"; the view ellipsizes it. */
     fun itemSummary(lines: List<Pair<Int, String>>) = lines.joinToString(", ") { "${it.first}× ${it.second}" }

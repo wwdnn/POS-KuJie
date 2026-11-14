@@ -93,7 +93,7 @@ class MainActivity : Activity() {
         controller = ShellController(repositories.auth, repositories.sync, start ?: Destination.POS, executor.runner())
         nav.forEach { (destination, id) -> findViewById<View>(id).setOnClickListener { controller.select(destination) } }
         val dialogs = SessionDialogs(this, { posController?.startClosing() }, { controller.logout() }, { posController?.confirmSwitch() })
-        findViewById<View>(R.id.user_button).setOnClickListener { view -> dialogs.popover(view, posController?.state, session.state.status, session.state.canOpen, ::openSession) }
+        findViewById<View>(R.id.user_button).setOnClickListener { view -> dialogs.popover(view, posController?.state, session.state.status, session.state.canOpen, ::openSession, reviewOpen) }
         findViewById<View>(R.id.sync_chip).setOnClickListener { openSync = true; settingsController?.section(SettingsSection.SYNC); controller.select(Destination.SETTINGS) }
         session = MainController(repositories.auth, repositories.session, IdGenerator { UUID.randomUUID().toString() }, executor.runner())
         bind(controller, ::render)
@@ -131,19 +131,23 @@ class MainActivity : Activity() {
     }
 
     /** FR96: admin-only entry point; count comes from the server, so it only updates while online. */
+    private var reviewOpen: (() -> Unit)? = null
+
     private fun renderReview(state: ShellState) {
         val chip = findViewById<TextView>(R.id.review_chip)
-        if (state.staff?.role != StaffRole.ADMIN) { chip.visibility = View.GONE; return }
+        if (state.staff?.role != StaffRole.ADMIN) { chip.visibility = View.GONE; reviewOpen = null; return }
         val repo = quarantineRepo ?: return
         val qc = quarantineController ?: com.thekujie.pos.application.QuarantineController(repo, executor.runner()).also { quarantineController = it }
-        chip.visibility = View.VISIBLE
+        reviewOpen = { QuarantineDialog(this, qc).show() }
         val label = { s: com.thekujie.pos.application.QuarantineState -> com.thekujie.pos.domain.reviewLabel(s.items?.size) }
         // Visual 32dp chip inside the 48dp tap row: smaller than the content, still a full touch target. Amber only when something waits.
         val look = { s: com.thekujie.pos.application.QuarantineState -> chip.background = android.graphics.drawable.InsetDrawable(if ((s.items?.size ?: 0) > 0) PosUi(this).shape(R.color.pos_attention_bg, R.color.pos_amber_line, 12) else PosUi(this).shape(R.color.paper, R.color.pos_outline_line, 12), 0, PosUi(this).px(8), 0, PosUi(this).px(8)); chip.setPadding(PosUi(this).px(12), 0, PosUi(this).px(12), 0) }
-        chip.text = label(qc.state)
+        // Hidden at 0 (nothing to do); reachable anyway from the account menu ("Perlu diperiksa").
+        val show = { s: com.thekujie.pos.application.QuarantineState -> chip.visibility = if ((s.items?.size ?: 0) > 0) View.VISIBLE else View.GONE }
+        chip.text = label(qc.state); show(qc.state)
         look(qc.state)
         chip.contentDescription = chip.text
-        qc.onState = { s -> runOnUiThread { chip.text = label(s); chip.contentDescription = chip.text; look(s) } }
+        qc.onState = { s -> runOnUiThread { chip.text = label(s); show(s); chip.contentDescription = chip.text; look(s) } }
         if (qc.state.items == null) qc.load()
         chip.setOnClickListener { QuarantineDialog(this, qc).show() }
     }

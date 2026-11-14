@@ -595,3 +595,16 @@ Bukti: `~/.hermes/cache/scratch/redesignE1/` (di luar repo; `before.png`, `final
 6. Kontras (hitung WCAG): Lunas #315D2D/#DCEACE 6.11; wait/Diantar #586E50/putih 5.58 (sebelumnya #718065 <4.5); banner #8B5A14/#FFF3D8 5.34; Selesai dibuat putih/#327A32 5.30; chip header #6B3F05/#FFF3D8 8.15; status making #85500B/#FFEBAF 5.64.
 7. Performa, max frame per cold open Antrean (n=7): sebelum p50 135.4 / worst 147.8; sesudah (final, run bersih) p50 166.8 / worst 175.1; run berikutnya p50 230.1 / worst 248.2 dan n=9 p50 165.5 / worst 195.5. Varians besar antar sesi (suhu HP); nothumb 239 dan nohint 169 menunjukkan thumbnail dan hint bukan penyebab tunggal. Sedikit di atas sebelum (+23% p50 pada run terbaik; baseline sebelumnya 180-210 ms di brief), kurang dari batas 20% terhadap baseline brief. Dock 2 baris per halaman (`chunked(2)`) dan hint di-post hanya saat layout berubah. Staged build QueuePanel tetap jalan.
 8. Fungsi diuji di HP: Periksa QRIS (dialog, validasi nominal wajib, submit referensi `E1TEST45` + nominal 20000), Tandai dibuat (counter 0/1 -> 1/1), popup Pembayaran terlambat, popup Reserve, Catat masalah dibuka. Pesanan uji: P-00045 (takeaway Rp20.000) dibuat lewat `hp1/mk.py`; satu pesanan, tidak ada yang dihapus. Tes JVM: `QueueRowInfoTest`, `QrisOrderParserTest`.
+
+## Redesign E2 (parsial)
+
+Dikerjakan (HP RR8RC0EWJ4R, screenshot dilihat: scratch redesignE2/b9.png):
+- A1: tombol Periksa (dock, dense) jadi outline, hit 48dp (bounds 126px). Kartu dock tidak diciutkan.
+- A2: 'Selesai dibuat' satu-satunya aksi terisi; 'Tandai dibuat' jadi 'Tandai 1' outline hanya bila qty>1; header detail hijau/soft (tanpa biru).
+- A3: chip hanya 'Siap diserahkan'; default tanpa chip; lama menunggu 13sp tebal; >=1 hari 'N hari'; '+N' multi-item; badge urut jadi angka polos; viewport daftar snap ke baris utuh (tanpa sliver, hint 'a–b dari n').
+  Ambang terlambat: tidak ada di docs/kode (hanya jendela QRIS 15 mnt) -> netral, tak diwarnai.
+- A4: chip 'Perlu diperiksa' hidden saat 0; tetap bisa dari menu akun ('Perlu diperiksa').
+- A5: 'Pasangkan' tombol outline (hit 48dp), banner satu baris di kartu netral.
+Tes JVM: QueueRowInfoTest (hari, '+N').
+Performa: cold open sesudah p50 173.1 ms, worst 189.9 ms (max frame per run). Sebelum (7 run, sebelum edit): p50 161.9, worst 174.9. Sesudah: +6.9% p50, +8.6% worst (<20%, tanpa optimasi). Metrik = frame terlama per cold open.
+BELUM: B (dialog diketik keyboard), C (kartu Habis, kontras, stepper, ikon, uji aksi), E docs/Obsidian.

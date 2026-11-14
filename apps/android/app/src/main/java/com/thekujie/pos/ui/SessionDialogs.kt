@@ -64,7 +64,7 @@ class SessionDialogs(private val activity: Activity, private val onClosing: () -
         buttons.forEachIndexed { i, b -> b.layoutParams = ui.lp(-2, ui.px(48), start = if (i == 0) 0 else 9) }
     }
 
-    fun popover(anchor: View, state: PosState?, status: com.thekujie.pos.domain.SessionStatus? = null, canOpen: Boolean = false, onOpen: () -> Unit = {}) {
+    fun popover(anchor: View, state: PosState?, status: com.thekujie.pos.domain.SessionStatus? = null, canOpen: Boolean = false, onOpen: () -> Unit = {}, onReview: (() -> Unit)? = null) {
         val pop = PopupWindow(activity).apply { isOutsideTouchable = true; isFocusable = true; setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT)); elevation = ui.px(10).toFloat() }
         fun item(label: String, color: Int = R.color.pos_outline_text, run: () -> Unit) =
             outline(label, 12, color, 700) { pop.dismiss(); run() }.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 4) }
@@ -87,6 +87,7 @@ class SessionDialogs(private val activity: Activity, private val onClosing: () -
             ).apply { setPadding(ui.px(11), ui.px(10), ui.px(11), ui.px(12)) })
             if (canOpen) box.addView(item("Buka sesi") { onOpen() })
         }
+        onReview?.let { box.addView(item("Perlu diperiksa") { it() }) }
         box.addView(danger("Logout") { pop.dismiss(); confirmLogout() }.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 12) })
         pop.contentView = box
         pop.width = ui.px(224)
