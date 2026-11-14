@@ -44,6 +44,23 @@ object ImageSizing {
     fun labelReachPx(density: Float): Int = (18 * density).toInt()
     /** Air kept under a focused field so the footer divider never touches its border. */
     fun airBelowPx(density: Float): Int = (10 * density).toInt()
+    const val LABEL_GAP_DP = 8
+    const val AIR_DP = 12
+    /**
+     * Scroll offset that shows [labelTop]..[fieldBottom] (label + field) inside a [port]-tall viewport with [gap] above the label and [air] below the field.
+     * Keeps [current] when it already satisfies both; when label and field cannot both fit, the field wins (bottom aligned).
+     */
+    fun focusScroll(current: Int, labelTop: Int, fieldBottom: Int, port: Int, maxScroll: Int, gap: Int, air: Int): Int {
+        val top = labelTop - gap; val bottom = fieldBottom + air
+        if (top >= current && bottom <= current + port) return current.coerceIn(0, maxScroll)
+        // Too short for the full margins: split what is left evenly above and below (label + field wins over air).
+        val slack = port - (fieldBottom - labelTop)
+        val want = if (bottom - top <= port) top else if (slack >= 0) labelTop - slack / 2 else fieldBottom - port
+        return want.coerceIn(0, maxScroll)
+    }
+    /** Lines a multi-line field may show: its own [maxLines] when [avail] px allow, else as many [lineHeight] rows as fit (at least 1). */
+    fun fitLines(minLines: Int, maxLines: Int, avail: Int, lineHeight: Int): Int =
+        maxOf(1, minOf(maxOf(minLines, maxLines), if (lineHeight <= 0) 1 else avail / lineHeight))
     /** Edit-form photo box: 4:3-ish, never above ~35% of the screen height, 90..150dp. */
     fun photoBoxDp(screenDp: Float): Int = (screenDp * 0.35f).toInt().coerceIn(90, 150)
     const val PAD_DP = 6

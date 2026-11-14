@@ -62,4 +62,19 @@ class ImageSizingTest {
         assertEquals(143, ImageSizing.photoBoxDp(411f))      // ~35% of a 411dp phone
         assertEquals(150, ImageSizing.photoBoxDp(1000f))     // cap
     }
+    @Test fun focusScrollRules() {
+        // viewport 250, label at 400, field bottom 520, gap 16, air 24: label gap above and air below both hold.
+        assertEquals(384, ImageSizing.focusScroll(0, 400, 520, 250, 900, 16, 24))
+        assertEquals(384, ImageSizing.focusScroll(384, 400, 520, 250, 900, 16, 24))
+        assertEquals(300, ImageSizing.focusScroll(300, 400, 520, 250, 900, 16, 24))    // already satisfied: stay put
+        assertEquals(0, ImageSizing.focusScroll(500, 10, 100, 250, 900, 16, 24))       // clamp low
+        assertEquals(900, ImageSizing.focusScroll(0, 1500, 1600, 250, 900, 16, 24))    // clamp high
+        assertEquals(350 - 100, ImageSizing.focusScroll(0, 100, 350, 100, 900, 16, 24))   // label+field taller than viewport: field wins
+        assertEquals(100 - 6, ImageSizing.focusScroll(0, 100, 340, 252, 900, 21, 31))   // margins do not fit: 6px slack each side
+    }
+    @Test fun fitLinesRules() {
+        assertEquals(3, ImageSizing.fitLines(3, Int.MAX_VALUE, 500, 40).coerceAtMost(3))   // roomy: at least the declared 3 allowed
+        assertEquals(2, ImageSizing.fitLines(3, 3, 100, 40))    // squeezed: 2 rows fit
+        assertEquals(1, ImageSizing.fitLines(3, 3, 10, 40))     // never below 1
+    }
 }

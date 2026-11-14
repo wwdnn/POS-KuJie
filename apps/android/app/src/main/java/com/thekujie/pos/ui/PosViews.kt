@@ -173,7 +173,7 @@ class PosUi(val context: Context) {
             if (first?.tag == HEADER_TAG) {
                 g.removeView(first)
                 header = FrameLayout(context).apply { setPadding(g.paddingLeft, g.paddingTop, g.paddingRight, 0); addView(first) }
-                g.setPadding(g.paddingLeft, 0, g.paddingRight, g.paddingBottom)
+                g.setPadding(g.paddingLeft, maxOf(g.paddingTop, px(ImageSizing.LABEL_GAP_DP)), g.paddingRight, g.paddingBottom)   // room so the first label keeps its gap under the header
             }
         }
         // Shared rule: a trailing child tagged [FOOTER_TAG] (the action row) is lifted into the pinned footer, so Simpan/Batal never sit under the keyboard.
@@ -189,16 +189,11 @@ class PosUi(val context: Context) {
         }
         // Shared rule: breathing room under the last field so the pinned footer divider never touches it.
         if (pinned != null && scroll) content.setPadding(content.paddingLeft, content.paddingTop, content.paddingRight, maxOf(content.paddingBottom, px(20)))
-        val body = if (scroll) object : ScrollView(context) {
-            // Typing makes EditText re-reveal its caret rect; inflate every reveal so label above and air below survive each keystroke.
+        val body = if (scroll) object : SettleScroll(context) {
+            // Typing makes EditText re-reveal its caret rect; always settle on the whole field plus its label (ImageSizing.focusScroll).
             override fun requestChildRectangleOnScreen(child: View, rect: android.graphics.Rect, immediate: Boolean): Boolean {
-                (findFocus() as? EditText)?.let { f ->
-                    // Reveal the whole field (not just the caret) plus its label above and air below.
-                    rect.set(0, 0, f.width, f.height); offsetDescendantRectToMyCoords(f, rect)
-                    rect.top -= ImageSizing.labelReachPx(density); rect.bottom += ImageSizing.airBelowPx(density)
-                    return super.requestChildRectangleOnScreen(getChildAt(0), rect.also { r -> r.offset(-getChildAt(0).left, -getChildAt(0).top) }, immediate)
-                }
-                return super.requestChildRectangleOnScreen(child, rect, immediate)
+                val f = findFocus() as? EditText ?: return super.requestChildRectangleOnScreen(child, rect, immediate)
+                settle(f); return true
             }
         }.apply { isVerticalScrollBarEnabled = true; scrollBarStyle = View.SCROLLBARS_OUTSIDE_OVERLAY; isVerticalFadingEdgeEnabled = false; addView(content) } else content
         val footer = (pinned ?: lifted)?.let { column(View(context).apply { setBackgroundColor(color(R.color.pos_cart_line)) }.also { v -> v.layoutParams = lp(-1, 1) }, it) }
@@ -222,6 +217,45 @@ class PosUi(val context: Context) {
     fun footer(vararg actions: View): View = row(*actions.mapIndexed { i, v -> v.also { it.layoutParams = lp(-2, px(48), start = if (i == 0) 0 else 8) } }.toTypedArray(), gravity = Gravity.END or Gravity.CENTER_VERTICAL)
         .apply { setPadding(px(22), px(8), px(22), px(14)) }
 
+    private fun isLabel(v: View?) = v is android.widget.TextView && v !is EditText || v is LinearLayout && v.childCount > 0 && v.getChildAt(0).let { it is android.widget.TextView && it !is EditText }
+
+    /** ScrollView that keeps the focused field whole, its label visible above it (>=LABEL_GAP_DP from the top edge) and air below. */
+    private open inner class SettleScroll(context: Context) : ScrollView(context) {
+        private val original = java.util.WeakHashMap<EditText, IntArray>()
+        fun settle(f: EditText) {
+            val c = getChildAt(0) ?: return
+            val port = height - paddingTop - paddingBottom
+            if (port <= 0) return
+            // Multi-line field taller than the viewport minus its label: cap its lines while the keyboard squeezes the dialog, restore afterwards.
+            if (f.minLines > 1 || original.containsKey(f)) {
+                val o = original.getOrPut(f) { intArrayOf(f.minLines, f.maxLines) }
+                val lines = ImageSizing.fitLines(o[0], o[1], port - px(44) - px(ImageSizing.LABEL_GAP_DP + ImageSizing.AIR_DP) - f.compoundPaddingTop - f.compoundPaddingBottom, f.lineHeight)
+                val min = minOf(o[0], lines)
+                if (f.minLines != min || f.maxLines != lines) { f.minLines = min; f.maxLines = lines; f.post { settle(f) } }
+            }
+            // A bordered wrapper (money box, search box) is the visible field: measure it, not the bare EditText.
+            val fv: View = (f.parent as? View)?.takeIf { it !== c && it.background != null && it.height <= f.height + px(24) } ?: f
+            val r = android.graphics.Rect(0, 0, fv.width, fv.height); offsetDescendantRectToMyCoords(fv, r)
+            var labelTop = r.top; var v: View = fv
+            while (v !== c && v.parent is ViewGroup) {
+                val g = v.parent as ViewGroup; val prev = g.indexOfChild(v).let { if (it > 0) g.getChildAt(it - 1) else null }
+                if (isLabel(prev) && prev!!.visibility == View.VISIBLE && prev.bottom <= v.top && v.top - prev.top < px(80)) {
+                    val q = android.graphics.Rect(0, 0, prev.width, prev.height); offsetDescendantRectToMyCoords(prev, q); labelTop = q.top
+                    // A section title right above the label comes along when everything still fits.
+                    val gp = g.indexOfChild(prev).let { if (it > 0) g.getChildAt(it - 1) else null }
+                    if (gp != null && isLabel(gp) && gp.visibility == View.VISIBLE) {
+                        val t = android.graphics.Rect(0, 0, gp.width, gp.height); offsetDescendantRectToMyCoords(gp, t)
+                        if (r.bottom - t.top + px(ImageSizing.LABEL_GAP_DP + ImageSizing.AIR_DP) <= port) labelTop = t.top
+                    }
+                    break
+                }
+                v = g
+            }
+            val to = ImageSizing.focusScroll(scrollY, labelTop, r.bottom, port, maxOf(0, c.height - port), px(ImageSizing.LABEL_GAP_DP), px(ImageSizing.AIR_DP))
+            if (to != scrollY) scrollTo(0, to)
+        }
+    }
+
     private class DialogFrame(context: Context, val header: View?, val body: View, val footer: View?, val margin: Int, val minBody: Int) : ViewGroup(context) {
         private var footerPad: IntArray? = null
         init { header?.let(::addView); addView(body); footer?.let(::addView) }
@@ -239,7 +273,7 @@ class PosUi(val context: Context) {
                 val tight = max < (300 * d).toInt()
                 (it as? ViewGroup)?.let { f -> val row = f.getChildAt(f.childCount - 1)
                     if (footerPad == null) footerPad = intArrayOf(row.paddingTop, row.paddingBottom)
-                    row.setPadding(row.paddingLeft, if (tight) 0 else footerPad!![0], row.paddingRight, if (tight) (4 * d).toInt() else footerPad!![1]) }
+                    row.setPadding(row.paddingLeft, if (tight) (4 * d).toInt() else footerPad!![0], row.paddingRight, if (tight) (4 * d).toInt() else footerPad!![1]) }
                 it.measure(cw, MeasureSpec.makeMeasureSpec(maxOf(0, max), MeasureSpec.AT_MOST)); used += it.measuredHeight
             }
             header?.let {
@@ -260,7 +294,7 @@ class PosUi(val context: Context) {
             body.layout(0, y, r - l, y + body.measuredHeight); y += body.measuredHeight
             footer?.layout(0, y, r - l, y + footer.measuredHeight)
             // Shared keyboard rule: whenever the frame resizes, the focused field scrolls into the body above the keyboard, with 44dp above it so its label stays visible.
-            postDelayed({ (findFocus() as? EditText)?.let { f -> f.requestRectangleOnScreen(android.graphics.Rect(0, -ImageSizing.labelReachPx(resources.displayMetrics.density), f.width, f.height + ImageSizing.airBelowPx(resources.displayMetrics.density)), true) } }, 120) // after the framework's own focus scroll
+            postDelayed({ (findFocus() as? EditText)?.let { f -> var p = f.parent; while (p != null && p !is SettleScroll) p = p.parent; (p as? SettleScroll)?.settle(f) } }, 120) // after the framework's own focus scroll
         }
     }
 

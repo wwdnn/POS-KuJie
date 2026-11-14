@@ -363,7 +363,7 @@ class HistoryPanel(
             ui.row(choice(kinds[2].first, kinds[2].second).also { it.layoutParams = ui.lp(0, ui.px(48), weight = 1f) }, choice(kinds[3].first, kinds[3].second).also { it.layoutParams = ui.lp(0, ui.px(48), start = 8, weight = 1f) }).also { it.layoutParams = ui.lp(-1, -2, top = 8) },
             ui.text("Alasan", 11, R.color.ink, 800).also { it.layoutParams = ui.lp(-1, -2, top = 14) },
             reason.also { it.layoutParams = ui.lp(-1, -2, top = 6) },
-            *(if (priced) arrayOf(amount.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 10) }) else emptyArray()),
+            *(if (priced) arrayOf(ui.text("Nominal selisih", 11, R.color.ink, 800).also { it.layoutParams = ui.lp(-1, -2, top = 12) }, amount.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 6) }) else emptyArray()),
             ui.text("", 11, R.color.pos_red_text, 700).also { error = it; it.layoutParams = ui.lp(-1, -2, top = 8) },
             followFooter("Simpan koreksi") { controller.correct(reason.text.toString(), correctionKind, amount.text.toString().filter(Char::isDigit).toLongOrNull() ?: 0L, isAdmin()) }.also { it.layoutParams = ui.lp(-1, -2, top = 18) },
         )

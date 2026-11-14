@@ -608,3 +608,28 @@ Dikerjakan (HP RR8RC0EWJ4R, screenshot dilihat: scratch redesignE2/b9.png):
 Tes JVM: QueueRowInfoTest (hari, '+N').
 Performa: cold open sesudah p50 173.1 ms, worst 189.9 ms (max frame per run). Sebelum (7 run, sebelum edit): p50 161.9, worst 174.9. Sesudah: +6.9% p50, +8.6% worst (<20%, tanpa optimasi). Metrik = frame terlama per cold open.
 BELUM: B (dialog diketik keyboard), C (kartu Habis, kontras, stepper, ikon, uji aksi), E docs/Obsidian.
+
+## Redesign E3a
+
+Mekanisme bersama: `SettleScroll` (PosViews.kt) menimpa `requestChildRectangleOnScreen`; tiap ketikan tetap settle ke label+field via `ImageSizing.focusScroll` (fungsi murni, tes `focusScrollRules`). Sisa ruang dibagi rata atas/bawah; field multi-baris dicap barisnya selama keyboard (`fitLines`); footer `tight` dapat padding atas 4dp; label "Nominal selisih" ditambah di Koreksi admin. Ukuran dialog saat IME ~384px (63..447), jadi margin 23-33px. Screenshot: ~/.hermes/cache/scratch/redesignE3a/ (di luar repo). Tiap gambar dilihat dengan vision.
+
+| Dialog | a field+teks | b label | c bawah>=12 | d atas>=12 | e footer | f kontras | Bukti |
+|---|---|---|---|---|---|---|---|
+| Kas Keperluan (1.0) | V | V | V 23px | V 22px | V | V | k5, f5 |
+| Kas Nominal (1.0) | V | V | V | V | V | V | k6 |
+| Kas Keperluan (1.3) | V | V | V 23px | V 22px | V | V | f4; SEBAGIAN: judul kolom kiri "Referensi/Opsional" menempel atas (top 63) |
+| Refund (Catat pengembalian) | V | V | V | V | V | V | rf1 |
+| Catat masalah | V (baris dicap) | V | V | V | V | V | is2 |
+| Pembayaran ganda 1.0 / 1.3 | V | V | V 23px | V 22px | V | V | pg2, g1, g2 |
+| Koreksi admin (Alasan, Nominal selisih) 1.0 / 1.3 | V | V | V 23px | V 22px | V | V | ka3, h1, h2 |
+| Pencarian POS | V | - | V | - | - | V | ps1 |
+| Catatan item / Jumlah POS | V | V | V | V | V | V | pn1, pq1, pq2 |
+| Bayar Uang diterima | V | SEBAGIAN: kotak tunai tanpa label, tepi kartu terpotong atas | V | SEBAGIAN | V | V | by5 |
+| Bayar Nomor meja | TIDAK diverifikasi ulang pada build akhir | | | | | | by3 (build lama) |
+| Kategori | V | V | V 24px | V 23px | V | V | kt1 |
+| Grup opsi (Nama grup) | V | V | V 33px | V 30px | V | V | gr3 |
+| Form menu baru Nama/Harga | V | V | V | V | V | V | mn1, mn2 |
+| Kuota / Closing | TIDAK: Closing tanpa input (hanya gerbang "Hentikan pesanan dahulu"); Kuota tidak ada di kode | | | | | | cl1 |
+| Login | tidak dibuka | | | | | | |
+
+Sisa jujur: Kas 1.3 kolom kiri nempel atas; Bayar tunai tanpa label; Nomor meja belum diuji ulang. Data uji: pesanan P-00043..P-00045 dibuat lewat UI (1 pesanan Americano, 1 Es Kopi Susu), tidak dihapus. Gate rc=0.
