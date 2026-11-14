@@ -18,15 +18,20 @@ object ImageSizing {
     /** Byte budget: 1/8 of the heap, at most 16 MB, at least 1 MB. */
     fun cacheBytes(maxHeap: Long): Int = (maxHeap / 8).coerceIn(1L * 1024 * 1024, MAX_CACHE.toLong()).toInt()
 
-    /** Photo-first card: 4:3 media (max 168dp) + [CHROME_DP] padding + [TEXT_DP] name/price block below the photo; shrinks so two rows always fit [areaDp]. */
-    fun cardHeightDp(cardWidthDp: Float, areaDp: Float, gapDp: Int): Int {
-        val media = minOf((cardWidthDp - 8f) * 3f / 4f, 168f)
-        val natural = media + CHROME_DP + TEXT_DP
-        return minOf(natural, (areaDp - gapDp) / 2f).toInt()
-    }
+    /** Photo-first card: 4:3 media (max 168dp) inside [PAD_DP] padding + [TEXT_DP] name/price block. Never squeezed to fit rows: the grid scrolls instead, so the photo keeps its ratio. */
+    fun cardHeightDp(cardWidthDp: Float): Int = (mediaHeightDp(cardWidthDp) + 2 * PAD_DP + TEXT_DP).toInt()
+    fun mediaHeightDp(cardWidthDp: Float): Float = minOf((cardWidthDp - 2 * PAD_DP) * 3f / 4f, 168f)
+
+    /** Keyboard leaves too little grid for a photo card: switch to one-line name/price rows. */
+    fun compactGrid(areaDp: Float): Boolean = areaDp < MIN_PHOTO_AREA_DP
+
+    /** First letter for the neutral no-photo block. */
+    fun initial(name: String): String = name.trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "•"
+
     /** Money text size: [base] when [need] fits [avail], else shrunk to fit, never below 60% of [base]. */
     fun fitSize(base: Float, avail: Float, need: Float): Float =
         if (avail <= 0f || need <= avail) base else maxOf(base * 0.6f, base * avail / need * 0.98f)
-    const val CHROME_DP = 8
+    const val PAD_DP = 6
+    const val MIN_PHOTO_AREA_DP = 130f
     const val TEXT_DP = 38
 }

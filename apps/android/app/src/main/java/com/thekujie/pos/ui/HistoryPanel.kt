@@ -317,10 +317,10 @@ class HistoryPanel(
         "item_replacement_equal" -> "ganti setara"; "item_replacement_cheaper" -> "ganti lebih murah"; "item_replacement_pricier" -> "ganti lebih mahal"; else -> "catatan"
     }
 
-    private fun followFooter(primary: String, onSave: () -> Unit) = ui.row(ui.spacer(),
+    private fun followFooter(primary: String, onSave: () -> Unit) = ui.pin(ui.row(ui.spacer(),
         ui.button("Batal", 12, R.color.pos_outline_text, R.color.paper, R.color.pos_outline_line, radius = 13, padH = 14, padV = 10) { followDialog?.dismiss(); followDialog = null }.also { it.layoutParams = ui.lp(-2, ui.px(48)) },
         ui.button(primary, 12, R.color.paper, R.color.leaf, radius = 13, padH = 14, padV = 10) { onSave() }.also { it.layoutParams = ui.lp(-2, ui.px(48), start = 8) },
-    )
+    ))
 
     private fun openDouble() {
         controller.resetDialog()
@@ -395,10 +395,10 @@ class HistoryPanel(
             reference.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 6) },
             returned.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 12) },
             ui.text("", 11, R.color.pos_red_text, 700).also { error = it; it.layoutParams = ui.lp(-1, -2, top = 8) },
-            ui.row(ui.spacer(),
+            ui.pin(ui.row(ui.spacer(),
                 ui.button("Batal", 12, R.color.pos_outline_text, R.color.paper, R.color.pos_outline_line, radius = 13, padH = 14, padV = 10) { refundDialog?.dismiss(); refundDialog = null }.also { it.layoutParams = ui.lp(-2, ui.px(48)) },
                 ui.button("Selesaikan refund", 12, R.color.paper, R.color.leaf, radius = 13, padH = 14, padV = 10) { if (!returned.isChecked) controller.showError("Konfirmasi setelah uang benar-benar dikembalikan.") else controller.completeRefund(method, reference.text.toString()) }.also { it.layoutParams = ui.lp(-2, ui.px(48), start = 8) },
-            ).also { it.layoutParams = ui.lp(-1, -2, top = 18) },
+            ).also { it.layoutParams = ui.lp(-1, -2, top = 18) }),
         )
         refundDialog?.dismiss()
         refundDialog = ui.dialog(body, 520).also { it.show() }
@@ -414,10 +414,10 @@ class HistoryPanel(
             note.also { it.layoutParams = ui.lp(-1, -2, top = 6) },
             ui.text("Kasir mencatat masalah; koreksi transaksi sah dilakukan admin.", 11, R.color.kh_small).also { it.layoutParams = ui.lp(-1, -2, top = 12) },
             ui.text("", 11, R.color.pos_red_text, 700).also { error = it; it.layoutParams = ui.lp(-1, -2, top = 8) },
-            ui.row(ui.spacer(),
+            ui.pin(ui.row(ui.spacer(),
                 ui.button("Batal", 12, R.color.pos_outline_text, R.color.paper, R.color.pos_outline_line, radius = 13, padH = 14, padV = 10) { issueDialog?.dismiss(); issueDialog = null }.also { it.layoutParams = ui.lp(-2, ui.px(48)) },
                 ui.button("Simpan catatan", 12, R.color.paper, R.color.leaf, radius = 13, padH = 14, padV = 10) { controller.reportIssue(note.text.toString()) }.also { it.layoutParams = ui.lp(-2, ui.px(48), start = 8) },
-            ).also { it.layoutParams = ui.lp(-1, -2, top = 18) },
+            ).also { it.layoutParams = ui.lp(-1, -2, top = 18) }),
         )
         issueDialog?.dismiss()
         issueDialog = ui.dialog(body, 520).also { it.show() }

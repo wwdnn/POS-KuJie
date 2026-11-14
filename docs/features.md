@@ -91,7 +91,9 @@ Dokumen ini menetapkan perilaku pengguna dan acceptance criteria. Mockup mengatu
 
 ### Perilaku
 
-- Memilih kartu menu membuka popup atau bottom sheet item.
+- Memilih kartu menu membuka popup atau bottom sheet item. Kartu hanya menampilkan foto 4:3, nama, harga, dan tombol +; detail ada di popup. Tanpa foto: huruf awal nama pada blok netral.
+- Toast tampil top-center dengan warna per jenis: sukses hijau, error merah, peringatan amber.
+- Dialog berinput menjaga field fokus dan tombol aksi terlihat di atas keyboard.
 - Pelanggan memilih variasi tunggal, tambahan multi-pilih, jumlah, dan catatan maksimal 200 karakter sesuai min, max, dan required dari server.
 - Harga item diperbarui saat pilihan atau jumlah berubah.
 - Keranjang berada pada halaman terpisah dan menampilkan foto, pilihan, catatan, harga snapshot, jumlah, subtotal, biaya, dan total.

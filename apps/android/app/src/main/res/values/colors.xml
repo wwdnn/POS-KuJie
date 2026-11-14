@@ -314,6 +314,7 @@
     <color name="kl_focus_bg">#F6FAFF</color>
     <color name="kl_error">#A43825</color>
     <color name="kl_hint">#757575</color>
+    <color name="toast_warn_bg">#F2C14E</color>
     <color name="toast_bg">#294B2A</color>
     <color name="kq_hero_line">#CFDFED</color>
     <color name="kq_hero_small">#527899</color>

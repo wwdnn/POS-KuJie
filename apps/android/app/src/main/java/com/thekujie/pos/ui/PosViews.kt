@@ -94,6 +94,9 @@ class PosUi(val context: Context) {
 
     fun column(vararg children: View) = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; children.forEach(::addView) }
 
+    /** Marks a dialog action row so [dialog] pins it above the keyboard. */
+    fun <T : View> pin(v: T): T = v.also { it.tag = FOOTER_TAG }
+
     fun spacer() = View(context).apply { layoutParams = LinearLayout.LayoutParams(0, 0, 1f) }
 
     /** Rounded tappable pill/button with centered [label]. */
@@ -173,8 +176,19 @@ class PosUi(val context: Context) {
                 g.setPadding(g.paddingLeft, 0, g.paddingRight, g.paddingBottom)
             }
         }
+        // Shared rule: a trailing child tagged [FOOTER_TAG] (the action row) is lifted into the pinned footer, so Simpan/Batal never sit under the keyboard.
+        var lifted: View? = null
+        if (pinned == null && scroll) (content as? LinearLayout)?.let { g ->
+            val last = g.getChildAt(g.childCount - 1)
+            if (last?.tag == FOOTER_TAG) {
+                g.removeView(last)
+                (last.layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin = 0
+                lifted = FrameLayout(context).apply { setPadding(g.paddingLeft, px(8), g.paddingRight, px(14)); addView(last, FrameLayout.LayoutParams(-1, -2)) }
+                g.setPadding(g.paddingLeft, g.paddingTop, g.paddingRight, px(8))
+            }
+        }
         val body = if (scroll) ScrollView(context).apply { isVerticalScrollBarEnabled = true; scrollBarStyle = View.SCROLLBARS_OUTSIDE_OVERLAY; isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(px(28)); addView(content) } else content
-        val footer = pinned?.let { column(View(context).apply { setBackgroundColor(color(R.color.pos_cart_line)) }.also { v -> v.layoutParams = lp(-1, 1) }, it) }
+        val footer = (pinned ?: lifted)?.let { column(View(context).apply { setBackgroundColor(color(R.color.pos_cart_line)) }.also { v -> v.layoutParams = lp(-1, 1) }, it) }
         setContentView(DialogFrame(context, header, body, footer, px(12), px(64)).apply {
             background = shape(R.color.paper, radius = 25); outlineProvider = roundOutline(25); clipToOutline = true
         })
@@ -183,7 +197,7 @@ class PosUi(val context: Context) {
         window?.setLayout(minOf(px(widthDp), (context.resources.displayMetrics.widthPixels * 0.94f).toInt()), -2)
         setCanceledOnTouchOutside(false)
         noExtractUi(content)
-        pinned?.let(::noExtractUi)
+        (pinned ?: lifted)?.let(::noExtractUi)
     }
 
     /** Right-aligned action row for a dialog footer: secondary first (left), primary last (right), 8dp apart. */
@@ -208,6 +222,8 @@ class PosUi(val context: Context) {
                 it.measure(cw, MeasureSpec.makeMeasureSpec(maxOf(0, max - used), MeasureSpec.AT_MOST))
                 // Keyboard up on a short phone: shrink the header to one title line (close button stays, clipped) so the body keeps room and the title stays visible.
                 if (max - used - it.measuredHeight < minBody) it.measure(cw, MeasureSpec.makeMeasureSpec(minOf(it.measuredHeight, (34 * resources.displayMetrics.density).toInt()), MeasureSpec.EXACTLY))
+                // Still no room for the body (landscape keyboard): drop the header so the focused field stays visible.
+                if (max - used - it.measuredHeight < minBody) it.measure(cw, MeasureSpec.makeMeasureSpec(0, MeasureSpec.EXACTLY))
                 used += it.measuredHeight
             }
             body.measure(cw, MeasureSpec.makeMeasureSpec(maxOf(0, max - used), MeasureSpec.AT_MOST))
@@ -219,6 +235,8 @@ class PosUi(val context: Context) {
             header?.let { it.layout(0, y, r - l, y + it.measuredHeight); y += it.measuredHeight }
             body.layout(0, y, r - l, y + body.measuredHeight); y += body.measuredHeight
             footer?.layout(0, y, r - l, y + footer.measuredHeight)
+            // Shared keyboard rule: whenever the frame resizes, the focused field scrolls fully into the body, above the keyboard.
+            post { (findFocus() as? EditText)?.let { f -> f.requestRectangleOnScreen(android.graphics.Rect(0, 0, f.width, f.height), true) } }
         }
     }
 
@@ -289,12 +307,11 @@ class PosUi(val context: Context) {
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
     }
 
-    /** Small photo tile (CENTER_CROP, rounded clip) with the icon only when there is no photo or it fails to load. */
-    fun photoTile(imageUrl: String, wDp: Int, hDp: Int, radius: Int, iconRes: Int, @ColorRes iconColor: Int): View {
-        val tile = FrameLayout(context).apply { layoutParams = lp(px(wDp), px(hDp)) }
-        fun fallback() { tile.background = shape(R.color.soft, radius = radius); tile.addView(icon(iconRes, iconColor, 22), 0, FrameLayout.LayoutParams(px(22), px(22), Gravity.CENTER)) }
+    /** Small photo tile (CENTER_CROP, rounded clip); no photo or a failed load shows the dish initial on a soft block, never an icon. */
+    fun photoTile(imageUrl: String, name: String, wDp: Int, hDp: Int, radius: Int): View {
+        val tile = FrameLayout(context).apply { layoutParams = lp(px(wDp), px(hDp)); background = shape(R.color.soft, radius = radius) }
+        fun fallback() { if (tile.childCount == 0) tile.addView(text(ImageSizing.initial(name), hDp / 2.4f, R.color.muted, 800, Gravity.CENTER), FrameLayout.LayoutParams(-1, -1)) }
         if (imageUrl.isEmpty()) { fallback(); return tile }
-        tile.background = shape(R.color.soft, radius = radius)
         val img = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true; outlineProvider = roundOutline(radius) }
         tile.addView(img, FrameLayout.LayoutParams(-1, -1))
         loadImage(imageUrl, img, onFail = { fallback() })
@@ -308,7 +325,7 @@ class PosUi(val context: Context) {
     }
 
     fun emptyState(iconRes: Int, heading: String, message: String, minHeight: Int, small: Boolean = false): View = column(
-        icon(iconRes, R.color.pos_session_text, if (small) 18 else 30).apply { val p = if (small) 8 else 17; background = shape(R.color.pos_chip_bg, radius = 32); setPadding(px(p), px(p), px(p), px(p)); layoutParams = lp(px(if (small) 36 else 64), px(if (small) 36 else 64)) },
+        if (iconRes == 0) View(context).apply { layoutParams = lp(0, 0) } else icon(iconRes, R.color.pos_session_text, if (small) 18 else 30).apply { val p = if (small) 8 else 17; background = shape(R.color.pos_chip_bg, radius = 32); setPadding(px(p), px(p), px(p), px(p)); layoutParams = lp(px(if (small) 36 else 64), px(if (small) 36 else 64)) },
         text(heading, if (small) 14 else 16, R.color.ink, 900, Gravity.CENTER).also { it.layoutParams = lp(-2, -2, top = if (small) 4 else 12) },
         text(message, 12, R.color.muted, 400, Gravity.CENTER).also { it.layoutParams = lp(-2, -2, top = if (small) 0 else 4) },
     ).apply { gravity = Gravity.CENTER; minimumHeight = px(minHeight); background = shape(R.color.paper, R.color.line, 17) }
@@ -346,6 +363,7 @@ class PosUi(val context: Context) {
 
     private companion object {
         const val HEADER_TAG = "modal-header"
+        const val FOOTER_TAG = "modal-footer"
         val fonts = HashMap<Int, Typeface>()
         val cache = object : android.util.LruCache<String, android.graphics.Bitmap>(ImageSizing.cacheBytes(Runtime.getRuntime().maxMemory())) {
             override fun sizeOf(key: String, value: android.graphics.Bitmap) = value.byteCount

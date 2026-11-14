@@ -187,7 +187,7 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
         val pDesc = ui.text(d.description.ifBlank { "Deskripsi singkat tampil di sini." }, 11, if (d.description.isBlank()) R.color.pos_hint else R.color.muted, lh = 1.25f).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }
         fun live() { pName.text = name.text.toString().ifBlank { "Nama menu" }; pName.setTextColor(ui.color(if (name.text.isBlank()) R.color.pos_hint else R.color.ink))
             pPrice.text = ui.rupiah(digits()); val ds = desc.text.toString(); pDesc.text = ds.ifBlank { "Deskripsi singkat tampil di sini." }; pDesc.setTextColor(ui.color(if (ds.isBlank()) R.color.pos_hint else R.color.muted)) }
-        val icon = ui.photoTile(d.imageUrl, 44, 44, 12, R.drawable.ic_utensils, R.color.leaf)
+        val icon = ui.photoTile(d.imageUrl, d.name, 44, 44, 12)
         val toggle = if (d.isNew) null else btn(if (d.active) "Nonaktifkan menu" else "Aktifkan menu", false) { capture(); state.catalog.items.find { it.id == d.id }?.let(controller::askActive) }
             ?.also { v -> ((v as ViewGroup).getChildAt(v.childCount - 1) as TextView).setTextColor(ui.color(R.color.menu_deactivate)); v.background = null; v.layoutParams = ui.lp(-1, ui.px(48), top = 2) }
         val reason = ui.text("", 10, R.color.menu_amber_text, 700, lh = 1.2f).also { it.layoutParams = ui.lp(-1, -2, top = 4) }
