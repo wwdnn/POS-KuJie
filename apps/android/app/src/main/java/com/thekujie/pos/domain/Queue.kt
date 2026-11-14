@@ -50,6 +50,9 @@ object QueueRules {
     /** Scroll indicator: "1–4 dari 9", empty when everything is visible. */
     fun rangeLabel(first: Int, last: Int, total: Int) = if (total <= 0 || (first <= 1 && last >= total)) "" else "$first–$last dari $total"
 
+    /** Count pills: zero (or unknown) is dimmed, anything above stands out. */
+    fun dim(count: Int?) = count == null || count <= 0
+
     private val groupOrder = listOf("dapur", "bar")
 
     fun label(groupId: String) = groupId.replaceFirstChar { it.uppercase() }

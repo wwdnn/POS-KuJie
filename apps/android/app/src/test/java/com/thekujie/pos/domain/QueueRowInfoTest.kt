@@ -2,6 +2,8 @@ package com.thekujie.pos.domain
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class QueueRowInfoTest {
     @Test fun `waiting minutes floor, clamp and unknown`() {
@@ -21,6 +23,11 @@ class QueueRowInfoTest {
     @Test fun `item summary and range label`() {
         assertEquals("1× Americano, 2× Roti", QueueRules.itemSummary(listOf(1 to "Americano", 2 to "Roti")))
         assertEquals("1–4 dari 9", QueueRules.rangeLabel(1, 4, 9)); assertEquals("", QueueRules.rangeLabel(1, 3, 3)); assertEquals("", QueueRules.rangeLabel(1, 1, 0))
+    }
+
+    @Test fun `range label uses the one total and zero pills dim`() {
+        assertEquals("1–3 dari 10", QueueRules.rangeLabel(1, 3, 10)); assertEquals("", QueueRules.rangeLabel(1, 10, 10))
+        assertTrue(QueueRules.dim(0)); assertTrue(QueueRules.dim(null)); assertFalse(QueueRules.dim(2))
     }
 
     @Test fun `review label shows count once known`() {

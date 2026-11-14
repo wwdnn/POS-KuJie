@@ -171,14 +171,14 @@ class QueuePanel(
         }
         // Scroll hint: "1–4 dari 9" under the list (replaces the fade that hid the last row); empty when all rows fit.
         val range = ui.text(" ", 11, R.color.muted, 700, Gravity.CENTER).apply { visibility = View.INVISIBLE }
-        val list = ui.column().apply { setPadding(0, ui.px(if (short) 8 else 2), ui.px(3), ui.px(if (short) 8 else 6)) }
+        val list = ui.column().apply { setPadding(0, ui.px(if (short) 8 else 0), ui.px(3), ui.px(if (short) 8 else 6)) }
         if (state.entries.isEmpty() && !state.loaded) list.addView(ui.skeleton(4, 64), ui.lp(-1, -2)) else if (state.entries.isEmpty()) list.addView(empty(R.drawable.ic_check_circle, "Antrean kosong", "Pesanan siap dikerjakan akan tampil di sini.", leaf = true), ui.lp(-1, ui.px(220)))
         val add = { i: Int -> list.addView(row(i, state.entries[i], state.entries[i].order.id == state.current?.order?.id, state), ui.lp(-1, -2, top = if (i == 0) 0 else if (short) 4 else 8)) }
         if (defer && state.entries.isNotEmpty()) { list.addView(ui.skeleton(minOf(state.entries.size, 5), 56)); deferred = deferred + listOf({ list.removeAllViews() }) + state.entries.indices.chunked(2).map { c -> { c.forEach(add) } } } else state.entries.indices.forEach(add)
         return ui.column(head.also { it.layoutParams = ui.lp(-1, -2) },
             labels.also { it.layoutParams = ui.lp(-1, -2, top = 4) },
-            innerScroll("board", list, range).also { it.layoutParams = ui.lp(-1, 0, weight = 1f) },
-            range.also { it.layoutParams = ui.lp(-1, -2, top = 2) }).apply {
+            innerScroll("board", list, range, state.entries.size).also { it.layoutParams = ui.lp(-1, 0, weight = 1f) },
+            range.also { it.layoutParams = ui.lp(-1, -2, top = 5) }).apply {
             background = ui.shape(R.color.kq_rank_bg, R.color.kq_row_line, 22, 2); setPadding(ui.px(8), ui.px(8), ui.px(5), ui.px(8))
         }
     }
@@ -227,9 +227,9 @@ class QueuePanel(
             background = ui.shape(R.color.paper, radius = 8); val p = ui.px(if (compact) 5 else 6); setPadding(ui.px(if (compact) 5 else 8), p, ui.px(if (compact) 5 else 8), p)
         }
         val title = ui.row(ui.text(entry.code, 22, R.color.ink, 900, lh = 1.12f).apply { letterSpacing = -0.022f }, place.also { it.layoutParams = ui.lp(-2, -2, start = if (compact) 4 else 8) })
-        title.addView(ui.text(if (isFirst) "Urutan pertama" else "Pesanan dipilih", 11, R.color.kq_place_text).also { it.layoutParams = ui.lp(-2, -2, start = 10) })
+        // Rank lives only in the list badge; the detail head repeats nothing (an off-order pick gets its "Ke urutan 1" button).
         val left = title
-        val right: View = if (isFirst) pill("Lunas", R.color.kq_pill_bg, R.color.kq_ready_pill_text, null, radius = 8, padH = 8)
+        val right: View = if (isFirst) pill("Lunas", R.color.paper, R.color.kq_ready_pill_text, null, radius = 8, padH = 8).apply { background = ui.shape(R.color.paper, R.color.kq_ready_bar, 8) }
         else ui.button("Ke urutan 1", 10, R.color.leaf, R.color.paper, radius = 10, padH = 12, padV = 10) { controller.select(first.order.id) }.apply { minimumHeight = ui.px(48); minimumWidth = ui.px(48) }
         val head = ui.row(left.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, right).apply {
             background = LayerDrawable(arrayOf(ui.shape(R.color.kq_detailhead_bg), ui.shape(R.color.kq_detailhead_line))).apply { setLayerInset(1, 0, ui.px(1000), 0, 0); setLayerHeight(1, 1); setLayerGravity(1, Gravity.BOTTOM); setLayerInset(1, 0, 0, 0, 0) }
@@ -238,8 +238,9 @@ class QueuePanel(
         val groups = ui.column().apply { setPadding(ui.px(if (compact) 11 else 15), 0, ui.px(if (compact) 11 else 15), ui.px(8)) }
         val addGroups = { entry.groups.forEach { groups.addView(group(entry, it), ui.lp(-1, -2, top = 4).apply { bottomMargin = ui.px(4) }) } }
         if (defer) deferred = deferred + addGroups else addGroups()
-        val problem = ui.text("Catat masalah", 12, R.color.pos_outline_text, 800, Gravity.CENTER).apply {
-            background = ui.shape(R.color.paper, R.color.pos_outline_line, 12); setPadding(ui.px(14), 0, ui.px(14), 0); minimumHeight = ui.px(48)
+        // Light secondary: small text link-button (no outline), the 48dp hit area stays.
+        val problem = ui.text("Catat masalah", 11, R.color.muted, 700, Gravity.CENTER).apply {
+            paintFlags = paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG; setPadding(ui.px(10), 0, ui.px(10), 0); minimumHeight = ui.px(48)
             isClickable = true; isFocusable = true; contentDescription = "Catat masalah pesanan ${entry.code}"; setOnClickListener { controller.openProblem() }
         }
         val receiptAction = PrintJobRules.ticketAction(printState.jobs, entry.order.id, null)
@@ -255,12 +256,12 @@ class QueuePanel(
             // One short line + a real 48dp button; the neutral card (not the status-chip yellow) keeps it from reading as a status.
             val short1 = n.text.substringBefore(". ").trimEnd('.')
             ui.row(ui.icon(R.drawable.ic_alert, R.color.pos_attention_text, 16),
-                ui.text(short1, 11, R.color.ink, 700, lh = 1.2f).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }.also { it.layoutParams = ui.lp(0, -2, start = 6, weight = 1f) },
+                ui.text(short1, 11, R.color.pos_attention_text, 700, lh = 1.2f).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }.also { it.layoutParams = ui.lp(0, -2, start = 6, weight = 1f) },
                 *(if (!n.bluetoothFix) emptyArray() else arrayOf(ui.tall(ui.button(if (n.text.startsWith("Bluetooth mati")) "Nyalakan" else "Pasangkan", 11, R.color.pos_outline_text, R.color.paper, R.color.pos_outline_line, radius = 10, padH = 12, padV = 0) { actions.openBluetoothSettings() }
-                    .apply { contentDescription = "Buka pengaturan Bluetooth untuk printer"; layoutParams = ui.lp(-2, ui.px(34)) }, minWidth = 48).also { it.layoutParams = ui.lp(-2, ui.px(48), start = 6) }))).apply { background = ui.shape(R.color.kq_dock_bg, R.color.kq_dock_line, 10); setPadding(ui.px(10), ui.px(4), ui.px(6), ui.px(4)); gravity = Gravity.CENTER_VERTICAL }
+                    .apply { contentDescription = "Buka pengaturan Bluetooth untuk printer"; layoutParams = ui.lp(-2, ui.px(34)) }, minWidth = 48).also { it.layoutParams = ui.lp(-2, ui.px(48), start = 6) }))).apply { background = ui.shape(R.color.pos_attention_bg, R.color.pos_amber_line, 10); setPadding(ui.px(10), ui.px(4), ui.px(6), ui.px(4)); gravity = Gravity.CENTER_VERTICAL }
         }
         val foot = ui.row(problem, *(if (banner != null) arrayOf(banner.also { it.layoutParams = ui.lp(0, -2, start = 8, weight = 1f) }) else arrayOf(ui.spacer(), receipt.also { it.layoutParams = ui.lp(-2, ui.px(48), start = 8) }))).apply {
-            background = ui.shape(R.color.paper); setPadding(ui.px(13), ui.px(4), ui.px(13), ui.px(4))
+            background = ui.shape(R.color.paper); setPadding(ui.px(if (compact) 11 else 15), ui.px(4), ui.px(if (compact) 11 else 15), ui.px(4))
         }
         frame.addView(head, ui.lp(-1, -2))
         frame.addView(innerScroll("detail:${entry.order.id}", groups), ui.lp(-1, 0, weight = 1f))
@@ -390,8 +391,9 @@ class QueuePanel(
     /** One surface on top: 24dp header (title, page, outline shortcuts with counts, refresh) and one 27dp line per direct order. */
     private fun dock(state: QueueState, defer: Boolean = false): View {
         // ponytail: 24-27dp visual rows (brief: <=72px) -> the whole row is the tap target, wider than 48dp; header chips are 24dp tall.
-        fun quiet(label: String, desc: String, click: () -> Unit) = ui.text(label, 11, R.color.pos_outline_text, 800, Gravity.CENTER).apply {
-            background = ui.shape(R.color.paper, R.color.pos_outline_line, 12); setPadding(ui.px(10), 0, ui.px(10), 0)
+        // Count 0 = dim (muted text, hairline, no fill); count > 0 = loud (soft fill, leaf stroke, ink text).
+        fun quiet(label: String, desc: String, count: Int?, click: () -> Unit) = ui.text(label, 11, if (QueueRules.dim(count)) R.color.muted else R.color.kq_sel_ident, if (QueueRules.dim(count)) 600 else 900, Gravity.CENTER).apply {
+            background = if (QueueRules.dim(count)) ui.shape(R.color.kq_dock_bg, R.color.kq_dock_line, 12) else ui.shape(R.color.soft, R.color.leaf, 12, 1.5f); setPadding(ui.px(10), 0, ui.px(10), 0)
             isClickable = true; isFocusable = true; contentDescription = desc; setOnClickListener { click() }; layoutParams = ui.lp(-2, ui.px(22), start = 6)
         }
         val per = WorkQueueController.DOCK_PAGE
@@ -405,8 +407,8 @@ class QueuePanel(
                 small(R.drawable.ic_chevron_left, "Pesanan meja sebelumnya", { controller.page(-1, false) }, state.dockPage > 0),
                 small(R.drawable.ic_chevron_right, "Pesanan meja berikutnya", { controller.page(1, false) }, state.dockPage < WorkQueueController.lastPage(state.incoming.size)))),
             ui.spacer(),
-            quiet("Reserve (${state.reserves.size})", "Daftar reserve, ${state.reserves.size} pesanan") { controller.openReserveRows() },
-            quiet("Pembayaran terlambat" + (state.lateCount?.let { " ($it)" } ?: ""), "Pesanan kedaluwarsa atau batal: terima pembayaran terlambat") { controller.openClosedList() },
+            quiet("Reserve (${state.reserves.size})", "Daftar reserve, ${state.reserves.size} pesanan", state.reserves.size) { controller.openReserveRows() },
+            quiet("Pembayaran terlambat" + (state.lateCount?.let { " ($it)" } ?: ""), "Pesanan kedaluwarsa atau batal: terima pembayaran terlambat", state.lateCount) { controller.openClosedList() },
             small(R.drawable.ic_refresh_cw, "Segarkan antrean", { controller.refresh(true) }).also { it.layoutParams = ui.lp(ui.px(28), ui.px(24), start = 4) },
             gravity = Gravity.CENTER_VERTICAL)
         val rows = state.incoming.drop(state.dockPage * per).take(per).map { directRow(it) }
@@ -712,7 +714,7 @@ class QueuePanel(
     // ---------- shared bits
 
     /** Scroll area nested in the page scroller: claims the gesture at DOWN (rows consume it first) so the list moves, not the page. */
-    private fun innerScroll(key: String, content: View, range: android.widget.TextView? = null): ScrollView = object : ScrollView(activity) {
+    private fun innerScroll(key: String, content: View, range: android.widget.TextView? = null, total: Int = 0): ScrollView = object : ScrollView(activity) {
         private fun hint() {
             val list = getChildAt(0) as? ViewGroup ?: return
             if (range == null || height == 0 || list.childCount == 0) return
@@ -720,9 +722,8 @@ class QueuePanel(
             val rows = (0 until list.childCount).map { list.getChildAt(it) }
             // Only rows seen whole count, so "1–3 dari 9" never claims the half-cut row.
             val whole = rows.indices.filter { rows[it].top >= top + list.paddingTop - 2 && rows[it].bottom <= bottom + 2 }
-            val first = (whole.firstOrNull() ?: 0) + 1
-            val last = (whole.lastOrNull() ?: 0) + 1
-            val text = QueueRules.rangeLabel(first, last, rows.size)
+            // One source: the header count (state.entries.size) is the total; rows built so far (deferred build, skeleton) never redefine it.
+            val text = if (rows.size < total) "" else QueueRules.rangeLabel((whole.firstOrNull() ?: 0) + 1, (whole.lastOrNull() ?: 0) + 1, total)
             if (range.text.toString() != text) { range.text = text; range.visibility = if (text.isEmpty()) View.INVISIBLE else View.VISIBLE }
         }
         // Snap the viewport to whole rows (+16dp air): a list that overflows never ends in a clipped row or a sliver of the next one.

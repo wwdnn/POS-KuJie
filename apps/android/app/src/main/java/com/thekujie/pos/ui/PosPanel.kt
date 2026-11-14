@@ -706,8 +706,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
             val missing = com.thekujie.pos.domain.PosRules.brokenGroup(groups, d.picked)
             val ok = missing == null && d.quantityValid
             save.isEnabled = ok
-            save.background = ui.shape(if (ok) R.color.leaf else R.color.soft_disabled, radius = 13)
-            save.setTextColor(ui.color(if (ok) R.color.paper else R.color.ink))
+            ui.primaryState(save, ok)
             status.text = when {
                 !d.quantityValid -> "Jumlah harus 1–999"
                 missing != null -> "Pilih $missing dulu"
@@ -748,6 +747,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         private val footerTotal = ui.text("", 12, R.color.muted, 800, lh = 1.2f)
         private val footerTitle = ui.money("Pembayaran", 14, R.color.ink, 900, lh = 1.2f)
         private var shortScreen = false
+        private var moneyCol: View? = null
         private val cashTotal = ui.money("", 24, R.color.ink, 900)
         private val cashChangeLabel = ui.text("Kembalian", 11, R.color.pos_change_text)
         private val cashChange = ui.money("—", 24, R.color.pos_change_text, 900)
@@ -868,10 +868,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
                     statBox("Total tagihan", cashTotal).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
                     statBox(cashChangeLabel, cashChange).also { it.layoutParams = ui.lp(0, -2, start = 8, weight = 1f) },
                 ),
-                ui.row(
-                    field.also { it.layoutParams = ui.lp(0, ui.px(48), weight = 1f) },
-                    presets.also { it.layoutParams = ui.lp(-2, -2, start = 8) },
-                ).also { it.layoutParams = ui.lp(-1, -2, top = 8) },
+                presets.also { it.layoutParams = ui.lp(-1, -2, top = 8) },
                 error.also { it.layoutParams = ui.lp(-1, -2, top = 4); it.textSize = 11f },
             ).apply { background = ui.shape(R.color.pos_pay_box_bg, R.color.pos_pay_box_line, 15); setPadding(ui.px(10), ui.px(8), ui.px(10), ui.px(8)) }
             else ui.column(
@@ -932,7 +929,11 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
             val labelCol = ui.column(labelTitle, labelBox.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 6) }, labelError.also { it.layoutParams = ui.lp(-1, -2, top = 4) })
             // Methods on their own row (Tunai | QRIS equal width), order label full width on the next row, then the method fields.
             // Short landscape (411dp): methods and order label share one row so cash field + quick amounts fit without scrolling.
-            val top = if (shortScreen) ui.row(methods.also { it.layoutParams = ui.lp(0, ui.px(48), weight = 1f) }, labelCol.also { it.layoutParams = ui.lp(0, -2, start = 12, weight = 1.4f) }, gravity = Gravity.BOTTOM).also { it.layoutParams = ui.lp(-1, -2) }
+            // Short landscape: Nomor meja and Uang diterima sit side by side at the very top, so with the keyboard open both (label + field) stay in the small viewport.
+            if (shortScreen) moneyCol = ui.column(ui.text("Uang diterima", 12, R.color.ink, 800), field.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 6) })
+            val top = if (shortScreen) ui.column(
+                ui.row(labelCol.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, moneyCol!!.also { it.layoutParams = ui.lp(0, -2, start = 12, weight = 1f) }, gravity = Gravity.TOP).also { it.layoutParams = ui.lp(-1, -2) },
+                methods.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 10) })
             else ui.column(methods.also { it.layoutParams = ui.lp(-1, -2) }, labelCol.also { it.layoutParams = ui.lp(-1, -2, top = 10) })
             val leftSide = ui.column(top, cashFields.also { it.layoutParams = ui.lp(-1, -2, top = 10) }, qrisFields.also { it.layoutParams = ui.lp(-1, -2, top = 10) })
 
@@ -973,6 +974,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
             val qris = state.method == "QRIS"
             styleTab(cashTab, !qris); styleTab(qrisTab, qris)
             cashFields.visibility = if (qris) View.GONE else View.VISIBLE
+            moneyCol?.visibility = if (qris) View.GONE else View.VISIBLE
             qrisFields.visibility = if (qris) View.VISIBLE else View.GONE
             changeBox.visibility = if (qris || shortScreen) View.GONE else View.VISIBLE
             sidePane.visibility = if (shortScreen && !qris) View.GONE else View.VISIBLE
@@ -1022,8 +1024,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
             }
             footerTotal.text = reason.ifEmpty { summary.text.toString() }
             footerTotal.setTextColor(ui.color(if (reason.isEmpty()) R.color.muted else R.color.pos_attention_text))
-            confirm.background = ui.shape(if (confirm.isEnabled) R.color.leaf else R.color.soft_disabled, radius = 13)
-            confirm.setTextColor(ui.color(if (confirm.isEnabled) R.color.paper else R.color.pos_pay_disabled_text))
+            ui.primaryState(confirm, confirm.isEnabled)
             val key = "$due"
             if (key != presetKey) { presetKey = key; buildPresets(due) }
         }

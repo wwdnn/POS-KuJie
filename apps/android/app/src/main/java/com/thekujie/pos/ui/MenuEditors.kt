@@ -222,7 +222,7 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
         validate = {
             val x = if (tab == "info") d.copy(name = name.text.toString(), priceRp = digits()) else d
             val ok = valid(x) && !state.busy
-            save.alpha = if (ok) 1f else 0.4f; save.isEnabled = !state.busy; save.isClickable = !state.busy
+            ui.primaryState(save, ok); save.isEnabled = !state.busy; save.isClickable = !state.busy
             val missing = listOfNotNull("nama".takeIf { x.name.isBlank() }, "harga".takeIf { x.priceRp <= 0 }, "kategori".takeIf { x.categoryId.isEmpty() }, "dikerjakan oleh".takeIf { x.workGroupId.isEmpty() })
             reason.text = if (missing.isEmpty()) "" else "Lengkapi: " + missing.joinToString(", ") + "."
         }
@@ -406,11 +406,12 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
         fun live(): GroupDraft = g.copy(name = name.text.toString(), required = required.isChecked, min = min.text.toString().toIntOrNull() ?: -1, max = max.text.toString().toIntOrNull() ?: 0,
             options = g.options.mapIndexed { i, o -> OptionDraft(o.id, names[i].text.toString(), 0) })
         firstInvalid = { if (name.text.isBlank()) name else names.firstOrNull { it.text.isBlank() } ?: if (MenuAdminRules.groupError(live()) != null) min else null }
-        validate = { val ok = MenuAdminRules.groupError(live()) == null; save.isEnabled = ok; save.isClickable = ok; save.alpha = if (ok && !state.busy) 1f else if (ok) 0.5f else 0.4f }
+        validate = { val why = MenuAdminRules.groupError(live()); val ok = why == null; save.isEnabled = ok; save.isClickable = ok; ui.primaryState(save, ok); if (ok && state.busy) save.alpha = 0.5f; errorViews.forEach { it.text = why ?: state.formError } }
         (listOf(name, min, max) + names).forEach { watch(it) { validate() } }
         required.setOnCheckedChangeListener { _, on -> if (on && min.text.toString() == "0") min.setText("1") else if (!on) min.setText("0"); validate() }
+        val foot = footer(btn("Kembali", false) { controller.backToLibrary() }, save, state.formError, state)
         validate()
-        return ui.dialog(col, 700, pinned = footer(btn("Kembali", false) { controller.backToLibrary() }, save, state.formError, state))
+        return ui.dialog(col, 700, pinned = foot)
     }
 
     // ---------- photo + confirm

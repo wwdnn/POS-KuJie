@@ -97,6 +97,17 @@ class PosUi(val context: Context) {
     /** Marks a dialog action row so [dialog] pins it above the keyboard. */
     fun <T : View> pin(v: T): T = v.also { it.tag = FOOTER_TAG }
 
+    /**
+     * Primary action look: enabled = leaf + white (>=4.5), off = soft green + ink (7.4), never a faded alpha that drops white text to ~2:1.
+     * Works for a text button or an icon+text row.
+     */
+    fun primaryState(v: View, on: Boolean) {
+        v.alpha = 1f; v.background = shape(if (on) R.color.leaf else R.color.soft_disabled, radius = 13)
+        val ink = color(if (on) R.color.paper else R.color.pos_pay_disabled_text)
+        fun tint(x: View) { when (x) { is android.widget.TextView -> x.setTextColor(ink); is ImageView -> x.setColorFilter(ink); is ViewGroup -> for (i in 0 until x.childCount) tint(x.getChildAt(i)) } }
+        tint(v)
+    }
+
     fun spacer() = View(context).apply { layoutParams = LinearLayout.LayoutParams(0, 0, 1f) }
 
     /** Rounded tappable pill/button with centered [label]. */
@@ -197,13 +208,15 @@ class PosUi(val context: Context) {
             }
         }.apply { isVerticalScrollBarEnabled = true; scrollBarStyle = View.SCROLLBARS_OUTSIDE_OVERLAY; isVerticalFadingEdgeEnabled = false; addView(content) } else content
         val footer = (pinned ?: lifted)?.let { column(View(context).apply { setBackgroundColor(color(R.color.pos_cart_line)) }.also { v -> v.layoutParams = lp(-1, 1) }, it) }
-        setContentView(DialogFrame(context, header, body, footer, px(6), px(64)).apply {
+        setContentView(DialogFrame(context, header, body, footer, px(4), px(64)).apply {
             background = shape(R.color.paper, radius = 25); outlineProvider = roundOutline(25); clipToOutline = true
         })
         window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        // The window is centered over the full screen height (status bar included): nudge it by half the status bar so it is centered in the visible area, margin 26dp/2 = 13dp above and below.
+        // Keyboard up: the window sits flush under the status bar, so its own 12dp top padding is the status-bar air; the frame keeps only 4dp above the keyboard so a label + field + 48dp footer fit.
+        window?.decorView?.setPadding(0, px(12), 0, px(6))
         window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        // Shared rule: >=12dp... of air between the status bar / keyboard and the dialog edge (frame margin 40px, window nudged 14px down).
-        window?.attributes = window?.attributes?.apply { y = px(6) }
+        // Shared rule: >=12dp of air above (status bar) and below (keyboard): the frame is 26dp shorter than its window and stays centered.
         window?.setLayout(minOf(px(widthDp), (context.resources.displayMetrics.widthPixels * 0.94f).toInt()), -2)
         setCanceledOnTouchOutside(false)
         noExtractUi(content)
@@ -273,7 +286,7 @@ class PosUi(val context: Context) {
                 val tight = max < (300 * d).toInt()
                 (it as? ViewGroup)?.let { f -> val row = f.getChildAt(f.childCount - 1)
                     if (footerPad == null) footerPad = intArrayOf(row.paddingTop, row.paddingBottom)
-                    row.setPadding(row.paddingLeft, if (tight) (4 * d).toInt() else footerPad!![0], row.paddingRight, if (tight) (4 * d).toInt() else footerPad!![1]) }
+                    row.setPadding(row.paddingLeft, if (tight) (3 * d).toInt() else footerPad!![0], row.paddingRight, if (tight) (3 * d).toInt() else footerPad!![1]) }
                 it.measure(cw, MeasureSpec.makeMeasureSpec(maxOf(0, max), MeasureSpec.AT_MOST)); used += it.measuredHeight
             }
             header?.let {

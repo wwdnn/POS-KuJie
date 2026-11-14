@@ -289,7 +289,7 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
 
     /** Sticky dialog footer, one 48dp row: error text takes the free width, actions stay right-aligned and on screen while the body scrolls. */
     private fun pinned(vararg actions: View): View {
-        val message = ui.text("", 11, R.color.pos_red_text, 700).also { error = it; it.layoutParams = ui.lp(0, -2, weight = 1f).apply { marginEnd = ui.px(12) } }
+        val message = ui.text("", 11, R.color.pos_attention_text, 700, Gravity.END or Gravity.CENTER_VERTICAL).also { error = it; it.layoutParams = ui.lp(0, -2, weight = 1f).apply { marginEnd = ui.px(12) } }
         actions.forEachIndexed { i, v -> v.layoutParams = ui.lp(-2, ui.px(48), start = if (i == 0) 0 else 8) }
         return ui.row(message, *actions).apply { setPadding(ui.px(22), ui.px(8), ui.px(22), ui.px(8)) }
     }
@@ -353,27 +353,30 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
             val others = placeOptions().filter { it.first != source }
             where.addView(if (others.isEmpty()) ui.text("Belum ada tempat uang tujuan lain.", 11, R.color.pos_red_text, 700) else choiceFlow(others, target) { id -> again { target = id } }, ui.lp(-1, -2, top = 6))
         }
-        val referenceRow = ui.column(ui.row(ui.text("Referensi", 11, R.color.ink, 800), ui.text("Opsional", 10, R.color.cash_blue, 800).apply { background = ui.shape(R.color.cash_opt_bg, radius = 6); setPadding(ui.px(6), ui.px(2), ui.px(6), ui.px(2)) }.also { it.layoutParams = ui.lp(-2, -2, start = 7) }),
+        val referenceRow = ui.column(label("Referensi · opsional", 0),
             referenceField.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 6) })
-        val amountBox = ui.column(label("Nominal", 0), moneyBox.also { it.layoutParams = ui.lp(-1, ui.px(60), top = 6) },
-            label(if (transfer) "Keperluan pemindahan" else "Keperluan"), purposeField.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 6) })
+        val amountBox = ui.column(label("Nominal", 0), moneyBox.also { it.layoutParams = ui.lp(-1, ui.px(52), top = 6) })
+        val purposeBox = ui.column(label(if (transfer) "Keperluan pemindahan" else "Keperluan", 0), purposeField.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 6) })
         val by = ui.text("Dicatat oleh $name · $role", 11, R.color.muted)
         val wide = activity.resources.displayMetrics.let { minOf(760f, it.widthPixels / it.density * 0.94f) } >= 640f
+        // Wide: two grid rows so Referensi and Keperluan share one top line (labels and fields align).
         val body: View = if (wide) ui.column(
-            ui.row(ui.column(where, referenceRow.also { it.layoutParams = ui.lp(-1, -2, top = 12) }).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
-                ui.column(amountBox, by.also { it.layoutParams = ui.lp(-1, -2, top = 12) }).also { it.layoutParams = ui.lp(0, -2, start = 18, weight = 1f) }, gravity = Gravity.TOP))
-        else ui.column(amountBox, where.also { it.layoutParams = ui.lp(-1, -2, top = 12) }, referenceRow.also { it.layoutParams = ui.lp(-1, -2, top = 12) }, by.also { it.layoutParams = ui.lp(-1, -2, top = 12) })
+            ui.row(where.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, amountBox.also { it.layoutParams = ui.lp(0, -2, start = 18, weight = 1f) }, gravity = Gravity.TOP),
+            ui.row(referenceRow.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, purposeBox.also { it.layoutParams = ui.lp(0, -2, start = 18, weight = 1f) }, gravity = Gravity.TOP).also { it.layoutParams = ui.lp(-1, -2, top = 12) },
+            by.also { it.layoutParams = ui.lp(-1, -2, top = 12) })
+        else ui.column(amountBox, purposeBox.also { it.layoutParams = ui.lp(-1, -2, top = 12) }, where.also { it.layoutParams = ui.lp(-1, -2, top = 12) }, referenceRow.also { it.layoutParams = ui.lp(-1, -2, top = 12) }, by.also { it.layoutParams = ui.lp(-1, -2, top = 12) })
         val card = ui.card(ui.modalHeader(titleOf("Catat pergerakan uang")) { dismiss() }, tabs.also { it.layoutParams = ui.lp(-1, -2, top = 0) }, body.also { it.layoutParams = ui.lp(-1, -2, top = 10) })
         card.setPadding(ui.px(22), ui.px(14), ui.px(22), ui.px(20))
         val next = primary("Periksa catatan  →") { keep(); val problem = controller.check(type, source, target, CashRules.amount(amount), purpose); if (problem.isEmpty()) review() else { controller.showError(problem); ui.reveal(if (CashRules.amount(amount) == null) money else if (purpose.isBlank()) purposeField else money) } }
         // Nothing to review without an amount: the button stays off until a positive nominal is typed.
-        fun gate() { val ok = (money.text.toString().filter(Char::isDigit).toLongOrNull() ?: 0L) > 0L; next.isEnabled = ok; next.alpha = if (ok) 1f else 0.4f }
+        fun gate() { val ok = (money.text.toString().filter(Char::isDigit).toLongOrNull() ?: 0L) > 0L; next.isEnabled = ok; ui.primaryState(next, ok); if (!ok) error?.text = "Isi nominal dulu." else if (error?.text == "Isi nominal dulu.") error?.text = "" }
+        val foot = pinned(secondary("Batal") { dismiss() }, next)
         gate(); money.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun afterTextChanged(s: android.text.Editable?) = gate()
         })
-        show(card, 760, pinned(secondary("Batal") { dismiss() }, next))
+        show(card, 760, foot)
     }
 
     private fun review() {

@@ -633,3 +633,19 @@ Mekanisme bersama: `SettleScroll` (PosViews.kt) menimpa `requestChildRectangleOn
 | Login | tidak dibuka | | | | | | |
 
 Sisa jujur: Kas 1.3 kolom kiri nempel atas; Bayar tunai tanpa label; Nomor meja belum diuji ulang. Data uji: pesanan P-00043..P-00045 dibuat lewat UI (1 pesanan Americano, 1 Es Kopi Susu), tidak dihapus. Gate rc=0.
+
+## Redesign E3b
+Screenshot: `/Users/wwdnn/.hermes/cache/scratch/redesignE3b/`. Kontras dihitung dengan redesignD/cr.py.
+- A1 TERVERIFIKASI (Kas kb1.png, Bayar p2.png): tombol aktif leaf #327A32 + putih 5.3:1; nonaktif solid #B9D3A8 + ink 7.4:1 (bukan alpha), alasan amber 5.9:1 dekat tombol. Akar: alpha 0.55 menjatuhkan putih ke ~2:1. Helper `PosViews.primaryState`.
+- A2 TERVERIFIKASI (kb0.png, kb1.png): dialog 37px di bawah status bar (tanpa keyboard), ~32px dengan keyboard.
+- A3 TERVERIFIKASI untuk Kas (kb1.png: 'Tempat uang' + 'Nominal' utuh) dan Bayar (p2.png). Grup opsi/Kategori/menu baru tidak diuji ulang.
+- A4 TERVERIFIKASI (p1.png, p2.png): layar pendek, Nomor meja + Uang diterima berdampingan di atas, nilai 12 dan 50.000 terlihat dengan keyboard; tombol aktif.
+- A5 SEBAGIAN (kb0.png): Referensi/Keperluan satu garis (label y=677 sama), chip Opsional dihapus (jadi 'Referensi · opsional'). Jarak field-ke-garis ~11px pada kb0 (target 12), footer padding atas/bawah ~22px.
+- A6 SEBAGIAN: diuji Bayar, Kas (keluar). TIDAK diuji ulang: Kategori, grup opsi, Refund, Catat masalah, Pembayaran ganda, Koreksi admin, Pencarian, form menu baru, catatan POS, font_scale 1.3 (font_scale tetap 1.0).
+- B1 TERVERIFIKASI (q5.png): footer '1–3 dari 10' = header 10, satu sumber `state.entries.size`; tes JVM `range label uses the one total`.
+- B2 TERVERIFIKASI (q5.png): pill 0 redup (muted 4.9:1, tanpa outline tebal), pill >0 soft + stroke leaf (6.8:1).
+- B3 TERVERIFIKASI: 'Catat masalah' tautan bergaris bawah (hit 126px, bounds 1335,874-1575,1000), banner amber 5.3:1, 'Lunas' ink hijau di putih 7.7:1. Tepi kanan antar elemen detail masih belum sejajar penuh (SEBAGIAN, hasil vision ~2272–2332).
+- B4 SEBAGIAN: teks 'Urutan pertama' dihapus dari panel; 'Dine-in' pada baris dan panel tetap dari sumber sama.
+- B5 SEBAGIAN: footer 'dari' y=934–973, baris terakhir turun 921 -> jarak 13px, <16px target; tidak diubah lagi demi 3 baris tetap muat.
+- B6 TERVERIFIKASI: cold first-frame Antrean >=9 (cold.py): sebelum p50 178 ms, sesudah p50 150.6 ms (worst 165.6).
+- Gate: testDebugUnitTest, lintDebug, assembleRelease rc=0.
