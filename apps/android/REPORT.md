@@ -660,3 +660,19 @@ Terverifikasi di HP (screenshot dilihat, scratch `~/.hermes/cache/scratch/redesi
 - Gate: testDebugUnitTest + lintDebug + assembleRelease rc=0; git diff --check bersih; font_scale 1.0.
 
 BELUM dikerjakan: tabel dialog lengkap (12 dialog + font 1.3), ikon per layar, uji aksi akhir P-00045, docs/features.md, docs/tasks.md, Obsidian, bounds sebelum/sesudah dan gfxinfo.
+
+## Verifikasi V1 (tanpa kode diubah)
+Screenshot: `~/.hermes/cache/scratch/redesignV1/` (di luar repo). Build 9cca6de.
+
+| Butir | Hasil | Bukti |
+|---|---|---|
+| V1 pager | TERVERIFIKASI. Header "Antrean 10". Halaman 1-3: A-03 A-05 A-07; 4-6: A-08 A-09 A-11; 7-9: A-12 A-13 A-14; halaman 4: A-15. Total unik 10 = N. Tombol 126x126px (48dp), bounds prev [990,462,1116,588] next [1121,462,1247,588]. Prev nonaktif di awal, next nonaktif di akhir. Ketuk A-09 di halaman 2: panel kanan ganti ke A-09. Catatan: halaman terakhir bertajuk "10 dari 10" dan hanya 1 baris (tajuk "10–11 dari 11" setelah A-16 muncul). | q_p1..q_p4.png, q_p2_sel.png |
+| V2 panel | SEBAGIAN. Bounds: panel [1307,441,2320,1020]; banner printer [1596,863,2320,999] di dalam kolom; header "Ke urutan 1" tepi kanan 2320; "Catat masalah" kiri 1335 (tautan, tinggi 126). Kartu dan banner sejajar (piksel kanan keduanya 2333, selisih 0). Padding "Selesai dibuat" ke tepi kartu 18px bounds (piksel 29) >=12. Cacat: (1) isi scroll panel berhenti di y=852 tepat di garis footer, tombol "Sudah diantar" dan "Tandai 1" menempel/terpotong tanpa scroll (bawah kartu menyatu dengan garis footer); butuh swipe. (2) "Ke urutan 1" 5px dari tepi atas header panel (sesak). | v2_a16.png, v2_a16_scrolled.png, q_p2_sel.png |
+| V3 Pesanan langsung | TERVERIFIKASI. Awal UI 5 = DB 5 (non-reserve awaiting_verification: P-00028,36,37,40,42). Setelah 2 pesanan baru 7; setelah verifikasi 6; setelah batal 5. Reserve (4) = DB awaiting_kitchen 3 + reserve_paid 1. Terlambat (0) -> (1) setelah batal P-00047 (cancelled+not_found), sama dengan DB. Pesanan dine-in awaiting_payment (belum klaim bayar) tidak dihitung (benar). | v3.png, v4d_after.png |
+| V4a Periksa QRIS | TERVERIFIKASI. P-00046: dialog terbuka dengan referensi/nominal tersembunyi di bawah lipatan (hanya sliver terlihat; validasi merah tanpa field terlihat), perlu swipe. Isi REF46, 18000, centang cocok -> toast "Pembayaran lunas · antrean A-16"; DB queued/verified/queue 16/paid 18000. | v4a_dialog.png, v4a_after.png, v4a_ready.png, v4a_done.png |
+| V4b Tandai 1 | TERVERIFIKASI. P-00044 (6x Americano, A-14): dibuat 0/6 -> 1/6; DB work_requirements completed_quantity 1, status in_progress. | v4b_before.png, v4b_after.png |
+| V4c Selesai dibuat | TERVERIFIKASI. A-16: konfirmasi "Semua bar selesai?" -> "Ya, semua selesai"; baris jadi "Siap diserahkan" tetap di daftar; DB wr completed 1/1, delivered 0 (keluar daftar hanya setelah "Sudah diantar", dialog terbuka lalu dibatalkan "Belum"). | v4c_before.png, v4c_after.png, v4c_after2.png, v4c_deliver_dlg.png |
+| V4d Batal | TERVERIFIKASI. P-00047: Periksa -> "Tidak ditemukan" -> "Batal pesanan": alasan kosong ditolak "Isi alasan / catatan pemeriksaan."; dengan alasan "uji batal V1": toast "Pesanan dibatalkan dengan alasan.", DB cancelled/not_found/cancel_reason ok, Terlambat (1). | v4d_dialog.png, v4d_empty.png, v4d_after.png |
+| V5 performa | SEBAGIAN/tidak membaik. Cold open Antrean, harness E1 cold.py (max frame per run, 8 run): 150.6..173.5 ms, median 166.4, worst 173.5 (sebelum E3 ~150-171). Kriteria "frame pertama >=9"? Total frame 15 per run, jank 66-80%. Pengukuran lain (FrameCompleted-IntendedVsync, 5 run): frame pertama 21-24 ms, p50 51-53 ms, worst 116-118 ms. | perf.py, cold_v1.json |
+
+Data uji dibuat: P-00046 (A-16, lunas, siap diserahkan, tidak diantar), P-00047 (batal). P-00044 sekarang dibuat 1/6. Font_scale 1.0, tetap login.
