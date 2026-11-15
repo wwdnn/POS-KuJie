@@ -332,10 +332,12 @@ class HistoryPanel(
             ui.modalHeader(titleOf("Pembayaran ganda")) { followDialog?.dismiss(); followDialog = null },
             ui.text(controller.state.detail?.row?.code.orEmpty(), 12, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 2) },
             ui.text("Transfer kedua untuk pesanan yang sudah lunas. Seluruhnya dicatat sebagai refund menunggu pengembalian.", 11, R.color.kh_small).also { it.layoutParams = ui.lp(-1, -2, top = 10) },
-            ui.text("Referensi", 11, R.color.ink, 800).also { it.layoutParams = ui.lp(-1, -2, top = 14) },
-            ref.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 6) },
-            ui.text("Nominal", 11, R.color.ink, 800).also { it.layoutParams = ui.lp(-1, -2, top = 12) },
-            amount.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 6) },
+            // Referensi | Nominal side by side: stacked at large font the Nominal field slides under the footer.
+            ui.row(
+                ui.column(ui.text("Referensi", 11, R.color.ink, 800), ref.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 6) }).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
+                ui.column(ui.text("Nominal", 11, R.color.ink, 800), amount.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 6) }).also { it.layoutParams = ui.lp(0, -2, start = 12, weight = 1f) },
+                gravity = Gravity.TOP,
+            ).also { it.layoutParams = ui.lp(-1, -2, top = 14) },
             ui.text("", 11, R.color.pos_red_text, 700).also { error = it; it.layoutParams = ui.lp(-1, -2, top = 8) },
             followFooter("Catat pembayaran ganda") { controller.linkDouble(ref.text.toString(), amount.text.toString().filter(Char::isDigit).toLongOrNull() ?: 0L) }.also { it.layoutParams = ui.lp(-1, -2, top = 18) },
         )

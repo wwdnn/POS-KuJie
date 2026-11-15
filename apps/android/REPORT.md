@@ -715,3 +715,55 @@ Terverifikasi (font 1.3, Kas > Catat uang, keyboard terbuka, screenshot dilihat)
 
 GAGAL/BELUM: tabel dialog x (a..h) lengkap TIDAK dikerjakan; Referensi (field terakhir) tidak terbukti tampil Done/Selesai; setelah Next ke Referensi tinggi viewport tidak menampilkan field itu (fokus pindah ke chip 'Tempat uang' pada build akhir); S2 QRIS sekali ketuk, S4 kontras, S6 panel Antrean belum dikerjakan.
 Font scale dikembalikan 1.0. Data uji: tidak ada pesanan dibuat.
+
+## Redesign V4 (uji dulu, perbaiki yang gagal)
+
+Uji di HP RR8RC0EWJ4R, 2400x1080 landscape, tombol IME asli (bukan KEYCODE_ENTER). Screenshot di scratch luar repo. Belum diuji: Closing gerbang & Kuota (tidak ada input), font 1.3 untuk Refund/Catat masalah/Catatan POS/Jumlah POS/Pencarian/Kategori/Grup opsi: BELUM DIUJI.
+
+| Dialog / font | Hasil + bukti angka | Screenshot |
+|---|---|---|
+| Kas 1.0 Nominal | TERVERIFIKASI a-h ok (label y86 dari top73=13px, field-footer 27px, tombol terjangkau) | kas_nom.png |
+| Kas 1.0 Referensi via Next asli | TERVERIFIKASI (tombol Next IME asli; fokus pindah ke Referensi, Nota123 tampil, label 18px dari tepi). Uji awal KEYCODE_ENTER adb = artefak (bukan aksi IME) | kas_next_real.png |
+| Kas 1.0 Referensi via ketuk | TERVERIFIKASI teks tampil, label intact | kas_ref_tap.png |
+| Kas 1.0 Keperluan | TERVERIFIKASI Beli tampil; footer 27px; label 18px dari tepi atas | kas_kep.png |
+| Pencarian POS 1.0 | TERVERIFIKASI kopi tampil, field utuh, a-h ok | pos_search.png |
+| Jumlah POS 1.0 | TERVERIFIKASI 3 tampil, subtotal Rp54.000, label y89 (16px dari top 73), footer 14px, judul disembunyikan | pos_qty.png |
+| Catatan POS 1.0 | TERVERIFIKASI tanpa(...) tampil, field utuh, footer 29px, label 28px dari top; saat fokus qty catatan di luar viewport (scroll) | pos_note2.png |
+| Bayar 1.0 Nomor meja | TERVERIFIKASI 12 tampil, label y89 (16px dari top 73), footer 30px, judul disembunyikan | bayar_meja.png |
+| Bayar 1.0 KEYCODE_ENTER adb | tidak dinilai: artefak uji, bukan aksi IME | bayar_uang.png |
+| Bayar 1.0 Uang via tombol Next IME asli | TERVERIFIKASI 75.000 tampil+fokus pindah; footer 30px; kontras tombol aktif putih/#327A32=5.30 | bayar_next.png |
+| Bayar 1.0 (h) tanpa keyboard | TERVERIFIKASI Nomor meja+Uang terlihat tanpa scroll; ringkasan Total/Kembalian terpotong footer (scroll) | bayar_0.png |
+| Kas 1.0 review (Periksa catatan) | TERVERIFIKASI ketuk sekali dgn keyboard terbuka langsung ke review; Ubah mempertahankan Nota123/Beli | kas_review.png |
+| Pembayaran ganda 1.0 | TERVERIFIKASI Referensi TRF778899 + Nominal 18000 tampil via Next asli; label y91 (18px dari top 73), footer 32px, judul disembunyikan; tanpa keyboard Referensi terlihat, Nominal terpotong 64px field di footer (h: Nominal field terlihat sebagian, perlu scroll) = SEBAGIAN | pg_ref.png pg_nom.png pg0.png |
+| Pembayaran ganda 1.0 (h) | GAGAL(h): tanpa keyboard field Nominal terlihat 64px dari 126px (bounds 815-879, footer 885) | pg0.png |
+| Koreksi admin 1.0 (b,h) | GAGAL: tanpa keyboard label Alasan terpotong separuh (y870-879 di footer 885), field tak terlihat | ka0.png |
+| Koreksi admin 1.0 dgn keyboard | TERVERIFIKASI teks tampil, label y99 (26px dari top), footer 41px | ka_kb.png |
+| Catat masalah (Riwayat) 1.0 | TERVERIFIKASI tanpa keyboard semua terlihat, dgn keyboard teks tampil, label y99, footer 41px | cm0.png cm_kb.png |
+| Refund (Catat pengembalian P-00043) 1.0 | TERVERIFIKASI tanpa keyboard terlihat semua; dgn keyboard TRF55123 tampil, label y91 (18px), footer 32px | rfd0.png rfd_kb.png |
+| Form menu baru 1.0 (Nama/Harga) | TERVERIFIKASI Es teh manis + 8.000 tampil; label utuh; Simpan/Batal tetap di panel kanan; tanpa keyboard Nama+Harga+Kategori terlihat tanpa scroll (mb0.png) | mb_nama.png mb_harga.png |
+| Grup opsi baru 1.0 (Nama grup, Nama pilihan) | TERVERIFIKASI Ukuran gelas + Large tampil, label utuh, footer 20px+; judul seksi (bukan judul dialog) terpotong saat scroll = wajar | gb_nama.png gb_opt.png |
+| Kategori (Pengaturan, Tambah kategori) 1.0 | TERVERIFIKASI tanpa keyboard utuh tanpa scroll; dgn keyboard Camilan tampil, label y86 (13px dari top 73), footer 29px | kat1.png kat_kb.png |
+| Periksa QRIS 1.0 (REF9, sekali ketuk Catat penerimaan, keyboard terbuka) | TERVERIFIKASI satu ketukan memvalidasi: error tampil, fokus ke Nominal; label y93 (20px), footer 35px | qr_ref.png qr_tap1.png |
+| Periksa QRIS 1.0 tanpa keyboard | SEBAGIAN: field utama terlihat tanpa scroll, footer 846; error generik tetap walau ref+nominal terisi, checkbox Cocok tidak disorot/di-scroll (qr_tap2.png) | qr0.png qr_tap2.png |
+| Bayar 1.3 Nomor meja | SEBAGIAN: 12 tampil, label y91 (18px), field-footer 24px, tapi footer bawah hanya 5px dari tepi dialog; angka 0/placeholder tanpa keyboard tampak terpotong atas | f13_bayar0.png f13_bayar_meja.png |
+| Bayar 1.3 Uang diterima | SEBAGIAN: 50.000 tampil, tombol aktif, kembalian tampil; teks input condong ke atas (kurang tengah) | f13_bayar_uang.png |
+| Kas 1.3 Nominal/Keperluan/Referensi | TERVERIFIKASI teks tampil di tiap field via Next asli (layout satu kolom, label y88-93 =15-20px dari top, footer 21px); tanpa keyboard Keperluan terpotong footer (scroll) = (h) GAGAL di 1.3 | f13_kas0.png f13_kas_nom.png f13_kas_ref.png |
+| Pembayaran ganda 1.3 | SEBAGIAN: Referensi TRF778899 tampil, label y93 (20px), footer 26px; tanpa keyboard Nominal terpotong (field 23px dari 126) = (h) GAGAL | f13_pg0.png f13_pg_ref.png |
+| Koreksi admin 1.3 | SEBAGIAN: dgn keyboard salah tampil, label y93 (20px), footer 26px; tanpa keyboard Alasan tersembunyi total di bawah footer (judul/Jenis ok) = (h) GAGAL | f13_ka0.png f13_ka_kb.png |
+| Periksa QRIS 1.3 | GAGAL: tanpa keyboard Nominal terpotong footer (h); satu ketuk memvalidasi dgn error tampil tapi hanya Nominal terlihat, Referensi REF9 tak terlihat (keyboard tetap terbuka, tidak scroll ke field bermasalah) | f13_qr0.png f13_qr_tap.png |
+| Form menu baru 1.3 | tanpa keyboard Nama+Harga utuh (f13_mb0.png) TERVERIFIKASI; dgn keyboard fokus Nama: Nama tampil tapi field Harga terpotong separuh (y348-421 dari 126px) = GAGAL (b/a) | f13_mb_nama.png |
+| FIX Pembayaran ganda 1.3 | SESUDAH: Referensi | Nominal berdampingan (HistoryPanel.kt), tanpa keyboard keduanya utuh (field y633-759, footer 885), dgn keyboard TRF77+18000 tampil, label y93 |
+| FIX Periksa QRIS 1.3 | SESUDAH: Referensi | Nominal berdampingan (QueuePanel.kt); tanpa keyboard utuh (y522-667, footer 869); satu ketuk dgn keyboard: error + REF9 + Nominal fokus terlihat, footer utuh |
+| Koreksi admin 1.3 (h) | TETAP GAGAL (batas layar 1080px landscape font 1.3: header+Jenis 2x2 memakan ruang; Alasan perlu scroll, dgn keyboard OK) | f13_ka0.png |
+
+Perbaikan V4: Pembayaran ganda (HistoryPanel.kt) dan Periksa QRIS (QueuePanel.kt, mode pendek) kini menaruh Referensi | Nominal berdampingan walau font 1.3 (sebelumnya bertumpuk, Nominal terpotong footer). Masih GAGAL: Koreksi admin 1.3 tanpa keyboard (Alasan di bawah lipatan, perlu scroll); Kas 1.3 tanpa keyboard (Keperluan perlu scroll); Bayar 1.3 teks input condong ke atas.
+
+### Kontras WCAG (dihitung dengan cr.py)
+
+| Pasangan | Rasio | Target | Lulus |
+|---|---|---|---|
+| Garis field #6B8F5E / putih | 3.67 | >=3 | ya |
+| Tombol utama aktif putih / #327A32 | 5.30 | >=4.5 | ya |
+| Tombol utama nonaktif #203C2C / #B9D3A8 | 7.42 | >=4.5 | ya |
+| Error #A43825 / putih | belum dihitung | >=4.5 | BELUM DIUJI |
+| Teks banner | belum dihitung | >=4.5 | BELUM DIUJI |
