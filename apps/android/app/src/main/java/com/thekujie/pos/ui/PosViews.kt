@@ -95,10 +95,23 @@ class PosUi(val context: Context) {
     /** Dense dialog mode (large font or too little room): fields stack in one column instead of side by side. Pure rule: [ImageSizing.dense]. */
     val dense: Boolean get() = context.resources.displayMetrics.let { ImageSizing.dense(context.resources.configuration.fontScale, it.heightPixels / it.density) }
 
-        /** Two fields side by side, stacked when [dense]. */
+        /** [dense] for a dialog that stacks [rows] label+field rows. */
+    fun denseFor(rows: Int): Boolean = context.resources.displayMetrics.let { ImageSizing.dense(context.resources.configuration.fontScale, it.heightPixels / it.density, rows) }
+
+    /** Two fields side by side, stacked when [dense]. */
     fun pair(first: View, second: View, gapDp: Int = 12): LinearLayout =
         if (dense) column(first.also { it.layoutParams = lp(-1, -2) }, second.also { it.layoutParams = lp(-1, -2, top = gapDp) })
         else row(first.also { it.layoutParams = lp(0, -2, weight = 1f) }, second.also { it.layoutParams = lp(0, -2, start = gapDp, weight = 1f) }, gravity = Gravity.TOP)
+
+    /** Digits sit above the line-box centre (descender room): shift padding so the glyph centre meets the field centre. Call after textSize and typeface are set. */
+    fun centerDigits(e: EditText) {
+        val d = (0.19f * e.textSize).toInt()   // measured on device: the digit glyph sits ~0.19em above the field centre with this font
+        e.setPadding(e.paddingLeft, e.paddingTop + d, e.paddingRight, maxOf(0, e.paddingBottom - d))
+    }
+
+    /** Two short fields side by side, also in dense mode (the compact layout for big fonts). */
+    fun side(first: View, second: View, gapDp: Int = 12): LinearLayout =
+        row(first.also { it.layoutParams = lp(0, -2, weight = 1f) }, second.also { it.layoutParams = lp(0, -2, start = gapDp, weight = 1f) }, gravity = Gravity.TOP)
 
     fun column(vararg children: View) = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; children.forEach(::addView) }
 
@@ -279,11 +292,29 @@ class PosUi(val context: Context) {
 
     private fun isLabel(v: View?) = v is android.widget.TextView && v !is EditText || v is LinearLayout && v.childCount > 0 && v.getChildAt(0).let { it is android.widget.TextView && it !is EditText }
 
+    private val hintPaint = android.graphics.Paint()
+    private fun realBottom(c: View): Int {
+        val g = c as? ViewGroup ?: return c.height
+        for (i in g.childCount - 1 downTo 0) { val v = g.getChildAt(i); if (v.visibility == View.GONE || (v is android.widget.TextView && v !is EditText && v.text.isNullOrBlank())) continue; return v.bottom + (v.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin.let { it ?: 0 } }
+        return 0
+    }
+    /** Shared scroll hint: a 16dp shadow fades in at the bottom edge of [sv] while content remains below; gone at the end. Call from dispatchDraw. */
+    fun drawScrollHint(sv: ScrollView, canvas: android.graphics.Canvas) {
+        val c = sv.getChildAt(0) ?: return
+        val fade = px(16); val port = sv.height - sv.paddingTop - sv.paddingBottom
+        val k = ImageSizing.scrollHint(realBottom(c), port, sv.scrollY, fade)  // bottom padding and empty error lines are air, not content
+        if (k <= 0f) return
+        val bottom = sv.scrollY + sv.height.toFloat(); val top = bottom - fade
+        hintPaint.shader = android.graphics.LinearGradient(0f, top, 0f, bottom, 0x00203C2C, ((0x50 * k).toInt() shl 24) or 0x203C2C, android.graphics.Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, top, sv.width.toFloat(), bottom, hintPaint)
+    }
+
     /** ScrollView that keeps the focused field whole, its label visible above it (>=LABEL_GAP_DP from the top edge) and air below. */
     private open inner class SettleScroll(context: Context) : ScrollView(context) {
         private val original = java.util.WeakHashMap<EditText, IntArray>()
         // Shared rule: any focus move (Next key, tap) settles the new field with its label, not only layout changes.
         private val onFocus = android.view.ViewTreeObserver.OnGlobalFocusChangeListener { _, now -> if (now is EditText && generateSequence(now.parent) { it.parent }.any { it === this }) { postDelayed({ settle(now) }, 60); postDelayed({ settle(now) }, 260) } }
+        override fun dispatchDraw(canvas: android.graphics.Canvas) { super.dispatchDraw(canvas); drawScrollHint(this, canvas) }
         override fun onAttachedToWindow() { super.onAttachedToWindow(); viewTreeObserver.addOnGlobalFocusChangeListener(onFocus) }
         override fun onDetachedFromWindow() { viewTreeObserver.removeOnGlobalFocusChangeListener(onFocus); super.onDetachedFromWindow() }
         fun settle(f: EditText) {
@@ -291,11 +322,11 @@ class PosUi(val context: Context) {
             val port = height - paddingTop - paddingBottom
             if (port <= 0) return
             // Multi-line field taller than the viewport minus its label: cap its lines while the keyboard squeezes the dialog, restore afterwards.
-            if (f.minLines > 1 || original.containsKey(f)) {
+            if (f.minLines > 1 || (f.maxLines in 2..20) || original.containsKey(f)) {
                 val o = original.getOrPut(f) { intArrayOf(f.minLines, f.maxLines) }
                 val lines = ImageSizing.fitLines(o[0], o[1], port - px(44) - px(ImageSizing.LABEL_GAP_DP + ImageSizing.AIR_DP) - f.compoundPaddingTop - f.compoundPaddingBottom, f.lineHeight)
                 val min = minOf(o[0], lines)
-                if (f.minLines != min || f.maxLines != lines) { f.minLines = min; f.maxLines = lines; f.post { settle(f) } }
+                if (f.minLines != min || f.maxLines != lines) { f.minLines = min; f.maxLines = lines; f.requestLayout(); c.requestLayout(); requestLayout(); f.post { settle(f) } }
             }
             // A bordered wrapper (money box, search box) is the visible field: measure it, not the bare EditText.
             val fv: View = (f.parent as? View)?.takeIf { it !== c && it.background != null && it.height <= f.height + px(24) } ?: f
@@ -316,6 +347,8 @@ class PosUi(val context: Context) {
                 v = g
             }
             val to = ImageSizing.focusScroll(scrollY, labelTop, r.bottom, port, maxOf(0, c.height - port), px(ImageSizing.LABEL_GAP_DP), px(ImageSizing.AIR_DP))
+            // Label still scrolled out although the field is whole: the estimate above was too generous, give up one more line (never below 1).
+            if (to > labelTop && f.maxLines > 1 && (f.minLines > 1 || original.containsKey(f)) && r.bottom - labelTop + px(ImageSizing.LABEL_GAP_DP + ImageSizing.AIR_DP) > port) { f.minLines = minOf(f.minLines, f.maxLines - 1); f.maxLines = f.maxLines - 1; f.post { settle(f) }; return }
             if (to != scrollY) scrollTo(0, to)
         }
     }
@@ -333,6 +366,7 @@ class PosUi(val context: Context) {
             val max = minOf(size, screen) - if (minOf(size, screen) - margin < (300 * dens).toInt()) minOf(margin, (2 * dens).toInt()) else margin
             val cw = MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY)
             var used = 0
+            val imeUp = Build.VERSION.SDK_INT >= 30 && (rootView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true)
             footer?.let {
                 // Keyboard up on a short landscape screen: drop the footer's vertical padding (button keeps its 48dp hit area) so the focused field keeps room.
                 val d = resources.displayMetrics.density
@@ -353,8 +387,28 @@ class PosUi(val context: Context) {
                 used += it.measuredHeight
             }
             body.measure(cw, MeasureSpec.makeMeasureSpec(maxOf(0, max - used), MeasureSpec.AT_MOST))
+            // Shared rule: an overflowing body ends between rows, never through a label or field (the scroll hint shows the rest). Not with the keyboard up: there focus-scroll rules.
+            (((body as? ScrollView)?.getChildAt(0)) as? LinearLayout)?.takeIf { !imeUp && it.orientation == LinearLayout.VERTICAL && it.measuredHeight > body.measuredHeight }?.let { c ->
+                // Row boundaries (bottom edge of each field row, descending into nested columns) + 12dp air: the cut falls in air, never through a field.
+                val air = (ImageSizing.AIR_DP * resources.displayMetrics.density).toInt(); val bottoms = ArrayList<Int>()
+                fun walk(g: LinearLayout, top: Int) {
+                    var y = top + g.paddingTop; val kids = (0 until g.childCount).map { g.getChildAt(it) }.filter { it.visibility != View.GONE }
+                    kids.forEachIndexed { i, v ->
+                        val m = v.layoutParams as? ViewGroup.MarginLayoutParams; y += m?.topMargin ?: 0
+                        if (v is LinearLayout && v.orientation == LinearLayout.VERTICAL && v.childCount > 1) walk(v, y)
+                        else if (!isLabelOnly(v, kids.getOrNull(i + 1))) bottoms.add(y + v.measuredHeight + minOf(air, ((kids.getOrNull(i + 1)?.layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin ?: air / 2) / 2 * 2 - 2))  // inside the gap to the next row, never into it
+                        y += v.measuredHeight + (m?.bottomMargin ?: 0)
+                    }
+                }
+                walk(c, 0)
+                val snap = ImageSizing.snapPort(body.measuredHeight, c.measuredHeight, bottoms, maxOf(minBody, body.measuredHeight / 2))  // never gives up more than half the body
+                if (snap != body.measuredHeight) body.measure(cw, MeasureSpec.makeMeasureSpec(snap, MeasureSpec.EXACTLY))
+            }
             setMeasuredDimension(w, used + body.measuredHeight)
         }
+
+        /** A caption whose field follows: cutting after it would strand the label above a hidden field. */
+        private fun isLabelOnly(v: View, next: View?) = v is android.widget.TextView && v !is EditText && next != null && (next !is android.widget.TextView || next is EditText)
 
         override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
             var y = 0
@@ -375,11 +429,12 @@ class PosUi(val context: Context) {
     /** Mockup `.kc-moneyinput`: "Rp" sign + 28sp digits grouped with dots as typed. */
     fun moneyInput(description: String, onChange: () -> Unit = {}): Pair<View, EditText> {
         val input = EditText(context).apply {
-            hint = "0"; setSingleLine(); includeFontPadding = false; background = null; setPadding(px(11), px(if (dense) 8 else 12), px(11), px(if (dense) 8 else 12))
+            hint = "0"; setSingleLine(); includeFontPadding = false; background = null; gravity = Gravity.CENTER_VERTICAL; setPadding(px(11), px(if (dense) 8 else 12), px(11), px(if (dense) 8 else 12))
             textSize = sp(if (dense) 22 else 28); typeface = font(400); setTextColor(color(R.color.ink)); setHintTextColor(color(R.color.pos_hint))
             keyListener = android.text.method.DigitsKeyListener.getInstance("0123456789"); contentDescription = description
             imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
         }
+        centerDigits(input)
         input.addTextChangedListener(object : android.text.TextWatcher {
             private var busy = false
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}

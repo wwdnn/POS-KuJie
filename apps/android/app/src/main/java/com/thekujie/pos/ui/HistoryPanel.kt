@@ -347,7 +347,7 @@ class HistoryPanel(
 
     private fun openCorrection() {
         controller.resetDialog()
-        val reason = field("Alasan koreksi (wajib)", "Alasan koreksi", 3)
+        val reason = field("Alasan koreksi (wajib)", "Alasan koreksi", if (ui.denseFor(5)) 1 else 3)
         val amount = field("Nominal selisih (Rp)", "Nominal koreksi").apply { inputType = InputType.TYPE_CLASS_NUMBER }
         val kinds = listOf("note" to "Catatan", "item_replacement_equal" to "Ganti setara", "item_replacement_cheaper" to "Ganti lebih murah", "item_replacement_pricier" to "Ganti lebih mahal")
         fun choice(id: String, label: String) = ui.text(label, 12, if (correctionKind == id) R.color.leaf else R.color.ink, 800, Gravity.CENTER).apply {
@@ -358,11 +358,16 @@ class HistoryPanel(
         val priced = correctionKind == "item_replacement_cheaper" || correctionKind == "item_replacement_pricier"
         val body = ui.card(
             ui.modalHeader(titleOf("Koreksi admin")) { followDialog?.dismiss(); followDialog = null },
-            ui.text(controller.state.detail?.row?.code.orEmpty(), 12, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 2) },
-            ui.text("Menambah record terkait. Pesanan dan pembayaran asal tidak diubah.", 11, R.color.kh_small).also { it.layoutParams = ui.lp(-1, -2, top = 10) },
+            // Dense: code and note share one line (saves a row so Alasan stays above the fold).
+            *(if (ui.denseFor(5)) arrayOf(ui.text(controller.state.detail?.row?.code.orEmpty() + " · Menambah record terkait; pesanan asal tidak diubah.", 11, R.color.kh_small).also { it.layoutParams = ui.lp(-1, -2, top = 2) })
+              else arrayOf(ui.text(controller.state.detail?.row?.code.orEmpty(), 12, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 2) },
+                ui.text("Menambah record terkait. Pesanan dan pembayaran asal tidak diubah.", 11, R.color.kh_small).also { it.layoutParams = ui.lp(-1, -2, top = 10) })),
             ui.text("Jenis", 11, R.color.ink, 800).also { it.layoutParams = ui.lp(-1, -2, top = 14) },
-            ui.row(choice(kinds[0].first, kinds[0].second).also { it.layoutParams = ui.lp(0, ui.px(48), weight = 1f) }, choice(kinds[1].first, kinds[1].second).also { it.layoutParams = ui.lp(0, ui.px(48), start = 8, weight = 1f) }).also { it.layoutParams = ui.lp(-1, -2, top = 6) },
-            ui.row(choice(kinds[2].first, kinds[2].second).also { it.layoutParams = ui.lp(0, ui.px(48), weight = 1f) }, choice(kinds[3].first, kinds[3].second).also { it.layoutParams = ui.lp(0, ui.px(48), start = 8, weight = 1f) }).also { it.layoutParams = ui.lp(-1, -2, top = 8) },
+            // Dense (big font or short screen, 5+ rows): the four kinds share one row so Alasan stays above the fold.
+            if (ui.denseFor(5)) ui.row(*kinds.mapIndexed { i, k -> choice(k.first, k.second).also { it.layoutParams = ui.lp(0, ui.px(48), start = if (i == 0) 0 else 6, weight = 1f); it.setPadding(ui.px(4), 0, ui.px(4), 0); it.maxLines = 2 } }.toTypedArray()).also { it.layoutParams = ui.lp(-1, -2, top = 6) }
+            else ui.column(
+                ui.row(choice(kinds[0].first, kinds[0].second).also { it.layoutParams = ui.lp(0, ui.px(48), weight = 1f) }, choice(kinds[1].first, kinds[1].second).also { it.layoutParams = ui.lp(0, ui.px(48), start = 8, weight = 1f) }).also { it.layoutParams = ui.lp(-1, -2, top = 6) },
+                ui.row(choice(kinds[2].first, kinds[2].second).also { it.layoutParams = ui.lp(0, ui.px(48), weight = 1f) }, choice(kinds[3].first, kinds[3].second).also { it.layoutParams = ui.lp(0, ui.px(48), start = 8, weight = 1f) }).also { it.layoutParams = ui.lp(-1, -2, top = 8) }).also { it.layoutParams = ui.lp(-1, -2) },
             ui.text("Alasan", 11, R.color.ink, 800).also { it.layoutParams = ui.lp(-1, -2, top = 14) },
             reason.also { it.layoutParams = ui.lp(-1, -2, top = 6) },
             *(if (priced) arrayOf(ui.text("Nominal selisih", 11, R.color.ink, 800).also { it.layoutParams = ui.lp(-1, -2, top = 12) }, amount.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 6) }) else emptyArray()),

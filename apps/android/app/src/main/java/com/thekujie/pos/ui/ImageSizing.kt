@@ -84,6 +84,18 @@ object ImageSizing {
     fun lineRatio(ratio: Float, fontScale: Float): Float = if (fontScale > 1.15f) minOf(ratio, 1.25f) else ratio
     /** Vertical padding of a pinned footer row when the keyboard leaves a short window: 5dp, 2dp at large fonts (button keeps its 48dp). */
     fun tightFooterPadDp(fontScale: Float): Float = if (fontScale > 1.15f) 2f else 5f
+    /** Scroll hint rule: content taller than the scroll area, and not already at the bottom, shows the bottom fade. Returns 0f..1f strength (eases out over [fadePx] before the end). */
+    fun scrollHint(contentH: Int, portH: Int, scrollY: Int, fadePx: Int): Float {
+        val below = contentH - portH - scrollY
+        return if (contentH <= portH || below <= 0 || fadePx <= 0) 0f else minOf(1f, below.toFloat() / fadePx)
+    }
+    /** Dense mode packs short field pairs side by side (large font or short screen); same rule as [dense] for one row. */
+    /** Scroll-area height that never ends mid-row: when content overflows [port], the largest child bottom <= [port] (and >= [minKeep]); else [port]. */
+    fun snapPort(port: Int, contentH: Int, bottoms: List<Int>, minKeep: Int): Int =
+        if (contentH <= port) port else bottoms.filter { it <= port && it >= minKeep }.maxOrNull() ?: port
+    /** Vertical gap between dialog rows: 6dp on a short landscape screen (< [SHORT_DP]), else [normal]. Keeps the last field clear of the footer without scrolling. */
+    fun rowGapDp(screenDp: Float, normal: Int = 12): Int = if (screenDp < SHORT_DP) minOf(6, normal) else normal
+    const val SHORT_DP = 460f
     const val IME_DP = 240f
     const val FOOTER_DP = 64f
     const val ROW_DP = 72f

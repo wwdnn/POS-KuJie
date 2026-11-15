@@ -845,14 +845,15 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
 
         private fun moneyBox(field: EditText, size: Int, onDigits: (String) -> Unit): View {
             field.apply {
-                setSingleLine(); inputType = InputType.TYPE_CLASS_NUMBER; keyListener = android.text.method.DigitsKeyListener.getInstance("0123456789"); background = null; hint = "0"
+                setSingleLine(); includeFontPadding = false; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 0, 0, 0); inputType = InputType.TYPE_CLASS_NUMBER; keyListener = android.text.method.DigitsKeyListener.getInstance("0123456789"); background = null; hint = "0"
                 imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI or android.view.inputmethod.EditorInfo.IME_ACTION_DONE
                 setOnEditorActionListener { v, _, _ -> v.clearFocus(); (v.context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(v.windowToken, 0); true }
                 textSize = ui.sp(size); setTextColor(ui.color(R.color.pos_pay_label)); setHintTextColor(ui.color(R.color.pos_hint))
                 typeface = ui.font(900)
                 addTextChangedListener(afterChange { raw -> if (!formatting) { formatting = true; val digits = raw.filter(Char::isDigit).take(12); setText(group(digits)); setSelection(text.length); formatting = false; onDigits(digits) } })
             }
-            return ui.row(ui.text("Rp", 18, R.color.pos_pay_label, 800), field.also { it.layoutParams = ui.lp(0, -2, start = 6, weight = 1f) }).apply {
+            ui.centerDigits(field)
+            return ui.row(ui.text("Rp", 18, R.color.pos_pay_label, 800), field.also { it.layoutParams = ui.lp(0, -1, start = 6, weight = 1f) }).apply {
                 background = ui.shape(R.color.paper, R.color.pos_field_line, 13, 1.5f); setPadding(ui.px(13), 0, ui.px(13), 0); ui.focusOnTap(this, field)
             }
         }
@@ -922,14 +923,14 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
                 note.also { it.layoutParams = ui.lp(-1, -2, top = 8) },
             )
             labelField.apply {
-                setSingleLine(); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS; background = null
+                setSingleLine(); includeFontPadding = false; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 0, 0, 0); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS; background = null
                 filters = arrayOf(android.text.InputFilter { src, st, en, dest, ds, de -> com.thekujie.pos.domain.TextRules.clip(src, st, en, PosRules.LABEL_MAX - com.thekujie.pos.domain.TextRules.length(dest.subSequence(0, ds)) - com.thekujie.pos.domain.TextRules.length(dest.subSequence(de, dest.length))) })
                 imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_NEXT
                 textSize = ui.sp(22); setTextColor(ui.color(R.color.pos_pay_label)); setHintTextColor(ui.color(R.color.pos_hint)); typeface = ui.font(900)  // same size and weight as the money field
                 contentDescription = "Identitas pesanan"
                 addTextChangedListener(afterChange { controller.setCustomerLabel(it) })
             }
-            val labelBox = ui.row(labelField.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }).apply {
+            val labelBox = ui.row(labelField.also { it.layoutParams = ui.lp(0, -1, weight = 1f) }).apply {
                 background = ui.shape(R.color.paper, R.color.pos_field_line, 13, 1.5f); setPadding(ui.px(13), 0, ui.px(13), 0); ui.focusOnTap(this, labelField)
             }
             // IME "Berikutnya" from the order label must land in the cash field; default order picked the Tunai tab and scrolled the sheet away.

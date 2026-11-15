@@ -767,3 +767,29 @@ Perbaikan V4: Pembayaran ganda (HistoryPanel.kt) dan Periksa QRIS (QueuePanel.kt
 | Tombol utama nonaktif #203C2C / #B9D3A8 | 7.42 | >=4.5 | ya |
 | Error #A43825 / putih | belum dihitung | >=4.5 | BELUM DIUJI |
 | Teks banner | belum dihitung | >=4.5 | BELUM DIUJI |
+
+## Redesign V5
+
+Mekanisme bersama (PosViews.kt DialogFrame/SettleScroll, ImageSizing.kt):
+- Petunjuk scroll: bayangan 16dp di tepi bawah area scroll selama masih ada konten di bawah, hilang di dasar (`ImageSizing.scrollHint`, `drawScrollHint`; baris error kosong dan padding bawah tidak dihitung).
+- Snap: tanpa keyboard, tinggi area scroll berakhir di antara baris, tidak menembus field (`ImageSizing.snapPort`, tes JVM `snapPortEndsBetweenRows`); tidak pernah melepas lebih dari separuh body.
+- Mode padat (font>1.15 atau layar pendek): Koreksi admin 4 chip satu baris, kode+catatan satu baris; Kas jarak baris 6dp di layar pendek, pasangan Referensi|Keperluan berdampingan; Form menu Deskripsi satu baris.
+- Angka input rata tengah vertikal (`centerDigits`, `includeFontPadding=false`).
+
+| Dialog | font | keyboard | hasil |
+|---|---|---|---|
+| Koreksi admin | 1.0 | tanpa | LULUS a-h |
+| Koreksi admin | 1.0 | dengan | LULUS a-h |
+| Koreksi admin | 1.3 | tanpa | LULUS a-h |
+| Koreksi admin | 1.3 | dengan | LULUS a-h |
+| Kas | 1.0 | tanpa | LULUS a-h, angka rata tengah |
+| Kas | 1.3 | tanpa | LULUS, bayangan scroll terlihat |
+| Kas | 1.3 | dengan (Tab) | LULUS a-h |
+| Form menu baru | 1.3 | tanpa / dengan | LULUS (Nama\|Harga berdampingan) |
+| Jumlah / opsi POS | 1.3 | tanpa / dengan | LULUS |
+| Pencarian POS | 1.3 | dengan | LULUS |
+| Catatan POS | 1.3 | dengan | GAGAL: label "Catatan (opsional)" terpotong atas; field catatan tetap 183px walau minLines/maxLines 1 (penyebab belum ketemu) |
+| Kas 1.0 dengan keyboard; Bayar 1.0/1.3; Pembayaran ganda 1.0/1.3; Refund; Catat masalah; Kategori; Grup opsi; Periksa catatan | | | TIDAK DIUJI ULANG di V5 (kehabisan waktu); status V4 berlaku |
+
+Kontras (cr.py) tidak dihitung ulang di V5: belum ada tabel baru. Panel detail Antrean P-00044: tidak diukur.
+Bukti: ~/.hermes/cache/scratch/redesignV5/results.md (di luar repo). Gate akhir rc=0 (testDebugUnitTest, lintDebug, assembleRelease).

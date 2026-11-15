@@ -77,6 +77,17 @@ class ImageSizingTest {
         assertEquals(2, ImageSizing.fitLines(3, 3, 100, 40))    // squeezed: 2 rows fit
         assertEquals(1, ImageSizing.fitLines(3, 3, 10, 40))     // never below 1
     }
+    @Test fun scrollHintRules() {
+        assertEquals(0f, ImageSizing.scrollHint(500, 600, 0, 48), 0f)   // fits: no hint
+        assertEquals(1f, ImageSizing.scrollHint(900, 600, 0, 48), 0f)   // much below: full
+        assertEquals(0.5f, ImageSizing.scrollHint(648, 600, 24, 48), 0.001f)
+        assertEquals(0f, ImageSizing.scrollHint(900, 600, 300, 48), 0f) // at bottom: gone
+    }
+    @Test fun snapPortEndsBetweenRows() {
+        assertEquals(600, ImageSizing.snapPort(600, 500, listOf(100, 300), 50))        // fits: untouched
+        assertEquals(560, ImageSizing.snapPort(600, 900, listOf(200, 560, 640), 50))   // cut moves up to the last whole row
+        assertEquals(600, ImageSizing.snapPort(600, 900, listOf(20, 640), 50))         // nothing usable: keep
+    }
     @Test fun denseModeRules() {
         assertEquals(false, ImageSizing.dense(1.0f, 411f))      // phone landscape, one row: 107dp left >= 72
         assertEquals(true, ImageSizing.dense(1.3f, 411f))       // large font alone forces one column

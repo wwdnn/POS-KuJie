@@ -435,3 +435,5 @@ Setelah dokumen ini disetujui, `tech-spec.md` menyelesaikan arsitektur, model st
 ## Riwayat perubahan
 
 - 6 November 2026: draf pertama disusun dari product spec yang disetujui, audit mockup web, audit mockup Android, dan audit kontrak backend aktual.
+
+- Dialog POS Android: petunjuk scroll (bayangan 16dp di tepi bawah selama ada konten di bawah); tanpa keyboard area scroll berakhir di antara baris; mode padat (font>1.15 atau layar pendek) menaruh field pendek berdampingan.

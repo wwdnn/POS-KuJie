@@ -239,8 +239,9 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
             (priceRow as ViewGroup).addView(priceErr)
             val fields = fb(lab("Deskripsi", false), desc, 1f, 0)
             fun group(title: String, chips: View) = ui.column(lab(title, true), chips.also { it.layoutParams = ui.lp(-1, -2, top = 2) })
-            content.addView(nameRow, ui.lp(-1, -2, top = 2))
-            content.addView(priceRow, ui.lp(-1, -2, top = 4))
+            // Dense (big font): Nama | Harga share one row so both stay whole above the keyboard.
+            if (ui.dense) content.addView(ui.side(nameRow, priceRow, 12), ui.lp(-1, -2, top = 2))
+            else { content.addView(nameRow, ui.lp(-1, -2, top = 2)); content.addView(priceRow, ui.lp(-1, -2, top = 4)) }
             // Both required choosers share one row so they stay above the fold on a 411dp-high screen.
             content.addView(ui.row(
                 group("Kategori", radioChips(cats, { d.categoryId }, dummy) { d = d.copy(categoryId = it); validate() }).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
@@ -260,7 +261,7 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
             arrange = { c ->
                 segment.visibility = if (c) View.GONE else View.VISIBLE
                 // Keyboard up leaves ~200px of body: a one-line description box lets its label and the box fit together.
-                desc.minHeight = ui.px(if (c) 48 else 64); desc.minLines = if (c) 1 else 2; desc.maxLines = if (c) 1 else 2
+                val one = c || ui.dense; desc.minHeight = ui.px(if (one) 48 else 64); desc.minLines = if (one) 1 else 2; desc.maxLines = if (one) 1 else 2
             }
         } else {
             val count = ui.text("${d.optionGroupIds.size} grup dipilih", 13, R.color.ink, 800)
@@ -281,7 +282,7 @@ class MenuEditors(private val activity: Activity, private val controller: MenuCo
         firstInvalid = { if (tab != "info") null else if (name.text.isBlank()) name else if (digits() <= 0) price else null }
         validate()
         content.setPadding(0, 0, 0, ui.px(8))
-        val scroll = android.widget.ScrollView(activity).apply {
+        val scroll = object : android.widget.ScrollView(activity) { override fun dispatchDraw(canvas: android.graphics.Canvas) { super.dispatchDraw(canvas); ui.drawScrollHint(this, canvas) } }.apply {
             viewTreeObserver.addOnGlobalFocusChangeListener { _, f -> if (f is android.widget.EditText) f.post { f.requestRectangleOnScreen(android.graphics.Rect(0, -ImageSizing.labelReachPx(ui.density), f.width, f.height + ImageSizing.labelReachPx(ui.density) / 2), false) } }
             post { scrollTo(0, 0) }
             isVerticalScrollBarEnabled = true; isScrollbarFadingEnabled = false; scrollBarSize = ui.px(4); isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(ui.px(8)); addView(content); setPadding(ui.px(16), ui.px(4), ui.px(8), 0); clipToPadding = false; layoutParams = ui.lp(-1, 0, weight = 1f) }

@@ -358,15 +358,17 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
         val amountBox = ui.column(label("Nominal", 0), moneyBox.also { it.layoutParams = ui.lp(-1, ui.px(52), top = 6) })
         val purposeBox = ui.column(label(if (transfer) "Keperluan pemindahan" else "Keperluan", 0), purposeField.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 6) })
         val by = ui.text("Dicatat oleh $name · $role", 11, R.color.muted)
-        val wide = activity.resources.displayMetrics.let { minOf(760f, it.widthPixels / it.density * 0.94f) } >= 640f && !ui.dense
+        val gap = ImageSizing.rowGapDp(activity.resources.displayMetrics.let { it.heightPixels / it.density })
+        val wide = activity.resources.displayMetrics.let { minOf(760f, it.widthPixels / it.density * 0.94f) } >= 640f
         // Wide: two grid rows so Referensi and Keperluan share one top line (labels and fields align).
         val body: View = if (wide) ui.column(
             ui.row(where.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, amountBox.also { it.layoutParams = ui.lp(0, -2, start = 18, weight = 1f) }, gravity = Gravity.TOP),
-            ui.row(referenceRow.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, purposeBox.also { it.layoutParams = ui.lp(0, -2, start = 18, weight = 1f) }, gravity = Gravity.TOP).also { it.layoutParams = ui.lp(-1, -2, top = 12) },
+            ui.row(referenceRow.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, purposeBox.also { it.layoutParams = ui.lp(0, -2, start = 18, weight = 1f) }, gravity = Gravity.TOP).also { it.layoutParams = ui.lp(-1, -2, top = gap) },
             by.also { it.layoutParams = ui.lp(-1, -2, top = 12) })
+        else if (ui.dense) ui.column(amountBox, ui.side(purposeBox, referenceRow, 14).also { it.layoutParams = ui.lp(-1, -2, top = 12) }, where.also { it.layoutParams = ui.lp(-1, -2, top = 12) }, by.also { it.layoutParams = ui.lp(-1, -2, top = 12) })
         else ui.column(amountBox, purposeBox.also { it.layoutParams = ui.lp(-1, -2, top = 12) }, where.also { it.layoutParams = ui.lp(-1, -2, top = 12) }, referenceRow.also { it.layoutParams = ui.lp(-1, -2, top = 12) }, by.also { it.layoutParams = ui.lp(-1, -2, top = 12) })
-        val card = ui.card(ui.modalHeader(titleOf("Catat pergerakan uang")) { dismiss() }, tabs.also { it.layoutParams = ui.lp(-1, -2, top = 0) }, body.also { it.layoutParams = ui.lp(-1, -2, top = 10) })
-        card.setPadding(ui.px(22), ui.px(14), ui.px(22), ui.px(20))
+        val card = ui.card(ui.modalHeader(titleOf("Catat pergerakan uang")) { dismiss() }, tabs.also { it.layoutParams = ui.lp(-1, -2, top = 0) }, body.also { it.layoutParams = ui.lp(-1, -2, top = gap) })
+        card.setPadding(ui.px(22), ui.px(if (gap < 12) 10 else 14), ui.px(22), ui.px(20))
         val next = primary("Periksa catatan  →") { keep(); val problem = controller.check(type, source, target, CashRules.amount(amount), purpose); if (problem.isEmpty()) review() else { controller.showError(problem); ui.reveal(if (CashRules.amount(amount) == null) money else if (purpose.isBlank()) purposeField else money) } }
         // Nothing to review without an amount: the button stays off until a positive nominal is typed.
         fun gate() { val ok = (money.text.toString().filter(Char::isDigit).toLongOrNull() ?: 0L) > 0L; next.isEnabled = ok; ui.primaryState(next, ok); if (!ok) error?.text = "Isi nominal dulu." else if (error?.text == "Isi nominal dulu.") error?.text = "" }

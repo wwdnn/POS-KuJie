@@ -625,3 +625,5 @@ Implementasi dimulai setelah Wildan menyetujui dokumen ini. Task pertama adalah 
 - 11 November 2026: tambah milestone M8 (T090 sampai T095) untuk FR120 sampai FR124; menunggu persetujuan Wildan.
 - 6 November 2026: daftar lama diganti dengan task implementasi berdasarkan product spec, features, dan tech spec yang disetujui; task diurutkan dari arsitektur/data/security menuju kontrak, web, Android, operasi, QA, dan rollout.
 - 14 November 2026: Redesign D Android (Antrean padat, keranjang, dialog+keyboard, header GONE tidak makan tinggi); bukti `apps/android/REPORT.md` bagian Redesign D.
+
+- [ ] Android V5: Catatan POS font 1.3 dengan keyboard, label terpotong (field catatan 183px walau 1 baris). Uji ulang Bayar, Pembayaran ganda, Refund, Catat masalah, Kategori, Grup opsi, Periksa catatan di 1.3; hitung kontras V5.
