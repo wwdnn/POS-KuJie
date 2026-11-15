@@ -230,7 +230,10 @@ class PosUi(val context: Context) {
 
     /** Right-aligned action row for a dialog footer: secondary first (left), primary last (right), 8dp apart. */
     /** Scrolls the dialog body to [field] and focuses it: the first invalid field must never stay below the fold. */
-    fun reveal(field: View) { field.requestFocus(); field.post { field.requestRectangleOnScreen(android.graphics.Rect(0, -ImageSizing.labelReachPx(density), field.width, field.height + ImageSizing.airBelowPx(density))) } }
+    fun reveal(field: View) {
+        // A tick box cannot take focus in touch mode, so the open keyboard would keep the dialog squeezed with the box below the fold: close it instead (dialog regrows).
+        if (field !is EditText) { field.isFocusableInTouchMode = true; val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager; field.requestFocus(); imm.hideSoftInputFromWindow(field.windowToken, 0); field.postDelayed({ imm.hideSoftInputFromWindow(field.windowToken, 0) }, 120); return }
+        field.requestFocus(); field.post { field.requestRectangleOnScreen(android.graphics.Rect(0, -ImageSizing.labelReachPx(density), field.width, field.height + ImageSizing.airBelowPx(density))) } }
 
     fun footer(vararg actions: View): View = row(*actions.mapIndexed { i, v -> v.also { it.layoutParams = lp(-2, px(48), start = if (i == 0) 0 else 8) } }.toTypedArray(), gravity = Gravity.END or Gravity.CENTER_VERTICAL)
         .apply { setPadding(px(22), px(8), px(22), px(14)) }
@@ -331,7 +334,7 @@ class PosUi(val context: Context) {
         val input = EditText(context).apply {
             hint = "0"; setSingleLine(); includeFontPadding = false; background = null; setPadding(px(11), px(12), px(11), px(12))
             textSize = sp(28); typeface = font(400); setTextColor(color(R.color.ink)); setHintTextColor(color(R.color.pos_hint))
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER; contentDescription = description
+            keyListener = android.text.method.DigitsKeyListener.getInstance("0123456789"); contentDescription = description
             imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
         }
         input.addTextChangedListener(object : android.text.TextWatcher {
@@ -347,7 +350,7 @@ class PosUi(val context: Context) {
             }
         })
         val box = row(text("Rp", 19, R.color.so_money_sign, 800).also { it.layoutParams = lp(-2, -2, start = 14) }, input.also { it.layoutParams = lp(0, -2, weight = 1f) })
-            .apply { background = shape(R.color.paper, R.color.pos_money_line, 13, 1.5f) }
+            .apply { background = shape(R.color.paper, R.color.pos_field_line, 13, 1.5f) }
         return box to input
     }
 

@@ -53,7 +53,7 @@ class QuarantineDialog(private val activity: Activity, private val controller: Q
     private fun detail(q: com.thekujie.pos.domain.QuarantineItem, s: QuarantineState): View {
         val input = EditText(activity).apply {
             hint = "Catatan keputusan (opsional)"; contentDescription = "Catatan keputusan"; textSize = ui.sp(14); typeface = ui.font(800); includeFontPadding = false
-            setTextColor(ui.color(R.color.ink)); setHintTextColor(ui.color(R.color.pos_hint)); background = ui.shape(R.color.paper, R.color.pos_optional_line, 12)
+            setTextColor(ui.color(R.color.ink)); setHintTextColor(ui.color(R.color.pos_hint)); background = ui.shape(R.color.paper, R.color.pos_field_line, 12)
             setPadding(ui.px(12), ui.px(10), ui.px(12), ui.px(10)); minimumHeight = ui.px(48); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE; minLines = 2; gravity = Gravity.TOP
             imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
         }.also { note = it }

@@ -44,7 +44,7 @@ object ImageSizing {
     fun labelReachPx(density: Float): Int = (18 * density).toInt()
     /** Air kept under a focused field so the footer divider never touches its border. */
     fun airBelowPx(density: Float): Int = (10 * density).toInt()
-    const val LABEL_GAP_DP = 8
+    const val LABEL_GAP_DP = 14
     const val AIR_DP = 12
     /**
      * Scroll offset that shows [labelTop]..[fieldBottom] (label + field) inside a [port]-tall viewport with [gap] above the label and [air] below the field.

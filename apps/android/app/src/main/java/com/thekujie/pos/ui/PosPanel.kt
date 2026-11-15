@@ -621,7 +621,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
                 hint = "Catatan untuk dapur / bar"; setText(draft.notes); minLines = 1; maxLines = 3; gravity = Gravity.TOP
                 textSize = ui.sp(14); setTextColor(ui.color(R.color.ink)); setHintTextColor(ui.color(R.color.pos_hint))
                 typeface = ui.font(800)
-                background = ui.shape(R.color.paper, R.color.pos_optional_line, 12); setPadding(ui.px(12), ui.px(10), ui.px(12), ui.px(10))
+                background = ui.shape(R.color.paper, R.color.pos_field_line, 12); setPadding(ui.px(12), ui.px(10), ui.px(12), ui.px(10))
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
                 addTextChangedListener(afterChange { controller.setNotes(it) })
             }
@@ -845,7 +845,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
 
         private fun moneyBox(field: EditText, size: Int, onDigits: (String) -> Unit): View {
             field.apply {
-                setSingleLine(); inputType = InputType.TYPE_CLASS_NUMBER; background = null; hint = "0"
+                setSingleLine(); inputType = InputType.TYPE_CLASS_NUMBER; keyListener = android.text.method.DigitsKeyListener.getInstance("0123456789"); background = null; hint = "0"
                 imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI or android.view.inputmethod.EditorInfo.IME_ACTION_DONE
                 setOnEditorActionListener { v, _, _ -> v.clearFocus(); (v.context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(v.windowToken, 0); true }
                 textSize = ui.sp(size); setTextColor(ui.color(R.color.pos_pay_label)); setHintTextColor(ui.color(R.color.pos_hint))
@@ -853,7 +853,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
                 addTextChangedListener(afterChange { raw -> if (!formatting) { formatting = true; val digits = raw.filter(Char::isDigit).take(12); setText(group(digits)); setSelection(text.length); formatting = false; onDigits(digits) } })
             }
             return ui.row(ui.text("Rp", 18, R.color.pos_pay_label, 800), field.also { it.layoutParams = ui.lp(0, -2, start = 6, weight = 1f) }).apply {
-                background = ui.shape(R.color.paper, R.color.pos_pay_line, 13); setPadding(ui.px(13), 0, ui.px(13), 0); ui.focusOnTap(this, field)
+                background = ui.shape(R.color.paper, R.color.pos_field_line, 13, 1.5f); setPadding(ui.px(13), 0, ui.px(13), 0); ui.focusOnTap(this, field)
             }
         }
 
@@ -891,7 +891,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
                 addTextChangedListener(afterChange { controller.setQrisRef(it) })
             }
             val refBox = ui.row(reference.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }).apply {
-                background = ui.shape(R.color.paper, R.color.pos_pay_line, 13); setPadding(ui.px(13), 0, ui.px(13), 0); ui.focusOnTap(this, reference)
+                background = ui.shape(R.color.paper, R.color.pos_field_line, 13, 1.5f); setPadding(ui.px(13), 0, ui.px(13), 0); ui.focusOnTap(this, reference)
             }
             val amountBox = moneyBox(qrisMoney, 22) { controller.setQrisAmount(it) }
             verified.apply {
@@ -926,8 +926,10 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
                 addTextChangedListener(afterChange { controller.setCustomerLabel(it) })
             }
             val labelBox = ui.row(labelField.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }).apply {
-                background = ui.shape(R.color.paper, R.color.pos_pay_line, 13); setPadding(ui.px(13), 0, ui.px(13), 0); ui.focusOnTap(this, labelField)
+                background = ui.shape(R.color.paper, R.color.pos_field_line, 13, 1.5f); setPadding(ui.px(13), 0, ui.px(13), 0); ui.focusOnTap(this, labelField)
             }
+            // IME "Berikutnya" from the order label must land in the cash field; default order picked the Tunai tab and scrolled the sheet away.
+            labelField.setOnEditorActionListener { _, _, _ -> (if (qrisFields.visibility == View.VISIBLE) qrisMoney else money).let { it.requestFocus(); true } }
             val labelCol = ui.column(labelTitle, labelBox.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 6) }, labelError.also { it.layoutParams = ui.lp(-1, -2, top = 4) })
             // Methods on their own row (Tunai | QRIS equal width), order label full width on the next row, then the method fields.
             // Short landscape (411dp): methods and order label share one row so cash field + quick amounts fit without scrolling.
@@ -1027,7 +1029,11 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
             // Cash covered: one small line with the change (same rupiah source as the Kembalian box), so it shows even with the keyboard up.
             val giveBack = if (qris || reason.isNotEmpty() || state.tenderedRp == null) "" else PosRules.changeFor(state.tenderedRp!!, due)?.let { "Kembalian ${ui.rupiah(it)}" }.orEmpty()
             footerTotal.text = reason.ifEmpty { giveBack.ifEmpty { summary.text.toString() } }
-            footerTotal.setTextColor(ui.color(if (reason.isNotEmpty()) R.color.pos_attention_text else if (giveBack.isNotEmpty()) R.color.pos_change_text else R.color.muted))
+            // Shortfall = red (error 6.4:1); change = the big green line next to the button (change text 7.1:1, 18sp/900), the rest stays small muted.
+            val shortfall = !qris && state.tenderedRp?.let { it > 0 && it < due } == true
+            footerTotal.setTextColor(ui.color(if (shortfall) R.color.error else if (reason.isNotEmpty()) R.color.pos_attention_text else if (giveBack.isNotEmpty()) R.color.pos_change_text else R.color.muted))
+            val big = shortfall || giveBack.isNotEmpty()
+            footerTotal.textSize = if (big) 18f else 12f; footerTotal.typeface = ui.font(if (big) 900 else 800)
             ui.primaryState(confirm, confirm.isEnabled)
             val key = "$due"
             if (key != presetKey) { presetKey = key; buildPresets(due) }

@@ -128,7 +128,7 @@ class OpeningDialog(private val activity: Activity, private val staffName: Strin
             }
         })
         val money = ui.row(ui.text("Rp", 19, R.color.so_money_sign, 800).also { it.layoutParams = ui.lp(-2, -2, start = 14) }, input.also { it.layoutParams = ui.lp(0, -2, weight = 1f) })
-            .apply { background = ui.shape(R.color.paper, R.color.pos_money_line, 13, 1.5f) }
+            .apply { background = ui.shape(R.color.paper, R.color.pos_field_line, 13, 1.5f) }
         val form = ui.column(
             heading(1, "Hitung uang di laci", "Masukkan nominal tunai yang benar-benar ada."),
             ui.text("Kas awal", 12, R.color.so_label, 700).also { it.layoutParams = ui.lp(-1, -2, top = 14) },

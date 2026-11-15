@@ -236,9 +236,9 @@ class QueuePanel(
         else ui.button("Ke urutan 1", 10, R.color.leaf, R.color.paper, radius = 10, padH = 12, padV = 10) { controller.select(first.order.id) }.apply { minimumHeight = ui.px(48); minimumWidth = ui.px(48) }
         val head = ui.row(left.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, right).apply {
             background = LayerDrawable(arrayOf(ui.shape(R.color.kq_detailhead_bg), ui.shape(R.color.kq_detailhead_line))).apply { setLayerInset(1, 0, ui.px(1000), 0, 0); setLayerHeight(1, 1); setLayerGravity(1, Gravity.BOTTOM); setLayerInset(1, 0, 0, 0, 0) }
-            setPadding(ui.px(if (compact) 11 else 15), ui.px(2), ui.px(if (compact) 11 else 15), ui.px(2)); minimumHeight = ui.px(40)
+            setPadding(ui.px(if (compact) 11 else 15), ui.px(6), ui.px(if (compact) 11 else 15), ui.px(6)); minimumHeight = ui.px(40)   // 6dp air: the 48dp "Ke urutan 1" keeps >=12px from the panel's top edge
         }
-        val groups = ui.column().apply { setPadding(ui.px(if (compact) 11 else 15), 0, ui.px(if (compact) 11 else 15), ui.px(14)) }
+        val groups = ui.column().apply { setPadding(ui.px(if (compact) 11 else 15), 0, ui.px(if (compact) 11 else 15), ui.px(20)) }   // >=16dp under the last card so its buttons clear the footer line
         val addGroups = { entry.groups.forEach { groups.addView(group(entry, it), ui.lp(-1, -2, top = 4).apply { bottomMargin = ui.px(4) }) } }
         if (defer) deferred = deferred + addGroups else addGroups()
         // Light secondary: small text link-button (no outline), the 48dp hit area stays.
@@ -511,7 +511,7 @@ class QueuePanel(
 
     private fun field(hint: String, desc: String, lines: Int = 1) = EditText(activity).apply {
         this.hint = hint; contentDescription = desc; includeFontPadding = false; textSize = ui.sp(14); typeface = ui.font(800)
-        setTextColor(ui.color(R.color.ink)); setHintTextColor(ui.color(R.color.pos_hint)); background = ui.shape(R.color.paper, R.color.pos_optional_line, 12)
+        setTextColor(ui.color(R.color.ink)); setHintTextColor(ui.color(R.color.pos_hint)); background = ui.shape(R.color.paper, R.color.pos_field_line, 12)
         setPadding(ui.px(12), ui.px(10), ui.px(12), ui.px(10)); minimumHeight = ui.px(48)
         if (lines > 1) { minLines = lines; gravity = Gravity.TOP; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE } else { setSingleLine(); inputType = InputType.TYPE_CLASS_TEXT }
         imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
@@ -522,6 +522,11 @@ class QueuePanel(
     /** Footer right-aligned: secondary left, primary right (mockup `.ko-modalactions`). */
     private fun footer(secondary: View?, primary: View): View {
         val error = ui.text("", 12, R.color.error, 700).apply { visibility = View.GONE; setPadding(ui.px(24), 0, ui.px(24), ui.px(8)) }.also { formError = it }
+        // Short landscape: the error shares the button row (a stacked error + 24dp bottom padding left ~40dp of body above the keyboard, fields cut).
+        if (activity.resources.displayMetrics.let { it.heightPixels / it.density < 480f }) {
+            error.setPadding(0, 0, ui.px(8), 0); error.layoutParams = ui.lp(0, -2, weight = 1f)
+            return ui.row(error, *listOfNotNull(secondary, primary).toTypedArray(), gravity = Gravity.CENTER_VERTICAL).apply { setPadding(ui.px(24), ui.px(6), ui.px(24), ui.px(10)) }
+        }
         val actions = ui.row(ui.spacer(), *listOfNotNull(secondary, primary).toTypedArray()).apply { setPadding(ui.px(24), ui.px(8), ui.px(24), ui.px(24)) }
         return ui.column(error, actions)
     }
@@ -547,13 +552,30 @@ class QueuePanel(
         val (amountBox, amount) = ui.moneyInput("Nominal uang masuk")
         val matched = android.widget.CheckBox(activity).apply { text = "Transaksi penerimaan sudah cocok."; textSize = ui.sp(12); typeface = ui.font(400); setTextColor(ui.color(R.color.kq_confirm_text)); minHeight = ui.px(48); minimumHeight = ui.px(48)
             background = ui.shape(R.color.kq_confirm_bg, radius = 12); setPadding(ui.px(10), ui.px(10), ui.px(10), ui.px(10)); buttonTintList = android.content.res.ColorStateList.valueOf(ui.color(R.color.leaf)) }
-        val card = ui.card(ui.modalHeader(ui.text("QRIS · ${order.displayName}", 22, R.color.ink, 900)) { controller.closePopups() },
-            hero.also { it.layoutParams = ui.lp(-1, -2, top = 8) }, notice.also { it.layoutParams = ui.lp(-1, -2, top = 12) },
+        val short = activity.resources.displayMetrics.let { it.heightPixels / it.density < 480f }
+        // Short landscape: code + amount on one row, Referensi | Nominal side by side right under it, so both fields show without scrolling; the hint note drops below the tick.
+        val refCol = ui.column(label("Referensi penerimaan").also { (it.layoutParams as android.widget.LinearLayout.LayoutParams).topMargin = 0 }, reference.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 4) })
+        val amountCol = ui.column(label("Nominal uang masuk").also { (it.layoutParams as android.widget.LinearLayout.LayoutParams).topMargin = 0 }, amountBox.also { it.layoutParams = ui.lp(-1, -2, top = 4); it.minimumHeight = ui.px(48) })
+        if (short) { amount.textSize = ui.sp(22); amount.setPadding(ui.px(11), ui.px(8), ui.px(11), ui.px(8)) }   // 28sp digits in a 48dp box clip the top of the zero
+        val compactHero = ui.row(ui.column(ui.text(order.code, 12, R.color.muted), ui.money(if (paid > 0) "Sisa · sudah diterima ${ui.rupiah(paid)}" else "Total tagihan", 11, R.color.kq_hero_small, 400)).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
+            ui.money(ui.rupiah(order.remainingDueRp.coerceAtLeast(0)), 26, R.color.ink, 900, gravity = Gravity.END, lh = 1.1f).also { it.layoutParams = ui.lp(-2, -2, start = 12) }).apply {
+            background = ui.shape(R.color.kq_made_bg, R.color.kq_hero_line, 17); setPadding(ui.px(18), ui.px(6), ui.px(18), ui.px(6))
+        }
+        val body = if (short) arrayOf(compactHero.also { it.layoutParams = ui.lp(-1, -2, top = 0) },
+            ui.row(refCol.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, amountCol.also { it.layoutParams = ui.lp(0, -2, start = 12, weight = 1f) }, gravity = Gravity.TOP).also { it.layoutParams = ui.lp(-1, -2, top = 8) },
+            matched.also { it.text = "Cocok dengan penerimaan ShopeePay: nominal, waktu, referensi."; it.layoutParams = ui.lp(-1, -2, top = 8) })   // the amber note folds into the tick text on a short screen
+        else arrayOf(hero.also { it.layoutParams = ui.lp(-1, -2, top = 8) }, notice.also { it.layoutParams = ui.lp(-1, -2, top = 12) },
             label("Referensi penerimaan"), reference.also { it.layoutParams = ui.lp(-1, -2, top = 6) },
             label("Nominal uang masuk"), amountBox.also { it.layoutParams = ui.lp(-1, -2, top = 6) },
-            matched.also { it.layoutParams = ui.lp(-1, -2, top = 12) }).apply { setPadding(ui.px(24), ui.px(24), ui.px(24), ui.px(8)); background = null }
+            matched.also { it.layoutParams = ui.lp(-1, -2, top = 12) })
+        val card = ui.card(ui.modalHeader(ui.text("QRIS · ${order.displayName}", 22, R.color.ink, 900)) { controller.closePopups() }, *body).apply { setPadding(ui.px(24), ui.px(if (short) 8 else 24), ui.px(24), ui.px(8)); background = null }   // short: 8dp under the header so fields + tick fit above the footer without a scroll
         ui.focusOnTap(amountBox, amount)
-        val save = primary("Catat penerimaan") { controller.verify(reference.text.toString(), amount.text.toString().filter(Char::isDigit).toLongOrNull() ?: 0L, matched.isChecked) }
+        val save = primary("Catat penerimaan") {
+            val amountRp = amount.text.toString().filter(Char::isDigit).toLongOrNull() ?: 0L
+            controller.verify(reference.text.toString(), amountRp, matched.isChecked)
+            // The server-side/validation error sits in the footer: bring the offending field into view.
+            when { reference.text.isBlank() -> ui.reveal(reference); amountRp == 0L -> ui.reveal(amount); !matched.isChecked -> ui.reveal(matched); else -> {} }
+        }
         val missing = outline("Tidak ditemukan") { controller.claimMissing() }
         return ui.dialog(card, 520, pinned = footer(missing, save)).apply { setOnCancelListener { controller.closePopups() } }
     }
@@ -699,7 +721,7 @@ class QueuePanel(
     private fun problemDialog(state: QueueState): Dialog {
         val field = EditText(activity).apply {
             hint = "Item yang bermasalah dan pilihan pelanggan"; minLines = 3; gravity = Gravity.TOP; textSize = ui.sp(14); setTextColor(ui.color(R.color.ink)); setHintTextColor(ui.color(R.color.pos_hint))
-            typeface = ui.font(800); background = ui.shape(R.color.paper, R.color.pos_optional_line, 12); setPadding(ui.px(12), ui.px(10), ui.px(12), ui.px(10))
+            typeface = ui.font(800); background = ui.shape(R.color.paper, R.color.pos_field_line, 12); setPadding(ui.px(12), ui.px(10), ui.px(12), ui.px(10))
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE; contentDescription = "Masalah"
         }
         val warn = ui.row(ui.icon(R.drawable.ic_user_round_cog, R.color.pos_attention_text, 17), ui.text("Panggil admin untuk koreksi item atau pembayaran.", 12, R.color.pos_attention_text).also { it.layoutParams = ui.lp(0, -2, start = 8, weight = 1f) }).apply {

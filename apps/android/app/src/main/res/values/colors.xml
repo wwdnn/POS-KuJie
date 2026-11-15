@@ -332,6 +332,7 @@
     <color name="menu_art_drink_bg">#E7EDDA</color>
     <color name="menu_art_drink_icon">#63804A</color>
     <color name="pos_pay_label">#326530</color>
+    <color name="pos_field_line">#6B8F5E</color>
     <color name="pos_pay_line">#9DBF8A</color>
     <color name="pos_pay_box_line">#C5D9AF</color>
     <color name="pos_pay_box_bg">#F3F8EC</color>

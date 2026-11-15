@@ -182,9 +182,9 @@ class SessionDialogs(private val activity: Activity, private val onClosing: () -
             }
         })
         val money = ui.row(
-            ui.text("Rp", 19, R.color.pos_money_line, 800).also { it.layoutParams = ui.lp(-2, -2, start = 14) },
+            ui.text("Rp", 19, R.color.so_money_sign, 800).also { it.layoutParams = ui.lp(-2, -2, start = 14) },
             input.also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
-        ).apply { background = ui.shape(R.color.paper, R.color.pos_money_line, 13) }
+        ).apply { background = ui.shape(R.color.paper, R.color.pos_field_line, 13, 1.5f) }
         val checks = ui.column(
             check("Pesanan baru dihentikan", true),
             check(if (blockers.isNotEmpty()) "${blockers.size} pesanan masih aktif" else "Tidak ada pesanan aktif", blockers.isEmpty()).also { it.layoutParams = ui.lp(-1, -2, top = 7) },

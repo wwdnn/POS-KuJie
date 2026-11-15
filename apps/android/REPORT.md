@@ -676,3 +676,29 @@ Screenshot: `~/.hermes/cache/scratch/redesignV1/` (di luar repo). Build 9cca6de.
 | V5 performa | SEBAGIAN/tidak membaik. Cold open Antrean, harness E1 cold.py (max frame per run, 8 run): 150.6..173.5 ms, median 166.4, worst 173.5 (sebelum E3 ~150-171). Kriteria "frame pertama >=9"? Total frame 15 per run, jank 66-80%. Pengukuran lain (FrameCompleted-IntendedVsync, 5 run): frame pertama 21-24 ms, p50 51-53 ms, worst 116-118 ms. | perf.py, cold_v1.json |
 
 Data uji dibuat: P-00046 (A-16, lunas, siap diserahkan, tidak diantar), P-00047 (batal). P-00044 sekarang dibuat 1/6. Font_scale 1.0, tetap login.
+
+## Redesign V2 (dialog + keyboard)
+Bukti: `~/.hermes/cache/scratch/redesignV2/` (di luar repo). 1080x2400 landscape, Gboard split, font_scale 1.0 (1.3 hanya dipakai saat uji, dikembalikan 1.0).
+Kode: `QueuePanel.kt` (Periksa QRIS, panel detail), `PosPanel.kt` (Bayar), `PosViews.kt` (`reveal`, digits-only, warna garis), `ImageSizing.kt` (`LABEL_GAP_DP` 8 -> 14), `colors.xml` (`pos_field_line` #6B8F5E), Opening/Quarantine/SessionDialogs (garis field).
+
+### Empat cacat V1
+| # | Sebelum | Sesudah | Status |
+|---|---|---|---|
+| 1 QRIS | Referensi/Nominal di bawah lipatan; error tanpa field | Layar pendek: hero satu baris, Referensi \| Nominal berdampingan, centang + catatan menyatu. Tanpa keyboard: semua terlihat tanpa scroll (`q_qris.png`). Keyboard: label+kedua field utuh, jarak label ke tepi atas dialog ~40px (`q2_kb3.png`). Error berbagi baris dengan tombol. Validasi: field teks di-scroll/fokus; centang -> keyboard ditutup, dialog melebar, centang + error terlihat (`q4_err2.png`) | TERVERIFIKASI (cek ulang: centang baru tampak setelah ketuk kedua; ketukan pertama menutup keyboard) |
+| 2 Panel Antrean | isi berhenti y=852 di garis footer; tombol 5px dari tepi | padding atas baris tombol 2->6dp (Ke urutan 1: header 443, tombol 456 = ~13px), padding bawah 14->20dp | SEBAGIAN: atas terukur 13px (`qp2.png`); bawah belum dibuktikan dengan tombol 'Sudah diantar'/'Tandai 1' (tidak ada data berstatus itu) |
+| 3 Bayar | kembalian kecil; IME 'SIsi'; border pudar | kembalian/kurang 18sp/900 di footer (hijau / merah `error`); digits-only (`DigitsKeyListener`), garis `pos_field_line` 1.5dp; IME Enter dari Nomor meja pindah ke Uang diterima | SEBAGIAN: kembalian Rp28.000 besar terlihat (`k3.png`); digits-only terbukti ('1.5-' -> hanya 1 dan 5, `k4.png`); IME tetap berlabel 'SIsi' pada Gboard (imeOptions 0x10000006 = actionNext; label ditentukan Gboard, bukan app; actionLabel null); kontras garis #6B8F5E vs putih belum dihitung dengan cr.py |
+| 4 Kas 1.3 | label 'Referensi' top=63 | `LABEL_GAP_DP` 14 | GAGAL/belum terbukti: pengujian ulang dialog Kas gagal dibuka otomatis pada akhir sesi; screenshot `f13_kas3.png` masih jarak label ~10-12px |
+
+### Tabel dialog (a teks, b label, c field-footer>=12, d label>=12 dari atas, e footer, f heading, g kontras tombol, h tanpa keyboard)
+Hanya yang benar-benar dilihat tercantum TERVERIFIKASI; sisanya BELUM DIUJI (waktu habis), bukan lulus.
+| Dialog | a | b | c | d | e | f | g | h |
+|---|---|---|---|---|---|---|---|---|
+| Bayar (Nomor meja + Uang diterima) | OK | OK | OK | 14px (`k3.png`, perlu 12) | OK | - | tidak diukur | OK (`by0.png` dicek vision; fokus awal ke Nomor meja) |
+| Bayar 1.3 | label atas terpotong (`f13_pay1.png`) | GAGAL | - | GAGAL | OK | - | - | field dipotong sebagian |
+| Periksa QRIS | OK | OK | OK | ~40px | OK | - | tidak diukur | OK |
+| Kas 1.3 | OK | OK | - | ~10px (kurang) | OK | - | - | - |
+| Kategori, grup opsi, Refund, Catat masalah, Pembayaran ganda, Koreksi admin, Pencarian POS, form menu, catatan POS, jumlah POS | BELUM DIUJI | | | | | | | |
+
+### Catatan
+- Bayar 1.3: label 'Nomor meja/Uang diterima' terpotong ~separuh saat keyboard terbuka; belum diperbaiki.
+- Gate: lihat bagian akhir pesan kerja (rc dicatat di ringkasan).
