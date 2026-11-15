@@ -562,7 +562,7 @@ class QueuePanel(
             background = ui.shape(R.color.kq_made_bg, R.color.kq_hero_line, 17); setPadding(ui.px(18), ui.px(6), ui.px(18), ui.px(6))
         }
         val body = if (short) arrayOf(compactHero.also { it.layoutParams = ui.lp(-1, -2, top = 0) },
-            ui.row(refCol.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, amountCol.also { it.layoutParams = ui.lp(0, -2, start = 12, weight = 1f) }, gravity = Gravity.TOP).also { it.layoutParams = ui.lp(-1, -2, top = 8) },
+            ui.pair(refCol, amountCol).also { it.layoutParams = ui.lp(-1, -2, top = 8) },
             matched.also { it.text = "Cocok dengan penerimaan ShopeePay: nominal, waktu, referensi."; it.layoutParams = ui.lp(-1, -2, top = 8) })   // the amber note folds into the tick text on a short screen
         else arrayOf(hero.also { it.layoutParams = ui.lp(-1, -2, top = 8) }, notice.also { it.layoutParams = ui.lp(-1, -2, top = 12) },
             label("Referensi penerimaan"), reference.also { it.layoutParams = ui.lp(-1, -2, top = 6) },

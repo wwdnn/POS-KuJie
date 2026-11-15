@@ -885,7 +885,8 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
             }
             reference.apply {
                 setSingleLine(); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS; background = null; hint = "SP-241026-001"
-                imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_NEXT
+                imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+                setOnEditorActionListener { v, _, _ -> v.clearFocus(); (v.context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(v.windowToken, 0); true }
                 textSize = ui.sp(14); setTextColor(ui.color(R.color.pos_pay_label)); setHintTextColor(ui.color(R.color.pos_hint)); typeface = ui.font(800)
                 contentDescription = "Referensi penerimaan"
                 addTextChangedListener(afterChange { controller.setQrisRef(it) })
@@ -894,6 +895,9 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
                 background = ui.shape(R.color.paper, R.color.pos_field_line, 13, 1.5f); setPadding(ui.px(13), 0, ui.px(13), 0); ui.focusOnTap(this, reference)
             }
             val amountBox = moneyBox(qrisMoney, 22) { controller.setQrisAmount(it) }
+            // Nominal then Referensi: Next from the amount (Done only on the last field).
+            qrisMoney.imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI or android.view.inputmethod.EditorInfo.IME_ACTION_NEXT
+            qrisMoney.setOnEditorActionListener { _, _, _ -> reference.requestFocus(); true }
             verified.apply {
                 text = "Penerimaan sudah saya cocokkan."; textSize = ui.sp(12); setTextColor(ui.color(R.color.pos_attention_text)); typeface = ui.font(400)
                 buttonTintList = android.content.res.ColorStateList.valueOf(ui.color(R.color.leaf)); minimumHeight = ui.px(48)
@@ -935,7 +939,8 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
             // Short landscape (411dp): methods and order label share one row so cash field + quick amounts fit without scrolling.
             // Short landscape: Nomor meja and Uang diterima sit side by side at the very top, so with the keyboard open both (label + field) stay in the small viewport.
             if (shortScreen) moneyCol = ui.column(ui.text("Uang diterima", 12, R.color.ink, 800), field.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 6) })
-            val top = if (shortScreen) ui.column(
+            val top = if (shortScreen && ui.dense) ui.column(labelCol.also { it.layoutParams = ui.lp(-1, -2) }, moneyCol!!.also { it.layoutParams = ui.lp(-1, -2, top = 10) }, methods.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 10) })
+            else if (shortScreen) ui.column(
                 ui.row(labelCol.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, moneyCol!!.also { it.layoutParams = ui.lp(0, -2, start = 12, weight = 1f) }, gravity = Gravity.TOP).also { it.layoutParams = ui.lp(-1, -2) },
                 methods.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 10) })
             else ui.column(methods.also { it.layoutParams = ui.lp(-1, -2) }, labelCol.also { it.layoutParams = ui.lp(-1, -2, top = 10) })
@@ -966,7 +971,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
                 ui.column(footerTitle.also { it.layoutParams = ui.lp(-2, -2) }, footerTotal.also { it.layoutParams = ui.lp(-2, -2) }).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
                 confirm.also { it.layoutParams = ui.lp(-2, ui.px(48)) }, gravity = Gravity.END or Gravity.CENTER_VERTICAL,
             ).apply { setPadding(ui.px(22), ui.px(4), ui.px(22), ui.px(8)) }
-            dialog = ui.dialog(content, 710, pinned = footer).apply { setOnCancelListener { controller.closePay() } }
+            dialog = ui.dialog(content, 710, pinned = footer, ime = false).apply { setOnCancelListener { controller.closePay() } }
         }
 
         fun refresh(state: PosState) {

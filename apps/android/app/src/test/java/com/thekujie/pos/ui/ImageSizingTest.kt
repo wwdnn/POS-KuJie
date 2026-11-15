@@ -77,4 +77,21 @@ class ImageSizingTest {
         assertEquals(2, ImageSizing.fitLines(3, 3, 100, 40))    // squeezed: 2 rows fit
         assertEquals(1, ImageSizing.fitLines(3, 3, 10, 40))     // never below 1
     }
+    @Test fun denseModeRules() {
+        assertEquals(false, ImageSizing.dense(1.0f, 411f))      // phone landscape, one row: 107dp left >= 72
+        assertEquals(true, ImageSizing.dense(1.3f, 411f))       // large font alone forces one column
+        assertEquals(true, ImageSizing.dense(1.0f, 411f, 2))    // two rows need 144dp > 107
+        assertEquals(false, ImageSizing.dense(1.0f, 800f, 3))   // tablet: roomy
+        assertEquals(true, ImageSizing.dense(1.0f, 300f))       // tiny screen: 300-304 < 72
+    }
+    @Test fun headerNeverHalfCut() {
+        assertEquals(120, ImageSizing.headerHeight(400, 120, 90, 150))   // room: natural
+        assertEquals(90, ImageSizing.headerHeight(245, 120, 90, 150))    // one line keeps the body
+        assertEquals(0, ImageSizing.headerHeight(200, 120, 90, 150))     // hidden, not cut
+        assertEquals(60, ImageSizing.headerHeight(215, 60, 90, 150))     // natural already under one line
+    }
+    @Test fun minBodyScalesWithFont() {
+        assertEquals(((17f + 55f) * 1f + 14f + 12f).times(2.625f).toInt(), ImageSizing.minBodyPx(2.625f, 1f))
+        assert(ImageSizing.minBodyPx(2.625f, 1.3f) > ImageSizing.minBodyPx(2.625f, 1f))
+    }
 }

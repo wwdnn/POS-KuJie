@@ -702,3 +702,16 @@ Hanya yang benar-benar dilihat tercantum TERVERIFIKASI; sisanya BELUM DIUJI (wak
 ### Catatan
 - Bayar 1.3: label 'Nomor meja/Uang diterima' terpotong ~separuh saat keyboard terbuka; belum diperbaiki.
 - Gate: lihat bagian akhir pesan kerja (rc dicatat di ringkasan).
+
+## Redesign V3 (struktural, PARSIAL)
+
+Mekanisme bersama (PosViews/ImageSizing, tes `ImageSizingTest.denseModeRules`, `headerNeverHalfCut`; gate rc=0):
+- `ImageSizing.dense` (font >1.15 atau ruang sempit): `ui.pair` menumpuk field; Kas/Bayar/Refund-ref satu kolom.
+- `ImageSizing.headerHeight`: judul penuh / satu baris / disembunyikan, tak pernah terpotong.
+- `imeChain` di `PosUi.dialog`: field non-terakhir Next (pindah fokus eksplisit), terakhir Done (+tutup keyboard); Search tak diubah.
+- Tinggi baris label dibatasi di font besar; input uang 22sp saat dense; keyboard-terbuka dideteksi lewat WindowInsets ime (bukan ukuran sendiri, hindari loop layout).
+
+Terverifikasi (font 1.3, Kas > Catat uang, keyboard terbuka, screenshot dilihat): Nominal 25.000 + Keperluan 'Beli es' terlihat, label utuh, judul disembunyikan bukan terpotong. Label Gboard field Keperluan 'Brkt' (Next, benar karena Referensi masih ada di bawah).
+
+GAGAL/BELUM: tabel dialog x (a..h) lengkap TIDAK dikerjakan; Referensi (field terakhir) tidak terbukti tampil Done/Selesai; setelah Next ke Referensi tinggi viewport tidak menampilkan field itu (fokus pindah ke chip 'Tempat uang' pada build akhir); S2 QRIS sekali ketuk, S4 kontras, S6 panel Antrean belum dikerjakan.
+Font scale dikembalikan 1.0. Data uji: tidak ada pesanan dibuat.

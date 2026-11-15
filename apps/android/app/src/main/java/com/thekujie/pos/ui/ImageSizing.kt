@@ -63,6 +63,33 @@ object ImageSizing {
         maxOf(1, minOf(maxOf(minLines, maxLines), if (lineHeight <= 0) 1 else avail / lineHeight))
     /** Edit-form photo box: 4:3-ish, never above ~35% of the screen height, 90..150dp. */
     fun photoBoxDp(screenDp: Float): Int = (screenDp * 0.35f).toInt().coerceIn(90, 150)
+    /**
+     * Dense dialog mode: too little room for side-by-side field pairs. True when the system font is larger than ~1.15, or when the screen minus an
+     * assumed keyboard ([IME_DP]) and footer ([FOOTER_DP]) cannot hold [rows] label+field rows scaled by [fontScale].
+     */
+    fun dense(fontScale: Float, screenDp: Float, rows: Int = 1): Boolean =
+        fontScale > 1.15f || screenDp - IME_DP - FOOTER_DP < rows * ROW_DP * fontScale
+    /** Header height to use: natural when the body keeps [minBody], else one title line when that keeps it, else 0 (hidden, never half cut). */
+    fun headerHeight(room: Int, natural: Int, oneLine: Int, minBody: Int): Int = when {
+        room - natural >= minBody -> natural
+        room - minOf(natural, oneLine) >= minBody -> minOf(natural, oneLine)
+        else -> 0
+    }
+    /** Smallest body that shows one label + field with [GAP_TOP_DP] above and [AIR_DP] below, at [fontScale]. */
+    fun minBodyPx(density: Float, fontScale: Float): Int = ((LABEL_DP + FIELD_DP) * fontScale + GAP_TOP_DP + AIR_DP).times(density).toInt()
+    /** Scroll offset for a view that is not an EditText (tick box): whole view visible with [gap] above and [air] below. */
+    fun viewScroll(current: Int, top: Int, bottom: Int, port: Int, maxScroll: Int, gap: Int, air: Int): Int =
+        focusScroll(current, top, bottom, port, maxScroll, gap, air)
+    /** Line-height ratio for text: a large system font keeps rows from ballooning (1.5 -> 1.25 above 1.15x). */
+    fun lineRatio(ratio: Float, fontScale: Float): Float = if (fontScale > 1.15f) minOf(ratio, 1.25f) else ratio
+    /** Vertical padding of a pinned footer row when the keyboard leaves a short window: 5dp, 2dp at large fonts (button keeps its 48dp). */
+    fun tightFooterPadDp(fontScale: Float): Float = if (fontScale > 1.15f) 2f else 5f
+    const val IME_DP = 240f
+    const val FOOTER_DP = 64f
+    const val ROW_DP = 72f
+    const val LABEL_DP = 17f
+    const val FIELD_DP = 55f
+    const val GAP_TOP_DP = 14f
     const val PAD_DP = 6
     const val MIN_PHOTO_AREA_DP = 130f
     const val TEXT_DP = 48

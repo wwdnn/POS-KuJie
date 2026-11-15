@@ -56,7 +56,7 @@ class PosUi(val context: Context) {
         text = value; textSize = sp(size); setTextColor(color(color)); this.gravity = gravity
         typeface = font(weight)
         includeFontPadding = false
-        if (Build.VERSION.SDK_INT >= 28) lineHeight = px(size.toFloat() * lh)
+        if (Build.VERSION.SDK_INT >= 28) lineHeight = px(size.toFloat() * ImageSizing.lineRatio(lh, context.resources.configuration.fontScale))
     }
 
     /** Money text: one line, shrinks to fit (down to 60% of [size]) instead of wrapping. */
@@ -91,6 +91,14 @@ class PosUi(val context: Context) {
     fun row(vararg children: View, gravity: Int = Gravity.CENTER_VERTICAL) = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL; this.gravity = gravity; children.forEach(::addView)
     }
+
+    /** Dense dialog mode (large font or too little room): fields stack in one column instead of side by side. Pure rule: [ImageSizing.dense]. */
+    val dense: Boolean get() = context.resources.displayMetrics.let { ImageSizing.dense(context.resources.configuration.fontScale, it.heightPixels / it.density) }
+
+        /** Two fields side by side, stacked when [dense]. */
+    fun pair(first: View, second: View, gapDp: Int = 12): LinearLayout =
+        if (dense) column(first.also { it.layoutParams = lp(-1, -2) }, second.also { it.layoutParams = lp(-1, -2, top = gapDp) })
+        else row(first.also { it.layoutParams = lp(0, -2, weight = 1f) }, second.also { it.layoutParams = lp(0, -2, start = gapDp, weight = 1f) }, gravity = Gravity.TOP)
 
     fun column(vararg children: View) = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; children.forEach(::addView) }
 
@@ -181,7 +189,7 @@ class PosUi(val context: Context) {
      * Dialog frame: fixed header (a leading [modalHeader] is lifted out of [content]), scrolling body, sticky [pinned] footer.
      * Total height is clamped to the window frame (screen minus keyboard under adjustResize) so the footer never leaves the screen.
      */
-    fun dialog(content: View, widthDp: Int, scroll: Boolean = true, pinned: View? = null): Dialog = Dialog(context).apply {
+    fun dialog(content: View, widthDp: Int, scroll: Boolean = true, pinned: View? = null, ime: Boolean = true): Dialog = Dialog(context).apply {
         requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
         var header: View? = null
         (content as? ViewGroup)?.let { g ->
@@ -213,7 +221,7 @@ class PosUi(val context: Context) {
             }
         }.apply { isVerticalScrollBarEnabled = true; scrollBarStyle = View.SCROLLBARS_OUTSIDE_OVERLAY; isVerticalFadingEdgeEnabled = false; addView(content) } else content
         val footer = (pinned ?: lifted)?.let { column(View(context).apply { setBackgroundColor(color(R.color.pos_cart_line)) }.also { v -> v.layoutParams = lp(-1, 1) }, it) }
-        setContentView(DialogFrame(context, header, body, footer, px(4), px(64)).apply {
+        setContentView(DialogFrame(context, header, body, footer, px(4), ImageSizing.minBodyPx(density, context.resources.configuration.fontScale)).apply {
             background = shape(R.color.paper, radius = 25); outlineProvider = roundOutline(25); clipToOutline = true
         })
         window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
@@ -226,6 +234,37 @@ class PosUi(val context: Context) {
         setCanceledOnTouchOutside(false)
         noExtractUi(content)
         (pinned ?: lifted)?.let(::noExtractUi)
+        if (ime) imeChain(content, (pinned ?: lifted))
+    }
+
+    /** Shared IME rule: every field but the last asks Next, the last asks Done (check mark / "Selesai") and closes the keyboard; Search keeps its own action. */
+    private fun imeChain(vararg roots: View?) {
+        val fields = ArrayList<EditText>()
+        fun walk(v: View?) { if (v is EditText) fields.add(v) else (v as? ViewGroup)?.let { g -> for (i in 0 until g.childCount) walk(g.getChildAt(i)) } }
+        roots.forEach(::walk)
+        // Next must land on the next field, not on a clickable chip/tick the focus search would find first.
+        fields.forEach { if (it.id == View.NO_ID) it.id = View.generateViewId() }
+        fields.forEachIndexed { i, f -> if (i < fields.lastIndex) f.nextFocusForwardId = fields[i + 1].id }
+        fields.forEachIndexed { i, f ->
+            val action = f.imeOptions and android.view.inputmethod.EditorInfo.IME_MASK_ACTION
+            if (action == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) return@forEachIndexed
+            val last = i == fields.lastIndex
+            val flags = f.imeOptions and android.view.inputmethod.EditorInfo.IME_MASK_ACTION.inv()
+            f.imeOptions = flags or (if (last) android.view.inputmethod.EditorInfo.IME_ACTION_DONE else android.view.inputmethod.EditorInfo.IME_ACTION_NEXT)
+            if (!last) f.setOnEditorActionListener { _, a, _ -> if (a == android.view.inputmethod.EditorInfo.IME_ACTION_NEXT || a == android.view.inputmethod.EditorInfo.IME_ACTION_UNSPECIFIED) { fields[i + 1].requestFocus(); true } else false }
+            if (last) {
+                // A multi-line field shows Enter, never Done: drop the multi-line input type but keep its wrapping and line range.
+                if (f.inputType and android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0) {
+                    val min = f.minLines; val max = f.maxLines
+                    f.inputType = f.inputType and android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE.inv()
+                    f.setHorizontallyScrolling(false); f.minLines = min; f.maxLines = max
+                }
+                f.setOnEditorActionListener { v, a, _ ->
+                    if (a != android.view.inputmethod.EditorInfo.IME_ACTION_DONE && a != android.view.inputmethod.EditorInfo.IME_ACTION_UNSPECIFIED) false
+                    else { v.clearFocus(); (context.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(v.windowToken, 0); true }
+                }
+            }
+        }
     }
 
     /** Right-aligned action row for a dialog footer: secondary first (left), primary last (right), 8dp apart. */
@@ -243,6 +282,10 @@ class PosUi(val context: Context) {
     /** ScrollView that keeps the focused field whole, its label visible above it (>=LABEL_GAP_DP from the top edge) and air below. */
     private open inner class SettleScroll(context: Context) : ScrollView(context) {
         private val original = java.util.WeakHashMap<EditText, IntArray>()
+        // Shared rule: any focus move (Next key, tap) settles the new field with its label, not only layout changes.
+        private val onFocus = android.view.ViewTreeObserver.OnGlobalFocusChangeListener { _, now -> if (now is EditText && generateSequence(now.parent) { it.parent }.any { it === this }) { postDelayed({ settle(now) }, 60); postDelayed({ settle(now) }, 260) } }
+        override fun onAttachedToWindow() { super.onAttachedToWindow(); viewTreeObserver.addOnGlobalFocusChangeListener(onFocus) }
+        override fun onDetachedFromWindow() { viewTreeObserver.removeOnGlobalFocusChangeListener(onFocus); super.onDetachedFromWindow() }
         fun settle(f: EditText) {
             val c = getChildAt(0) ?: return
             val port = height - paddingTop - paddingBottom
@@ -293,20 +336,20 @@ class PosUi(val context: Context) {
             footer?.let {
                 // Keyboard up on a short landscape screen: drop the footer's vertical padding (button keeps its 48dp hit area) so the focused field keeps room.
                 val d = resources.displayMetrics.density
-                val tight = max < (300 * d).toInt()  // ponytail: threshold fixed at 300dp; derive from font scale if a phone needs it
+                val tight = Build.VERSION.SDK_INT >= 30 && (rootView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true)  // IME visibility is independent of our own padding: no layout feedback loop
                 // Keyboard up: the status-bar air above the dialog drops 12dp -> 4dp so label + field keep >=12px each side inside the body.
                 rootView.let { r -> val top = ((if (tight) 4 else 12) * d).toInt(); if (r.paddingTop != top) r.post { r.setPadding(0, top, 0, r.paddingBottom) } }
                 (it as? ViewGroup)?.let { f -> val row = f.getChildAt(f.childCount - 1)
                     if (footerPad == null) footerPad = intArrayOf(row.paddingTop, row.paddingBottom)
-                    row.setPadding(row.paddingLeft, if (tight) (5 * d).toInt() else footerPad!![0], row.paddingRight, if (tight) (5 * d).toInt() else footerPad!![1]) }
+                    row.setPadding(row.paddingLeft, if (tight) (ImageSizing.tightFooterPadDp(resources.configuration.fontScale) * d).toInt() else footerPad!![0], row.paddingRight, if (tight) (ImageSizing.tightFooterPadDp(resources.configuration.fontScale) * d).toInt() else footerPad!![1]) }
                 it.measure(cw, MeasureSpec.makeMeasureSpec(maxOf(0, max), MeasureSpec.AT_MOST)); used += it.measuredHeight
             }
             header?.let {
                 it.measure(cw, MeasureSpec.makeMeasureSpec(maxOf(0, max - used), MeasureSpec.AT_MOST))
-                // Keyboard up on a short phone: shrink the header to one title line (close button stays, clipped) so the body keeps room and the title stays visible.
-                if (max - used - it.measuredHeight < minBody) it.measure(cw, MeasureSpec.makeMeasureSpec(minOf(it.measuredHeight, (34 * resources.displayMetrics.density).toInt()), MeasureSpec.EXACTLY))
-                // Still no room for the body (landscape keyboard): drop the header so the focused field stays visible.
-                if (max - used - it.measuredHeight < minBody) it.measure(cw, MeasureSpec.makeMeasureSpec(0, MeasureSpec.EXACTLY))
+                val natural = it.measuredHeight
+                // Pure rule: full header, one title line, or hidden: a heading is never left half cut.
+                val h = ImageSizing.headerHeight(max - used, natural, (34 * resources.displayMetrics.density).toInt(), minBody)
+                if (h != natural) it.measure(cw, MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
                 used += it.measuredHeight
             }
             body.measure(cw, MeasureSpec.makeMeasureSpec(maxOf(0, max - used), MeasureSpec.AT_MOST))
@@ -332,8 +375,8 @@ class PosUi(val context: Context) {
     /** Mockup `.kc-moneyinput`: "Rp" sign + 28sp digits grouped with dots as typed. */
     fun moneyInput(description: String, onChange: () -> Unit = {}): Pair<View, EditText> {
         val input = EditText(context).apply {
-            hint = "0"; setSingleLine(); includeFontPadding = false; background = null; setPadding(px(11), px(12), px(11), px(12))
-            textSize = sp(28); typeface = font(400); setTextColor(color(R.color.ink)); setHintTextColor(color(R.color.pos_hint))
+            hint = "0"; setSingleLine(); includeFontPadding = false; background = null; setPadding(px(11), px(if (dense) 8 else 12), px(11), px(if (dense) 8 else 12))
+            textSize = sp(if (dense) 22 else 28); typeface = font(400); setTextColor(color(R.color.ink)); setHintTextColor(color(R.color.pos_hint))
             keyListener = android.text.method.DigitsKeyListener.getInstance("0123456789"); contentDescription = description
             imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
         }

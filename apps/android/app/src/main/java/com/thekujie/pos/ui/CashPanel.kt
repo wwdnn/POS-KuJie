@@ -358,7 +358,7 @@ class CashPanel(private val activity: Activity, private val controller: CashCont
         val amountBox = ui.column(label("Nominal", 0), moneyBox.also { it.layoutParams = ui.lp(-1, ui.px(52), top = 6) })
         val purposeBox = ui.column(label(if (transfer) "Keperluan pemindahan" else "Keperluan", 0), purposeField.also { it.layoutParams = ui.lp(-1, ui.px(48), top = 6) })
         val by = ui.text("Dicatat oleh $name · $role", 11, R.color.muted)
-        val wide = activity.resources.displayMetrics.let { minOf(760f, it.widthPixels / it.density * 0.94f) } >= 640f
+        val wide = activity.resources.displayMetrics.let { minOf(760f, it.widthPixels / it.density * 0.94f) } >= 640f && !ui.dense
         // Wide: two grid rows so Referensi and Keperluan share one top line (labels and fields align).
         val body: View = if (wide) ui.column(
             ui.row(where.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, amountBox.also { it.layoutParams = ui.lp(0, -2, start = 18, weight = 1f) }, gravity = Gravity.TOP),
