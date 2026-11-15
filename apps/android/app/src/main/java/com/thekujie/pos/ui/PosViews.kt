@@ -305,13 +305,14 @@ class PosUi(val context: Context) {
         val k = ImageSizing.scrollHint(realBottom(c), port, sv.scrollY, fade)  // bottom padding and empty error lines are air, not content
         if (k <= 0f) return
         val bottom = sv.scrollY + sv.height.toFloat(); val top = bottom - fade
-        hintPaint.shader = android.graphics.LinearGradient(0f, top, 0f, bottom, 0x00203C2C, ((0x50 * k).toInt() shl 24) or 0x203C2C, android.graphics.Shader.TileMode.CLAMP)
+        hintPaint.shader = android.graphics.LinearGradient(0f, top, 0f, bottom, 0x00203C2C, ((0x8C * k).toInt() shl 24) or 0x203C2C, android.graphics.Shader.TileMode.CLAMP)
         canvas.drawRect(0f, top, sv.width.toFloat(), bottom, hintPaint)
     }
 
     /** ScrollView that keeps the focused field whole, its label visible above it (>=LABEL_GAP_DP from the top edge) and air below. */
     private open inner class SettleScroll(context: Context) : ScrollView(context) {
         private val original = java.util.WeakHashMap<EditText, IntArray>()
+        private val hiddenTitles = java.util.WeakHashMap<View, Int>()
         // Shared rule: any focus move (Next key, tap) settles the new field with its label, not only layout changes.
         private val onFocus = android.view.ViewTreeObserver.OnGlobalFocusChangeListener { _, now -> if (now is EditText && generateSequence(now.parent) { it.parent }.any { it === this }) { postDelayed({ settle(now) }, 60); postDelayed({ settle(now) }, 260) } }
         override fun dispatchDraw(canvas: android.graphics.Canvas) { super.dispatchDraw(canvas); drawScrollHint(this, canvas) }
@@ -324,6 +325,8 @@ class PosUi(val context: Context) {
             // Multi-line field taller than the viewport minus its label: cap its lines while the keyboard squeezes the dialog, restore afterwards.
             if (f.minLines > 1 || (f.maxLines in 2..20) || original.containsKey(f)) {
                 val o = original.getOrPut(f) { intArrayOf(f.minLines, f.maxLines) }
+                // A wrapped hint ignores maxLines unless the field ellipsizes (TextView.getDesiredHeight caps the hint layout only then): without it a 2-line hint kept a 1-line field 183px tall.
+                if (f.ellipsize == null) f.ellipsize = android.text.TextUtils.TruncateAt.END
                 val lines = ImageSizing.fitLines(o[0], o[1], port - px(44) - px(ImageSizing.LABEL_GAP_DP + ImageSizing.AIR_DP) - f.compoundPaddingTop - f.compoundPaddingBottom, f.lineHeight)
                 val min = minOf(o[0], lines)
                 if (f.minLines != min || f.maxLines != lines) { f.minLines = min; f.maxLines = lines; f.requestLayout(); c.requestLayout(); requestLayout(); f.post { settle(f) } }
@@ -341,6 +344,10 @@ class PosUi(val context: Context) {
                     if (gp != null && isLabel(gp) && gp.visibility == View.VISIBLE) {
                         val t = android.graphics.Rect(0, 0, gp.width, gp.height); offsetDescendantRectToMyCoords(gp, t)
                         if (r.bottom - t.top + px(ImageSizing.LABEL_GAP_DP + ImageSizing.AIR_DP) <= port) labelTop = t.top
+                        // Shared rule: a section title that cannot come along (keyboard squeeze) is hidden, never left half cut above the label; it returns when the room does.
+                        else if (gp is android.widget.TextView && gp !is EditText) { hiddenTitles[gp] = gp.height + ((gp.layoutParams as? ViewGroup.MarginLayoutParams)?.let { it.topMargin + it.bottomMargin } ?: 0); gp.visibility = View.GONE; c.requestLayout(); post { settle(f) }; return }
+                    } else if (gp != null && gp.visibility == View.GONE && hiddenTitles.containsKey(gp) && r.bottom - labelTop + hiddenTitles[gp]!! + px(ImageSizing.LABEL_GAP_DP + ImageSizing.AIR_DP) <= port) {
+                        hiddenTitles.remove(gp); gp.visibility = View.VISIBLE; c.requestLayout(); post { settle(f) }; return
                     }
                     break
                 }
@@ -372,7 +379,7 @@ class PosUi(val context: Context) {
                 val d = resources.displayMetrics.density
                 val tight = Build.VERSION.SDK_INT >= 30 && (rootView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true)  // IME visibility is independent of our own padding: no layout feedback loop
                 // Keyboard up: the status-bar air above the dialog drops 12dp -> 4dp so label + field keep >=12px each side inside the body.
-                rootView.let { r -> val top = ((if (tight) 4 else 12) * d).toInt(); if (r.paddingTop != top) r.post { r.setPadding(0, top, 0, r.paddingBottom) } }
+                rootView.let { r -> val top = ((if (tight) 3 else 12) * d).toInt(); val bot = ((if (tight) 1 else 6) * d).toInt(); if (r.paddingTop != top || r.paddingBottom != bot) r.post { r.setPadding(0, top, 0, bot) } }   // keyboard up: 1dp above it too, so a 1.3x label + 48dp field + footer still keep >=12px each side
                 (it as? ViewGroup)?.let { f -> val row = f.getChildAt(f.childCount - 1)
                     if (footerPad == null) footerPad = intArrayOf(row.paddingTop, row.paddingBottom)
                     row.setPadding(row.paddingLeft, if (tight) (ImageSizing.tightFooterPadDp(resources.configuration.fontScale) * d).toInt() else footerPad!![0], row.paddingRight, if (tight) (ImageSizing.tightFooterPadDp(resources.configuration.fontScale) * d).toInt() else footerPad!![1]) }

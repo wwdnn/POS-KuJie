@@ -436,4 +436,4 @@ Setelah dokumen ini disetujui, `tech-spec.md` menyelesaikan arsitektur, model st
 
 - 6 November 2026: draf pertama disusun dari product spec yang disetujui, audit mockup web, audit mockup Android, dan audit kontrak backend aktual.
 
-- Dialog POS Android: petunjuk scroll (bayangan 16dp di tepi bawah selama ada konten di bawah); tanpa keyboard area scroll berakhir di antara baris; mode padat (font>1.15 atau layar pendek) menaruh field pendek berdampingan.
+- Dialog POS Android: petunjuk scroll (bayangan 16dp di tepi bawah selama ada konten di bawah); tanpa keyboard area scroll berakhir di antara baris; mode padat (font>1.15 atau layar pendek) menaruh field pendek berdampingan. Keranjang POS pada font>1.15 memakai label "Ubah" agar stepper jumlah tak terpotong; judul seksi yang tak muat saat keyboard terbuka disembunyikan utuh.

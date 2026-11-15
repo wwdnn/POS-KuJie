@@ -765,8 +765,8 @@ Perbaikan V4: Pembayaran ganda (HistoryPanel.kt) dan Periksa QRIS (QueuePanel.kt
 | Garis field #6B8F5E / putih | 3.67 | >=3 | ya |
 | Tombol utama aktif putih / #327A32 | 5.30 | >=4.5 | ya |
 | Tombol utama nonaktif #203C2C / #B9D3A8 | 7.42 | >=4.5 | ya |
-| Error #A43825 / putih | belum dihitung | >=4.5 | BELUM DIUJI |
-| Teks banner | belum dihitung | >=4.5 | BELUM DIUJI |
+| Error #A43825 / putih | 6.62 (dihitung di V6) | >=4.5 | ya |
+| Teks banner | 5.85 / 6.60 (dihitung di V6) | >=4.5 | ya |
 
 ## Redesign V5
 
@@ -788,8 +788,60 @@ Mekanisme bersama (PosViews.kt DialogFrame/SettleScroll, ImageSizing.kt):
 | Form menu baru | 1.3 | tanpa / dengan | LULUS (Nama\|Harga berdampingan) |
 | Jumlah / opsi POS | 1.3 | tanpa / dengan | LULUS |
 | Pencarian POS | 1.3 | dengan | LULUS |
-| Catatan POS | 1.3 | dengan | GAGAL: label "Catatan (opsional)" terpotong atas; field catatan tetap 183px walau minLines/maxLines 1 (penyebab belum ketemu) |
+| Catatan POS | 1.3 | dengan | GAGAL di V5; akar ketemu dan diperbaiki di V6 (lihat V6) |
 | Kas 1.0 dengan keyboard; Bayar 1.0/1.3; Pembayaran ganda 1.0/1.3; Refund; Catat masalah; Kategori; Grup opsi; Periksa catatan | | | TIDAK DIUJI ULANG di V5 (kehabisan waktu); status V4 berlaku |
 
 Kontras (cr.py) tidak dihitung ulang di V5: belum ada tabel baru. Panel detail Antrean P-00044: tidak diukur.
 Bukti: ~/.hermes/cache/scratch/redesignV5/results.md (di luar repo). Gate akhir rc=0 (testDebugUnitTest, lintDebug, assembleRelease).
+
+## Redesign V6
+
+Perbaikan (semua di mekanisme bersama kecuali tombol/baris keranjang):
+- `PosViews.kt` SettleScroll: `EditText` tanpa ellipsize diberi `TruncateAt.END`. Akar bug Catatan POS: hint `Catatan untuk dapur / bar` membungkus 2 baris di font 1.3; `TextView` hanya membatasi tinggi layout hint ke `maxLines` bila `ellipsize != null`, jadi `maxLines=1` tak berpengaruh (field 183px). Sesudah: 118px, label utuh.
+- `PosViews.kt`: saat keyboard terbuka padding atas root dialog 3dp dan bawah 1dp (sebelumnya 4/6dp): label + field 1.3 + footer kini muat dgn >=12px (Bayar 1.3 label tadinya 6px dari tepi).
+- `PosViews.kt`: judul seksi yang tak bisa ikut tampil (keyboard) disembunyikan utuh, bukan terpotong separuh (Grup opsi 1.3).
+- `PosViews.kt`: puncak bayangan petunjuk scroll 31% -> 55% (kontras 1.8 -> 3.2). `colors.xml`: `pos_pay_line` #9DBF8A -> #6B8F5E (2.05 -> 3.67, garis tombol uang preset).
+- `PosPanel.kt` keranjang font>1.15: tombol "Ubah pilihan" jadi "Ubah" (contentDescription tetap "Ubah pilihan") dan stepper tak lagi keluar dari panel; tombol Pembayaran wrap_content (minWidth 124dp), sebelumnya "Pembayara/n" pecah di tengah kata.
+
+Bukti: ~/.hermes/cache/scratch/redesignV6/results.md (di luar repo). Uji di HP RR8RC0EWJ4R, 1080x2400 landscape. Kriteria a teks, b label utuh, c field-footer>=12px, d label>=12px dari tepi atas, e footer terjangkau, f judul tak separuh, g kontras tombol, h tanpa keyboard terlihat/ada petunjuk. Semua baris di bawah dinilai dgn screenshot yang dilihat + bounds uiautomator.
+
+| Dialog | font | keyboard | hasil |
+|---|---|---|---|
+| Catatan POS | 1.0 | dengan | LULUS a-g: label y101 (28px), field 1 baris, footer 303 |
+| Catatan POS | 1.3 | tanpa/dengan | LULUS: field 118px, label 13px dari tepi dialog, footer terjangkau |
+| Bayar | 1.0 | tanpa | LULUS a-h, angka rata tengah |
+| Bayar | 1.0 | dengan | LULUS a-g: label 16px, tombol aktif, kembalian tampil |
+| Bayar | 1.3 | tanpa | LULUS a-h (kartu metode di bawah lipatan, ada bayangan) |
+| Bayar | 1.3 | dengan | LULUS setelah fix padding: label 14px, celah footer 15px; dialog ~8px dari status bar, ~7px dari keyboard (ketat) |
+| Pembayaran ganda | 1.0 / 1.3 | tanpa/dengan | LULUS (1.3: label 28px, footer 324-450) |
+| Kas | 1.0 | dengan | LULUS: label 26px, footer terjangkau |
+| Kas | 1.3 | tanpa/dengan | LULUS (tanpa: bayangan scroll); label 28px |
+| Refund | 1.0 / 1.3 | tanpa/dengan | LULUS (1.3 tanpa: Referensi di bawah lipatan, bayangan halus) |
+| Catat masalah Riwayat | 1.0 / 1.3 | tanpa/dengan | LULUS |
+| Catat masalah Antrean | 1.3 | tanpa/dengan | LULUS; 1.0 BELUM DIUJI (kode sama dgn Riwayat) |
+| Kategori | 1.3 | dengan | LULUS: label 23px; 1.0 dan 1.3 tanpa keyboard BELUM DIUJI ulang di V6 (V4 lulus 1.0) |
+| Grup opsi | 1.3 | dengan | GAGAL(f) judul seksi separuh -> LULUS setelah fix; 1.0 dan tanpa keyboard BELUM DIUJI ulang di V6 |
+| Periksa catatan (Kas) | 1.0 / 1.3 | tanpa | LULUS(h) dgn bayangan; dengan keyboard tidak ada field (tidak berlaku) |
+| Keranjang POS | 1.3 | n/a | GAGAL ditemukan: Pembayara/n dan stepper terpotong -> LULUS setelah fix |
+| Kategori 1.0 dengan keyboard, Kategori/Grup opsi tanpa keyboard 1.0 | | | BELUM DIUJI ulang di V6; status V4 (LULUS) berlaku |
+
+Kontras (cr.py, warna aktual dari colors.xml):
+
+| Pasangan | Rasio | Target | Lulus |
+|---|---|---|---|
+| Error #A43825 / putih | 6.62 | 4.5 | ya |
+| Error #A43825 / cream #F6F8EF | 6.18 | 4.5 | ya |
+| Error #A33E32 (`error`) / putih | 6.38 | 4.5 | ya |
+| Banner printer #A43825 / #F0F2E7 | 5.85 | 4.5 | ya |
+| Banner blocker #72541E / #FFF8E5 | 6.60 | 4.5 | ya |
+| Placeholder #5A6C4E / putih | 5.69 | 4.5 | ya |
+| Garis field #6B8F5E / putih | 3.67 | 3 | ya |
+| Garis tombol uang preset #9DBF8A / putih | 2.05 | 3 | TIDAK -> #6B8F5E 3.67 ya |
+| Bayangan petunjuk scroll 31% / putih | 1.8 | 3 | TIDAK -> 55% 3.2 ya (agak tebal secara visual) |
+| Tombol utama aktif putih / #327A32 | 5.30 | 4.5 | ya |
+| Tombol utama nonaktif #203C2C / #B9D3A8 | 7.42 | 4.5 | ya (tepi nonaktif vs putih 1.62: dekoratif, status terbaca dari teks) |
+| Chip nonaktif #48653A / #EDF3E3 | 5.79 | 4.5 | ya |
+| Chip aktif #243C21 / #DCF0C4 | 9.93 | 4.5 | ya |
+| Tepi chip aktif #4C8135 / putih | 4.67 | 3 | ya |
+
+Panel detail Antrean: P-00044 tidak ada di data uji; dipakai A-14 (6x Americano, "Tandai 1"). Di ujung scroll: bawah tombol y778, garis footer y852, jarak 74px (>=16), tidak terpotong. Sebelum di-scroll area hanya 255px sehingga kartu terpotong; petunjuknya fading edge 24dp (lemah). Koreksi V4: klaim "Bayar 1.3 teks condong ke atas" dan "Bayar 1.3 footer 5px" tidak berlaku lagi (centerDigits V5 + padding V6).

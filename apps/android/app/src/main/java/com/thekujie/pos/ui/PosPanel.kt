@@ -407,7 +407,7 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
             extras.also { it.layoutParams = ui.lp(-1, -2) },
             ui.row(
                 totalBox.also { it.layoutParams = ui.lp(0, -1, weight = 1f) },
-                pay.also { it.layoutParams = ui.lp(ui.px(124), -1, start = 8); it.minimumHeight = ui.px(48) },
+                pay.also { it.layoutParams = ui.lp(-2, -1, start = 8); it.minimumHeight = ui.px(48); it.minWidth = ui.px(124); it.maxLines = 1 },   // wrap_content: a fixed 124dp broke 'Pembayaran' mid-word at font 1.3
             ).also { it.layoutParams = ui.lp(-1, -2, top = if (extras.childCount == 0) 0 else 6) },
         ).apply { setPadding(0, ui.px(4), 0, 0) } else ui.column(
             extras.also { it.layoutParams = ui.lp(-1, -2) },
@@ -442,8 +442,9 @@ class PosPanel(private val activity: Activity, private val controller: PosCashCo
         val names = ui.column(ui.row(ui.text(line.name, 13, R.color.ink, 800, lh = 1.25f).also { it.layoutParams = ui.lp(0, -2, weight = 1f) },
             ui.money(ui.rupiah(line.lineTotalRp), 13, R.color.ink, 800).also { it.layoutParams = ui.lp(-2, -2, start = 8) }))
         if (note.isNotEmpty()) names.addView(ui.text(note, 11, R.color.pos_note, 500, lh = 1.25f), ui.lp(-1, -2, top = 2))
-        val edit = ui.button("Ubah pilihan", 11, R.color.pos_outline_text, R.color.pos_chip_bg, radius = 9, padH = 6, padV = 7) { controller.editLine(index) }
-        names.addView(ui.row(ui.tall(edit, gravity = Gravity.START or Gravity.CENTER_VERTICAL), ui.spacer(), stepper(line.quantity, { controller.step(index, -1) }, { controller.step(index, 1) }) { controller.setLineQuantity(index, it) }), ui.lp(-1, -2, top = 2))
+        val edit = ui.button(if (activity.resources.configuration.fontScale > 1.15f) "Ubah" else "Ubah pilihan", 11, R.color.pos_outline_text, R.color.pos_chip_bg, radius = 9, padH = 6, padV = 7) { controller.editLine(index) }.apply { contentDescription = "Ubah pilihan" }
+        val step = stepper(line.quantity, { controller.step(index, -1) }, { controller.step(index, 1) }) { controller.setLineQuantity(index, it) }
+        names.addView(ui.row(ui.tall(edit, gravity = Gravity.START or Gravity.CENTER_VERTICAL), ui.spacer(), step), ui.lp(-1, -2, top = 2))
         return ui.row(ui.photoTile(imageUrl, line.name, 56, 56, 12).also { it.layoutParams = ui.lp(ui.px(56), ui.px(56)) }, names.also { it.layoutParams = ui.lp(0, -2, start = 10, weight = 1f) }, gravity = Gravity.TOP).apply {
             setPadding(0, ui.px(10), 0, ui.px(6)); background = bottomLine()
         }
