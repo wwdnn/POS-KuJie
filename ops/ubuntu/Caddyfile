@@ -10,9 +10,6 @@
 		X-Frame-Options DENY
 		-Server
 	}
-	tls {
-		protocols tls1.2 tls1.3
-	}
 
 	@api path /api/* /media/* /healthz
 	handle @api {

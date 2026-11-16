@@ -29,7 +29,7 @@ cp "$ROOT"/ops/ubuntu/systemd/* "$STAGE/systemd/"
 echo "$VERSION" >"$STAGE/VERSION"
 ( cd "$STAGE" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum >SHA256SUMS )
 TAR="$OUT/thekujie-$VERSION-linux-$ARCH.tar.gz"
-tar -C "$OUT/stage" -czf "$TAR" "thekujie-$VERSION"
+COPYFILE_DISABLE=1 tar -C "$OUT/stage" -czf "$TAR" "thekujie-$VERSION"
 ( cd "$OUT" && sha256sum "$(basename "$TAR")" >"$(basename "$TAR").sha256" )
 rm -rf "$OUT/stage"
 echo "$TAR"

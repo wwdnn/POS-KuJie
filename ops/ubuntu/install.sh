@@ -18,11 +18,11 @@ CADDY="${CADDY_DIR:-/etc/caddy}"
 unpack() {
   [ -f "$tarball" ] || die "release tarball required"
   if [ -f "$tarball.sha256" ]; then ( cd "$(dirname "$tarball")" && sha256sum -c "$(basename "$tarball").sha256" >/dev/null ) || die "tarball checksum mismatch"; else die "missing $tarball.sha256"; fi
-  tmp=$(mktemp -d "$BASE/.unpack.XXXXXX"); tar -C "$tmp" -xzf "$tarball"
+  tmp=$(mktemp -d "$BASE/.unpack.XXXXXX"); tar -C "$tmp" --no-same-owner -xzf "$tarball"
   rel=$(ls "$tmp"); ver=$(cat "$tmp/$rel/VERSION")
   ( cd "$tmp/$rel" && sha256sum -c SHA256SUMS >/dev/null ) || { rm -rf "$tmp"; die "release content checksum mismatch"; }
   [ -d "$BASE/releases/$ver" ] && { rm -rf "$tmp"; die "release $ver already installed"; }
-  mv "$tmp/$rel" "$BASE/releases/$ver"; rmdir "$tmp"
+  mv "$tmp/$rel" "$BASE/releases/$ver"; rm -rf "$tmp"   # rm -rf: a macOS-built tarball may leave ._ files behind
   VERSION_NEW="$ver"
 }
 

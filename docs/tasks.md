@@ -489,6 +489,7 @@ Bukti frontend (WebKit 26, mesin Safari, 375x635 / 320x568 / 390x844, dine-in da
 - Verifikasi: config validation, clean host deployment, readyz/version/TLS/rollback smoke.
 - Rollback: atomic symlink ke artifact kompatibel; forward fix bila schema tidak kompatibel.
 - Status (14 Nov 2026): **Kode ada, belum terbukti.** Artefak (systemd, Caddyfile, install.sh) ada; `caddy` dan `systemd-analyze` tidak ada di mesin ini; host Ubuntu bersih, TLS, timer nyata belum diuji. Blocker: staging Ubuntu dari Wildan.
+- Status (16 Nov 2026): **Sebagian, terbukti di host nyata** `43.157.206.189` (Ubuntu 24.04, 2 vCPU / 1,9 GB, host dipakai bersama): `install.sh install` lalu `update` ke rilis kedua, `rollback` ke rilis pertama (versi di `/version` berganti benar), `caddy validate`, `/`, `/readyz`, `/healthz` 200 dari luar lewat Caddy, timer backup/monitor terdaftar, backup manual membuat dump skema 16 (44 tabel) + manifest. Bug ditemukan dan diperbaiki: tarball dibuat di macOS membawa file `._` dan UID 501 sehingga `install.sh` gagal di `rmdir`; Caddyfile gagal di site `http://` karena blok `tls`. Belum: TLS (belum ada domain, saat ini HTTP di IP), `systemd-analyze verify`, enkripsi age dan offsite (kunci dan remote belum disetel), Telegram, Sheets/Drive, host bersih khusus.
 
 ## 10. Milestone M7, acceptance dan rollout
 
