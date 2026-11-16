@@ -845,3 +845,16 @@ Kontras (cr.py, warna aktual dari colors.xml):
 | Tepi chip aktif #4C8135 / putih | 4.67 | 3 | ya |
 
 Panel detail Antrean: P-00044 tidak ada di data uji; dipakai A-14 (6x Americano, "Tandai 1"). Di ujung scroll: bawah tombol y778, garis footer y852, jarak 74px (>=16), tidak terpotong. Sebelum di-scroll area hanya 255px sehingga kartu terpotong; petunjuknya fading edge 24dp (lemah). Koreksi V4: klaim "Bayar 1.3 teks condong ke atas" dan "Bayar 1.3 footer 5px" tidak berlaku lagi (centerDigits V5 + padding V6).
+
+## Redesign V7
+| Butir | Status | Bukti |
+|---|---|---|
+| Dialog Kategori font 1.0 (tanpa/dengan keyboard), 1.3 | LULUS 8 kriteria | screenshot k0,k1,k13 dilihat |
+| Dialog Menu baru 1.3 | LULUS | m13 |
+| Dialog Grup opsi 1.0 tanpa/dengan keyboard | LULUS (judul tersembunyi saat keyboard = mekanisme bersama; label 40px dari tepi; footer terjangkau) | g1,g2 |
+| Grup opsi font 1.3 | TIDAK diuji | terbuka |
+| Kartu menu Habis berfoto (Es Kopi Susu) | LULUS tanpa ubah kode: foto redup, badge CR 9.7, nama 10.0, harga 8.0, ketuk tidak menambah, bounds 308,362-717,679 sejajar | h0; menu dikembalikan Tersedia |
+| Token biru | Dipangkas: so_badge_bg #E6F1FB -> #E6F1FF. Biru lain dipertahankan karena ada di mockup (Ubah pilihan, Kas kasir, Rekap periode, ID transaksi, nama user) | colors.xml |
+| Ikon | Semua vector strokeWidth 1.75 viewport 24, satu aturan, selaras mockup (1.7-1.8). Konten tampak lebih tipis dari rail karena ukuran lebih kecil; tidak diubah | audit grep + p_*.png |
+| Paritas 6 layar | SEBAGIAN: warna/radius/urutan sejajar. Selisih: mockup tanpa ikon SVG di render; kartu Kas HP satu tone hijau vs mockup krem/biru/putih; kartu menu 3 kolom vs 2; Pengaturan vs Setting; data dev vs sampel | p_*.png vs mk_*.png |
+Koreksi: pembacaan vision "Riwayat terpotong jadi Riwa" salah; bounds judul 448,226-615,312 utuh.
