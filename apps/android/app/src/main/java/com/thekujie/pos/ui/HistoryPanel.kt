@@ -105,8 +105,8 @@ class HistoryPanel(
     private fun heading(): View {
         val icon = ui.icon(R.drawable.ic_history, R.color.leaf, 21).apply { background = ui.shape(R.color.kh_icon_bg, radius = 13); setPadding(ui.px(11), ui.px(11), ui.px(11), ui.px(11)); layoutParams = ui.lp(ui.px(43), ui.px(43)) }
         val title = ui.column(ui.text("Riwayat", 24, R.color.ink, 900, lh = 1.2f), ui.text(HistoryRules.today(), 11, R.color.muted).also { it.layoutParams = ui.lp(-2, -2, top = 4) })
-        titleBlock = ui.row(icon, title.also { it.layoutParams = ui.lp(-2, -2, start = 11) })
-        return ui.row(titleBlock!!, ui.spacer(), searchBox().also { it.layoutParams = ui.lp(ui.px(if (compact) 250 else 330), ui.px(48), start = 12) })
+        titleBlock = ui.row(icon, title.also { it.layoutParams = ui.lp(0, -2, start = 11, weight = 1f) })   // weight, not wrap: wrap collapsed the column to the date's width and cut the title
+        return ui.row(titleBlock!!.also { it.layoutParams = ui.lp(0, -2, weight = 1f) }, searchBox().also { it.layoutParams = ui.lp(ui.px(if (compact) 250 else 330), ui.px(48), start = 12) })
     }
 
     private fun searchBox(): View {
