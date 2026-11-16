@@ -1,9 +1,11 @@
-// Command ops runs backup, verify, restore and reconcile for the operator.
+// Command ops runs backup, verify, restore, reconcile and create-admin for the operator.
 // Secrets come from the environment, never from flags (flags show up in ps).
 package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -14,7 +16,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/thekujie/server/internal/application"
 	"github.com/thekujie/server/internal/backup"
+	"github.com/thekujie/server/internal/domain"
 	"github.com/thekujie/server/internal/postgres"
 )
 
@@ -22,7 +26,8 @@ const usage = `pakai: ops <perintah>
   backup     DATABASE_URL, BACKUP_DIR; opsional MEDIA_DIR, AGE_RECIPIENTS (pisah koma) + OFFSITE_REMOTE
   verify     <berkas.dump>
   restore    <berkas.dump>  RESTORE_DATABASE_URL (harus database kosong); opsional RESTORE_MEDIA_DIR (kosong/belum ada)
-  reconcile  DATABASE_URL (sumber) dan RESTORE_DATABASE_URL (hasil restore)`
+  reconcile  DATABASE_URL (sumber) dan RESTORE_DATABASE_URL (hasil restore)
+  create-admin  DATABASE_URL, ADMIN_USERNAME, ADMIN_PASSWORD; opsional ADMIN_NAME. Hanya bila belum ada pengguna`
 
 func main() {
 	if len(os.Args) < 2 {
@@ -116,6 +121,39 @@ func run(ctx context.Context, cmd string, args []string) error {
 			return err
 		}
 		return print(map[string]any{"restored": m.File, "new_sync_epoch": epoch})
+	case "create-admin":
+		url := os.Getenv("DATABASE_URL")
+		if url == "" {
+			return fmt.Errorf("DATABASE_URL wajib")
+		}
+		pool, err := postgres.Open(ctx, url)
+		if err != nil {
+			return err
+		}
+		defer pool.Close()
+		var n int
+		if err := pool.QueryRow(ctx, `select count(*) from staff_users`).Scan(&n); err != nil {
+			return err
+		}
+		if n > 0 {
+			return fmt.Errorf("sudah ada %d pengguna; tambah lewat aplikasi", n)
+		}
+		raw := make([]byte, 16)
+		if _, err := rand.Read(raw); err != nil {
+			return err
+		}
+		id := hex.EncodeToString(raw)
+		name := os.Getenv("ADMIN_NAME")
+		if name == "" {
+			name = "Admin"
+		}
+		// The first admin audits itself: audit_log needs an existing actor.
+		u, err := application.NewUserAdminService(postgres.NewTransactionRunner(pool), postgres.NewUserAdminRepository(postgres.NewTransactionRunner(pool))).Create(ctx,
+			application.CreateUserCommand{ID: id, Username: os.Getenv("ADMIN_USERNAME"), Name: name, Role: domain.Admin, Password: os.Getenv("ADMIN_PASSWORD"), ActorID: id, ActorRole: string(domain.Admin)})
+		if err != nil {
+			return fmt.Errorf("username 3-50 huruf kecil/angka/._-, password 8+ karakter: %w", err)
+		}
+		return print(map[string]any{"created": u.Username, "role": u.Role})
 	case "reconcile":
 		src, dst := os.Getenv("DATABASE_URL"), os.Getenv("RESTORE_DATABASE_URL")
 		if src == "" || dst == "" {

@@ -19,6 +19,7 @@ done
   go list -m -json all | sed 's/^}$/},/' | sed '$ s/},$/}/'
   printf ']}\n'; } >"$STAGE/bin/sbom.json"
 cp "$ROOT/ops/ubuntu/monitor.sh" "$STAGE/bin/monitor.sh"
+cp "$ROOT/ops/ubuntu/create-admin.sh" "$STAGE/bin/create-admin.sh"
 
 cd "$ROOT/apps/web"
 pnpm install --frozen-lockfile >/dev/null && pnpm build >/dev/null
