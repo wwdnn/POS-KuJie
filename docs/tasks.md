@@ -499,6 +499,7 @@ Bukti frontend (WebKit 26, mesin Safari, 375x635 / 320x568 / 390x844, dine-in da
 - Pekerjaan: migration/restart/idempotency/auth/CSRF/rate/race, 50 order, 100 sync, 10.000 order, soak delapan jam.
 - Selesai: budget, invariant, dan rekonsiliasi lulus; bukti `apps/server/REPORT.md`.
 - Rollback: rilis diblokir pada kegagalan.
+- Status (16 Nov 2026): **Sebagian.** Emulator Android 35 (arm64, AVD `kujie35`): 7 tes instrumented lulus (Room migrasi 3 ke 4, outbox 100 aksi, token store terenkripsi, parser sync, debounce pencarian); `LiveServerTest` dilewati karena butuh argumen `liveServer` dan `livePassword`. Soak 8 jam lokal dimulai 16 Nov 09:00 WIB, log `~/.hermes/cache/scratch/soak8h.log`. Belum: soak 8 jam di staging Ubuntu 2 vCPU / 2 GB.
 
 ### T081. Cross-platform E2E
 
