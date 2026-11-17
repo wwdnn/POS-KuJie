@@ -153,7 +153,11 @@ func run(ctx context.Context, cmd string, args []string) error {
 		if err != nil {
 			return fmt.Errorf("username 3-50 huruf kecil/angka/._-, password 8+ karakter: %w", err)
 		}
-		return print(map[string]any{"created": u.Username, "role": u.Role})
+		// The app opens sessions on "drawer" and counts "cafe"; a fresh database has neither.
+		if _, err := pool.Exec(ctx, `insert into cash_accounts(id,name,kind) values('drawer','Laci kasir','drawer'),('cafe','Kas kafe','cafe') on conflict(id) do nothing`); err != nil {
+			return err
+		}
+		return print(map[string]any{"created": u.Username, "role": u.Role, "cash_accounts": []string{"drawer", "cafe"}})
 	case "reconcile":
 		src, dst := os.Getenv("DATABASE_URL"), os.Getenv("RESTORE_DATABASE_URL")
 		if src == "" || dst == "" {
