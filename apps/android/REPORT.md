@@ -858,3 +858,5 @@ Panel detail Antrean: P-00044 tidak ada di data uji; dipakai A-14 (6x Americano,
 | Ikon | Semua vector strokeWidth 1.75 viewport 24, satu aturan, selaras mockup (1.7-1.8). Konten tampak lebih tipis dari rail karena ukuran lebih kecil; tidak diubah | audit grep + p_*.png |
 | Paritas 6 layar | SEBAGIAN: warna/radius/urutan sejajar. Selisih: mockup tanpa ikon SVG di render; kartu Kas HP satu tone hijau vs mockup krem/biru/putih; kartu menu 3 kolom vs 2; Pengaturan vs Setting; data dev vs sampel | p_*.png vs mk_*.png |
 Koreksi: pembacaan vision "Riwayat terpotong jadi Riwa" salah; bounds judul 448,226-615,312 utuh.
+
+| Antrean kosong di staging | Penanda sync dari server dev ditolak 409 CURSOR_EXPIRED, pull berhenti. Fix: SyncEngine.pull reset dan bootstrap ulang. Bukti: A-01 Nasi ayam Lunas tampil di Antrean HP setelah pasang ulang (stg16.png) | SyncEngine.kt

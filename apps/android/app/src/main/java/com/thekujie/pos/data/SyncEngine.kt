@@ -105,7 +105,14 @@ class SyncEngine(
         // FR121: a pull with no cursor (first install, restore) is history, not new orders.
         var bootstrap = cursor.isEmpty()
         while (true) {
-            val page = remote.syncChanges(cursor, limit)
+            val page = try { remote.syncChanges(cursor, limit) } catch (e: ApiFailure) {
+                // Server refuses a cursor from another epoch/server (restore, new host): start over from history.
+                val r = e.result
+                if (cursor.isEmpty() || r !is ApiResult.Conflict || r.code != "CURSOR_EXPIRED") throw e
+                database.syncStateDao().put(SyncState(1, "", ""))
+                cursor = ""; epoch = ""; bootstrap = true
+                continue
+            }
             val newEpoch = page.epoch
             if (epoch.isNotEmpty() && newEpoch != epoch) {
                 // Epoch changed (restore): re-bootstrap from scratch; outbox/print queue untouched.
