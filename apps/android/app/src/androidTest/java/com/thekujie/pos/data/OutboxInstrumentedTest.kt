@@ -4,6 +4,7 @@ import androidx.room.Room
 import androidx.room.testing.MigrationTestHelper
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
+import java.net.ServerSocket
 import org.json.JSONObject
 import org.junit.Rule
 import org.junit.Test
@@ -34,5 +35,28 @@ class OutboxInstrumentedTest {
         assertEquals(100, rows.size)
         assertEquals((1L..100L).toList(), rows.map { it.sequence })
         assertNotNull(d.draftDao().find("d99"))
+    }
+
+    @Test fun pullStartsOverWhenServerRejectsTheCursor() {
+        val order = """{"type":"order.upsert","data":{"order_id":"o1","order_code":"A-01","order_status":"queued","payment_status":"paid","service_type":"dine_in","queue_number":1,"items":[],"version":1}}"""
+        val ok = """{"data":{"epoch":"new","next_cursor":"new:1","has_more":false,"changes":[$order]}}"""
+        val gone = """{"code":"CURSOR_EXPIRED","detail":"x"}"""
+        val server = ServerSocket(0)
+        Thread {
+            repeat(2) {
+                server.accept().use { s ->
+                    val head = s.getInputStream().bufferedReader().readLine().orEmpty()
+                    val stale = "cursor=old" in head
+                    val body = if (stale) gone else ok
+                    s.getOutputStream().write("HTTP/1.1 ${if (stale) 409 else 200} X\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n$body".toByteArray())
+                }
+            }
+        }.start()
+        val d = db(); val tokens = MemoryTokenStore().apply { put("t") }
+        d.syncStateDao().put(SyncState(1, "old:9", "old"))
+        SyncEngine(StaffRemoteDataSource(ApiClient("http://127.0.0.1:${server.localPort}", tokens)), d).pull()
+        server.close()
+        assertEquals("new:1", d.syncStateDao().get()?.cursor)
+        assertNotNull(d.localOrderDao().find("o1"))
     }
 }
