@@ -6,6 +6,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/thekujie/server/db"
 )
 
 func TestMigrateCreatesSchemaOnce(t *testing.T) {
@@ -30,7 +32,7 @@ func TestMigrateCreatesSchemaOnce(t *testing.T) {
 	if err := pool.QueryRow(context.Background(), "select count(*) from schema_migrations").Scan(&migrations); err != nil {
 		t.Fatal(err)
 	}
-	files, _ := fs.Glob(migrationFiles, "migrations/*.sql")
+	files, _ := fs.Glob(db.Files, "migrations/*.sql")
 	if migrations != len(files) {
 		t.Fatalf("migrations=%d", migrations)
 	}

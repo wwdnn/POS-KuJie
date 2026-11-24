@@ -706,3 +706,10 @@ Query: tidak ada N+1 baru. Baca admin katalog satu query agregat per tabel, `cop
 - 201, replay 200, dan GET memakai bentuk sama (`customerViewWithPayment`, dibaca ulang dari DB): `table` terisi, `items`, `operational_session_id`, `takeaway_fee_rp`, `checkout.started_at` lengkap, plus `fulfillment/refund/receipt`. Status tetap 201 vs 200; `code` galat tidak berubah.
 - Validasi 400 `INVALID_INPUT` kini dengan `detail` spesifik (`application.InvalidOrderError`, tetap `errors.Is(ErrInvalidOrder)`): items kosong, service_type asing, qty di luar 1..99, catatan >200, opsi dobel, opsi tak dikenal (dulu 404), grup opsi wajib kurang/lebih. 404 `NOT_FOUND` hanya untuk menu habis/tak aktif/tak ada. Web hanya membaca `code`/`status`; `detail` ditampilkan apa adanya.
 - Tes: `httpapi/handlers_customer_contract_test.go`.
+
+## T100 fondasi arsitektur acuan (M9)
+
+- Ditambah: `cmd/web` (Fiber, graceful shutdown), `internal/config` (viper, logrus, gorm, fiber, validator, `Bootstrap`, `Migrate`), `internal/repository.Repository[T]`, `internal/model.Problem` (body problem+json sama dengan API lama), `config.json`.
+- Migrasi dipindah ke `db/migrations` (isi tidak diubah, checksum sama). Runner baru memakai tabel, lock, dan checksum yang sama.
+- Bukti: `TestMigrateIsCompatibleAndIdempotent` lulus di `thekujie_test` yang sudah dimigrasi runner lama; `cmd/web` start dan `/healthz` 200; 404 memakai problem+json; `make test` dan `make lint` hijau.
+- `cmd/server` lama tetap sampai T109.

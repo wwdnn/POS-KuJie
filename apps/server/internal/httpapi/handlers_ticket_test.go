@@ -37,7 +37,7 @@ func TestTicketTemplateBackfillAndAutoRow(t *testing.T) {
 	if _, err := pool.Exec(ctx, `delete from ticket_template`); err != nil {
 		t.Fatal(err)
 	}
-	sql, err := os.ReadFile("../postgres/migrations/0014_ticket_template.sql")
+	sql, err := os.ReadFile("../../db/migrations/0014_ticket_template.sql")
 	if err != nil {
 		t.Fatal(err)
 	}

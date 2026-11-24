@@ -3,7 +3,6 @@ package postgres
 import (
 	"context"
 	"crypto/sha256"
-	"embed"
 	"encoding/hex"
 	"fmt"
 	"io/fs"
@@ -13,15 +12,13 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/thekujie/server/db"
 )
-
-//go:embed migrations/*.sql
-var migrationFiles embed.FS
 
 const migrationLockID int64 = 804574106818
 
 func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
-	entries, err := fs.Glob(migrationFiles, "migrations/*.sql")
+	entries, err := fs.Glob(db.Files, "migrations/*.sql")
 	if err != nil {
 		return err
 	}
@@ -45,7 +42,7 @@ func applyMigration(ctx context.Context, pool *pgxpool.Pool, path string) error 
 	if err != nil {
 		return fmt.Errorf("invalid migration version %q: %w", name, err)
 	}
-	sql, err := migrationFiles.ReadFile(path)
+	sql, err := db.Files.ReadFile(path)
 	if err != nil {
 		return err
 	}

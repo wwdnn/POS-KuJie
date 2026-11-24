@@ -617,6 +617,7 @@ Aturan khusus M9: tidak ada perubahan perilaku bersama refactor; satu task satu 
 - Selesai: `cmd/web` start, `/healthz` 200, migrasi di DB kosong dan DB dev tanpa checksum mismatch.
 - Verifikasi: go vet, test DB migrasi, start nyata terhadap `thekujie_dev` (salinan).
 - Rollback: revert branch; `cmd/server` lama masih ada sampai T109.
+- Status (24 Nov 2026): **Selesai.** Bukti: `apps/server/REPORT.md` bagian T100; `make test` dan `make lint` hijau.
 
 ### T101. Architecture check baru
 
