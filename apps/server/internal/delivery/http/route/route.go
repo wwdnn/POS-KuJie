@@ -27,6 +27,8 @@ type RouteConfig struct {
 	CorrectionController         *http.CorrectionController
 	PrintController              *http.PrintController
 	QuarantineController         *http.QuarantineController
+	EventController              *http.EventController
+	SessionReportController      *http.SessionReportController
 
 	StaffAuth    fiber.Handler // bearer token; sets the actor
 	AdminOnly    fiber.Handler // after StaffAuth: 403 unless admin
@@ -69,6 +71,9 @@ func (c *RouteConfig) SetupStaffRoute() {
 	c.App.Get("/api/v1/staff/settings/receipt-template", c.StaffAuth, c.BrandingController.GetReceiptTemplate)
 	c.App.Put("/api/v1/staff/settings/receipt-template", c.StaffAuth, c.RequireAdmin("Hanya admin dapat mengubah template struk."), c.BrandingController.PutReceiptTemplate)
 	c.App.Get("/api/v1/staff/settings/tickets", c.StaffAuth, c.BrandingController.GetTickets)
+	// SSE: no compress (Bootstrap limits it to the catalog), no buffering middleware.
+	c.App.Get("/api/v1/staff/events", c.StaffAuth, c.EventController.Stream)
+	c.App.Get("/api/v1/staff/history", c.StaffAuth, c.SessionReportController.History)
 	c.App.Get("/api/v1/staff/orders", c.StaffAuth, c.OrderController.StaffList)
 	c.App.Get("/api/v1/staff/orders/:id/progress", c.StaffAuth, c.OrderController.Progress)
 	c.App.Get("/api/v1/staff/orders/:code", c.StaffAuth, c.OrderController.StaffByCode)
@@ -102,6 +107,7 @@ func (c *RouteConfig) SetupAdminRoute() {
 	c.App.Get("/api/v1/admin/catalog/work-groups", c.StaffAuth, c.AdminOnly, c.CatalogController.AdminWorkGroups)
 	c.App.Get("/api/v1/admin/catalog/menu-items", c.StaffAuth, c.AdminOnly, c.CatalogController.AdminMenuItems)
 	c.App.Get("/api/v1/admin/catalog/option-groups", c.StaffAuth, c.AdminOnly, c.CatalogController.AdminOptionGroups)
+	c.App.Post("/api/v1/admin/sessions/:session_id/export", c.StaffAuth, c.RequireAdmin("Hanya admin dapat mengekspor sesi."), c.SessionReportController.Export)
 	c.App.Post("/api/v1/admin/media", c.StaffAuth, c.RequireAdmin("Hanya admin dapat mengunggah foto."), c.MediaController.Upload)
 	c.App.Post("/api/v1/admin/users", c.StaffAuth, c.AdminOnly, c.UserAdminController.Create)
 	c.App.Patch("/api/v1/admin/users/:user_id", c.StaffAuth, c.AdminOnly, c.UserAdminController.Update)

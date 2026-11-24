@@ -978,3 +978,55 @@ Bukti curl nyata `cmd/web` PORT=18090 (DB test): sale+verify -> koreksi kasir 40
 Belum pindah / tergantung: pengarsipan karantina saat sync push (T106), print tidak memicu outbox (tak ada kait di lama; tak perlu), AllocateRefund lama (TestAllocateRefundSpendsLatePaymentOnNewOrder) sudah pindah di tahap 1. Capability flag print-off (`PRINT_AUDIT_ENABLED=false`) di-wire tapi tidak diuji di test baru.
 
 Gate: gofmt kosong, go vet, go build, `go test -count=1 -p 1 ./...` ok semua paket, `go test -race -count=1 -p 1 ./test/` ok (134 PASS, SKIP=0 FAIL=0), make lint ok, make test exit 0, git diff --check bersih. Catatan: satu run `make test` awal gagal sekali di ./test (flaky, tak terulang 5 run berikutnya; penyebab tak teridentifikasi).
+
+## T106 tahap 2 (M9): SSE events, history, export, stats
+
+File baru: `entity/{outbox,sessionreport}_entity.go`, `model/sessionreport_model.go`, `model/converter/sessionreport_converter.go`, `repository/{sessionreport,stats}_repository.go`, `usecase/{sessionreport,stats}_usecase.go`, `delivery/http/{event,sessionreport}_controller.go`, `test/{events,sessionreport,stats}_test.go`. Diubah: `route/route.go`, `config/app.go` (wiring + gauge Prometheus `WatchStats` lewat `StatsUseCase`, sebelumnya hanya ada di `cmd/server`).
+
+### Pemetaan route
+| Route | Controller | Usecase | Repository |
+|---|---|---|---|
+| `GET /api/v1/staff/events` (SSE) | `EventController.Stream` | `SyncUseCase.Since` | `SyncRepository` |
+| `GET /api/v1/staff/history?session_id=` | `SessionReportController.History` | `SessionReportUseCase.History` | `SessionReportRepository` + `CashRepository.MovementsForSession` |
+| `POST /api/v1/admin/sessions/:session_id/export` | `SessionReportController.Export` (gate `RequireAdmin`) | `SessionReportUseCase.Export` | `SessionReportRepository.EnqueueExport` (`outbox_jobs` insert on conflict do nothing) |
+| gauge `thekujie_outbox_pending`, `_oldest_pending_seconds`, `_sync_position` | `config.Metrics` | `StatsUseCase.Read` | `StatsRepository.Read` (Raw: 3 subquery skalar) |
+
+Catatan perilaku (sama dengan lama):
+- SSE: `SetBodyStreamWriter`, `ready` lalu `changes_available` (poll 3s dari `change_log` via `Since`, feed lama), heartbeat `: ping` 15s, flush per event. Tidak lewat kompresi (compress hanya `/customer/catalog`). Klien putus: flush gagal -> writer return, ticker berhenti. Lama pun tidak mengirim `id:`/memakai `Last-Event-ID`, klien reconnect dapat `ready` baru dan pull dari cursor sendiri; tidak ditambah. Lama tidak pakai LISTEN/NOTIFY (komentar ponytail), tetap poll.
+- history: urutan cek `session_id` kosong 400 -> bukan admin 403 -> sesi tidak ada 404. "Riwayat" keyset ada di `/staff/transactions` dan `/staff/operational-sessions` (T104/T105); `/staff/history` lama = satu laporan sesi, bukan keyset (cursor offset di komentar lama tidak dipakai).
+- export: admin 403 -> 404 -> 409 `SESSION_NOT_CLOSED` -> 202 `{session_id,queued:true}`; job id `export:<session>`, kind `sheets.export`; laporan sama dengan history. Lama membaca dalam beberapa transaksi, baru dalam satu (lebih konsisten).
+- Perbedaan kecil: lama `SessionByID` memegang `for update`; dipertahankan (`Locking UPDATE`).
+
+### Pemetaan test lama -> baru
+| Lama | Baru |
+|---|---|
+| `httpapi.TestSyncSSESignalsChange` | `test.TestSyncSSESignalsChange` (server nyata, port acak; pemicu = insert `change_log` + `publication_state`, bukan aksi, karena poll 100ms diperpendek) |
+| `httpapi.TestP7HistoryAdminOnly` | `test.TestHistoryAdminOnly` (+400 tanpa session_id, +401) |
+| `httpapi.TestP7ExportIsQueuedClosedOnlyAndIdempotent` | `test.TestExportIsQueuedClosedOnlyAndIdempotent` (+isi payload, +403 kasir, +404) |
+| `postgres.TestQueryPairsSessionPaymentsWithRefunds` | `test.TestHistoryPairsSessionPaymentsWithRefunds` (lewat history + `/orders/:id/refunds`) |
+| `postgres.TestQueryKeepsUnpaidRefundOpen` | `test.TestRefundWithoutPayoutStaysOpen` |
+| `postgres.TestReadStatsCountsWaitingJobsAndFeedPosition` | `test.TestReadStatsCountsWaitingJobsAndFeedPosition` |
+| (baru) | `test.TestSSEHeartbeatAuthAndNoLeak` (401 anonim, heartbeat, 5 klien putus, jumlah goroutine kembali) |
+| `httpapi.TestSessionHistoryPagesWithSignedCursor` | sudah pindah T105 (`test/useradmin_test.go`) |
+
+Belum pindah: `internal/ops/integrations_test.go TestExportSessionIdempotentAndAlertOnlyTransitions` dan `worker_test.go` (pengirim Sheets/worker = T107); `telemetry TestScrapeSurvivesStatsFailure` (paket telemetry, tidak berubah); `dataset_qa_test.go` (QA dataset besar lama, bergantung `httpapi`, T109).
+
+### EXPLAIN (ANALYZE, BUFFERS), thekujie_test, 20000 order + 20000 payment + 5000 refund (transaksi, rollback)
+SQL builder GORM identik dengan SQL lama (join orders, filter `operational_session_id`, urutan sama), jadi rencana sama.
+- payments sesi: Hash Join, `orders_active_idx` Bitmap Index Scan (400 baris), Seq Scan payments; 2.5 ms, buffers 691. Sama persis dengan SQL lama.
+- refunds sesi: Hash Join + Bitmap Index Scan `orders_active_idx`; 0.6 ms, buffers 467.
+- cash ledger sesi: Index Scan `cash_ledger_session_idx`; 0.005 ms.
+Seq Scan `payments` terjadi di lama dan baru (tak ada indeks `order_id` selain FK); temuan, tidak diubah (tanpa migrasi di M9).
+
+### Bukti curl (cmd/web PORT=18090, DB test, dimatikan sesudahnya)
+- SSE: `event: ready` lalu setelah `session.open` via `/staff/actions`, `event: changes_available data:{"cursor":"<epoch>:1"}`.
+- history cs1: 200 dengan `cash_movements` (opening), `payments:[]`, `refunds:[]`, `session`.
+- export sesi aktif 409 `SESSION_NOT_CLOSED`; setelah closed 202 `{"session_id":"cs1","queued":true}`; metrics `thekujie_outbox_pending 1`, `thekujie_sync_position 1`.
+
+### Gate
+`gofmt -l .` kosong; `go vet ./...`, `go build ./...` OK; `go test -race -count=1 -p 1 -v ./test/`: 153 PASS, 0 SKIP, 0 FAIL; `go test -count=1 -p 1 ./...` semua ok.
+
+## T106 ringkasan utuh
+- Tahap 1: `sync/push`, `sync/changes`, progress. Tahap 2: `staff/events`, `staff/history`, `admin/sessions/:id/export`, stats gauge. Semua route T106 punya padanan baru.
+- Test lama belum pindah: yang di atas (T107 / T109), alasan tercatat.
+- Tidak dicek: SSE di balik proxy produksi (buffering nginx), `Last-Event-ID` (lama tidak mendukung).

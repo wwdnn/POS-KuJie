@@ -1,6 +1,7 @@
 package config
 
 import (
+	"context"
 	"fmt"
 	nethttp "net/http"
 	"os"
@@ -93,6 +94,8 @@ func Bootstrap(c *BootstrapConfig) {
 	printUseCase := usecase.NewPrintUseCase(c.DB, c.Log, repository.NewPrintRepository())
 	quarantineUseCase := usecase.NewQuarantineUseCase(c.DB, c.Log, repository.NewQuarantineRepository())
 	syncUseCase := usecase.NewSyncUseCase(c.DB, actionUseCase, syncRepository)
+	sessionReportUseCase := usecase.NewSessionReportUseCase(c.DB, c.Log, c.Validate, repository.NewSessionReportRepository(), cashRepository)
+	StatsUseCase = usecase.NewStatsUseCase(c.DB, repository.NewStatsRepository())
 	MediaUseCase = usecase.NewMediaUseCase(c.DB, c.Log, c.Validate, mediaFiles, mediaRepository)
 
 	// controllers
@@ -138,6 +141,8 @@ func Bootstrap(c *BootstrapConfig) {
 		CorrectionController:         http.NewCorrectionController(correctionUseCase),
 		PrintController:              http.NewPrintController(printUseCase),
 		QuarantineController:         http.NewQuarantineController(quarantineUseCase),
+		EventController:              http.NewEventController(syncUseCase),
+		SessionReportController:      http.NewSessionReportController(sessionReportUseCase),
 		RequireAdmin:                 func(detail string) fiber.Handler { return middleware.RequireRole(detail, "admin") },
 		App:                          c.App,
 		AuthController:               authController,
@@ -150,6 +155,9 @@ func Bootstrap(c *BootstrapConfig) {
 	}
 	routeConfig.Setup()
 }
+
+// StatsUseCase is exported so cmd/web can feed the Prometheus gauges.
+var StatsUseCase *usecase.StatsUseCase
 
 // MediaUseCase is exported so cmd/web can run the hourly collector.
 var MediaUseCase *usecase.MediaUseCase
@@ -189,6 +197,15 @@ func loadEnvQRIS() *model.EnvQRIS {
 // Metrics records request metrics by route pattern and serves them on loopback.
 func Metrics(app *fiber.App, port int, log *logrus.Logger) (shutdown func()) {
 	tm := telemetry.New()
+	// Gauges read at scrape time; Bootstrap runs after Metrics, so StatsUseCase is looked up lazily.
+	tm.WatchStats(func() (telemetry.Stats, error) {
+		if StatsUseCase == nil {
+			return telemetry.Stats{}, nil
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		return StatsUseCase.Read(ctx)
+	})
 	app.Use(func(ctx *fiber.Ctx) error {
 		start := time.Now()
 		err := ctx.Next()
