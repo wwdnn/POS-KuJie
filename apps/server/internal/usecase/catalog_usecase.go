@@ -5,7 +5,7 @@ import (
 
 	"github.com/go-playground/validator/v10"
 	"github.com/sirupsen/logrus"
-	"github.com/thekujie/server/internal/domain"
+	"github.com/thekujie/server/internal/entity"
 	"github.com/thekujie/server/internal/model"
 	"github.com/thekujie/server/internal/repository"
 	"gorm.io/gorm"
@@ -28,7 +28,7 @@ func (c *CatalogUseCase) fail(err error, detail string) error {
 	return model.ProblemInternal("Kesalahan server", detail)
 }
 
-func withURLs(items []domain.MenuItem) []domain.MenuItem {
+func withURLs(items []entity.MenuItemView) []entity.MenuItemView {
 	for i := range items {
 		if items[i].MediaID != "" {
 			items[i].ImageURL = model.MediaURL(items[i].MediaID, model.MediaCard)
@@ -55,7 +55,7 @@ func (c *CatalogUseCase) List(ctx context.Context) (*model.CatalogResponse, erro
 	return &model.CatalogResponse{Categories: cats, Items: withURLs(items), OptionGroups: groups}, nil
 }
 
-func (c *CatalogUseCase) AdminCategories(ctx context.Context) ([]domain.MenuCategory, error) {
+func (c *CatalogUseCase) AdminCategories(ctx context.Context) ([]entity.MenuCategory, error) {
 	out, err := c.CatalogRepository.Categories(c.DB.WithContext(ctx), true)
 	if err != nil {
 		return nil, c.fail(err, "Daftar kategori tidak dapat dibaca.")
@@ -63,7 +63,7 @@ func (c *CatalogUseCase) AdminCategories(ctx context.Context) ([]domain.MenuCate
 	return out, nil
 }
 
-func (c *CatalogUseCase) AdminWorkGroups(ctx context.Context) ([]domain.WorkGroup, error) {
+func (c *CatalogUseCase) AdminWorkGroups(ctx context.Context) ([]entity.WorkGroup, error) {
 	out, err := c.CatalogRepository.WorkGroups(c.DB.WithContext(ctx))
 	if err != nil {
 		return nil, c.fail(err, "Daftar grup kerja tidak dapat dibaca.")
@@ -71,7 +71,7 @@ func (c *CatalogUseCase) AdminWorkGroups(ctx context.Context) ([]domain.WorkGrou
 	return out, nil
 }
 
-func (c *CatalogUseCase) AdminMenuItems(ctx context.Context) ([]domain.MenuItem, error) {
+func (c *CatalogUseCase) AdminMenuItems(ctx context.Context) ([]entity.MenuItemView, error) {
 	out, err := c.CatalogRepository.MenuItems(c.DB.WithContext(ctx), true)
 	if err != nil {
 		return nil, c.fail(err, "Daftar menu tidak dapat dibaca.")
@@ -79,7 +79,7 @@ func (c *CatalogUseCase) AdminMenuItems(ctx context.Context) ([]domain.MenuItem,
 	return withURLs(out), nil
 }
 
-func (c *CatalogUseCase) AdminOptionGroups(ctx context.Context) ([]domain.OptionGroup, error) {
+func (c *CatalogUseCase) AdminOptionGroups(ctx context.Context) ([]entity.OptionGroup, error) {
 	out, err := c.CatalogRepository.OptionGroups(c.DB.WithContext(ctx), true)
 	if err != nil {
 		return nil, c.fail(err, "Daftar grup opsi tidak dapat dibaca.")
@@ -88,7 +88,7 @@ func (c *CatalogUseCase) AdminOptionGroups(ctx context.Context) ([]domain.Option
 }
 
 // TableByToken: an inactive or unknown table is reported missing, so a retired QR stops at once.
-func (c *CatalogUseCase) TableByToken(ctx context.Context, token string) (*domain.Table, error) {
+func (c *CatalogUseCase) TableByToken(ctx context.Context, token string) (*entity.Table, error) {
 	if token == "" {
 		return nil, model.ProblemTableNotFound()
 	}
@@ -102,7 +102,7 @@ func (c *CatalogUseCase) TableByToken(ctx context.Context, token string) (*domai
 	return t, nil
 }
 
-func (c *CatalogUseCase) Tables(ctx context.Context) ([]domain.Table, error) {
+func (c *CatalogUseCase) Tables(ctx context.Context) ([]entity.Table, error) {
 	out, err := c.CatalogRepository.Tables(c.DB.WithContext(ctx))
 	if err != nil {
 		return nil, c.fail(err, "Daftar meja tidak dapat dibaca.")

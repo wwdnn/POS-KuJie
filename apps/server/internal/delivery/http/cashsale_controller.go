@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/thekujie/server/internal/domain"
+	"github.com/thekujie/server/internal/entity"
 	"github.com/thekujie/server/internal/model"
 	"github.com/thekujie/server/internal/usecase"
 )
@@ -38,7 +38,7 @@ func RegisterSaleActions(c *ActionController, sales *usecase.CashSaleUseCase, qr
 		}
 		var p struct {
 			OrderID         string             `json:"order_id"`
-			ServiceType     domain.ServiceType `json:"service_type"`
+			ServiceType     entity.ServiceType `json:"service_type"`
 			CustomerLabel   *string            `json:"customer_label"`
 			AcceptedTotalRp int64              `json:"accepted_total_rp"`
 			Items           []saleItem         `json:"items"`
@@ -57,7 +57,7 @@ func RegisterSaleActions(c *ActionController, sales *usecase.CashSaleUseCase, qr
 		var p struct {
 			OrderID         string             `json:"order_id"`
 			TableID         string             `json:"table_id"`
-			ServiceType     domain.ServiceType `json:"service_type"`
+			ServiceType     entity.ServiceType `json:"service_type"`
 			CustomerLabel   *string            `json:"customer_label"`
 			AcceptedTotalRp int64              `json:"accepted_total_rp"`
 			CashTenderedRp  int64              `json:"cash_tendered_rp"`

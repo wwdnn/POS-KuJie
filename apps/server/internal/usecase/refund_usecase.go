@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/sirupsen/logrus"
-	"github.com/thekujie/server/internal/domain"
+	"github.com/thekujie/server/internal/entity"
 	"github.com/thekujie/server/internal/model"
 	"github.com/thekujie/server/internal/repository"
 	"gorm.io/gorm"
@@ -27,7 +27,7 @@ func NewRefundUseCase(r *repository.RefundRepository) *RefundUseCase {
 	return &RefundUseCase{RefundRepository: r}
 }
 
-func (c *RefundUseCase) SaveRefund(tx *gorm.DB, f domain.Refund) error {
+func (c *RefundUseCase) SaveRefund(tx *gorm.DB, f entity.RefundView) error {
 	return c.RefundRepository.SaveRefund(tx, f)
 }
 
@@ -50,15 +50,15 @@ func (c *RefundUseCase) fail(err error, title string) error {
 }
 
 // Complete pays a pending refund out. Lock order: refund row, then cash account (as before).
-func (c *RefundUseCase) Complete(ctx context.Context, refundID string, req model.CompleteRefundRequest, actor model.Auth, at time.Time) (domain.Refund, error) {
+func (c *RefundUseCase) Complete(ctx context.Context, refundID string, req model.CompleteRefundRequest, actor model.Auth, at time.Time) (entity.RefundView, error) {
 	if req.Method == "" {
-		return domain.Refund{}, model.ProblemInvalidInput("Metode pengembalian wajib diisi.")
+		return entity.RefundView{}, model.ProblemInvalidInput("Metode pengembalian wajib diisi.")
 	}
 	session, err := c.Sessions.Current(ctx)
 	if err != nil || session.ID == "" {
-		return domain.Refund{}, model.NewProblem(409, "NO_OPEN_SESSION", "Belum ada shift", "Buka shift sebelum menyelesaikan pengembalian.")
+		return entity.RefundView{}, model.NewProblem(409, "NO_OPEN_SESSION", "Belum ada shift", "Buka shift sebelum menyelesaikan pengembalian.")
 	}
-	var result domain.Refund
+	var result entity.RefundView
 	err = c.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if refundID == "" || (req.Method != "cash" && req.Method != "qris") || (req.Method == "qris" && req.Ref == "") {
 			return model.ErrInvalidRefund
@@ -83,12 +83,12 @@ func (c *RefundUseCase) Complete(ctx context.Context, refundID string, req model
 			}
 		}
 		disbursementID := randomToken()
-		if err := c.RefundRepository.SaveDisbursement(tx, domain.RefundDisbursement{ID: disbursementID, RefundID: refund.ID, Method: req.Method,
+		if err := c.RefundRepository.SaveDisbursement(tx, entity.RefundDisbursement{ID: disbursementID, RefundID: refund.ID, Method: req.Method,
 			AmountRp: refund.AmountRp, ActorID: actor.ID, ActorRole: actor.Role, Reference: req.Ref, CreatedAt: at}); err != nil {
 			return err
 		}
 		if req.Method == "cash" {
-			if err := c.Cash.CashRepository.SaveMovement(tx, domain.CashMovement{ID: randomToken(), AccountID: req.CashAccountID, SessionID: session.ID,
+			if err := c.Cash.CashRepository.SaveMovement(tx, entity.CashMovement{ID: randomToken(), AccountID: req.CashAccountID, SessionID: session.ID,
 				Direction: "out", AmountRp: refund.AmountRp, Kind: "refund_cash", Reason: refund.Reason, RefID: disbursementID,
 				RecordedBy: actor.ID, Role: actor.Role, OccurredAt: at, CreatedAt: at}); err != nil {
 				return err
@@ -102,13 +102,13 @@ func (c *RefundUseCase) Complete(ctx context.Context, refundID string, req model
 		return nil
 	})
 	if err != nil {
-		return domain.Refund{}, c.fail(err, "Refund tidak dapat diselesaikan")
+		return entity.RefundView{}, c.fail(err, "Refund tidak dapat diselesaikan")
 	}
 	return result, nil
 }
 
 // ForOrder reads the refunds of one order.
-func (c *RefundUseCase) ForOrder(ctx context.Context, orderID string) ([]domain.Refund, error) {
+func (c *RefundUseCase) ForOrder(ctx context.Context, orderID string) ([]entity.RefundView, error) {
 	out, err := c.RefundRepository.ForOrder(c.DB.WithContext(ctx), orderID)
 	if err != nil {
 		return nil, c.fail(err, "Refund tidak dapat dibaca")
@@ -132,7 +132,7 @@ func (c *RefundUseCase) LatePayment(ctx context.Context, orderID string, req mod
 		if err != nil {
 			return err
 		}
-		if order.Status != domain.OrderExpired && order.Payment != domain.PaymentNotFound {
+		if order.Status != entity.OrderExpired && order.Payment != entity.PaymentNotFound {
 			return model.ErrNotLatePayment
 		}
 		owner, err := r.ReferenceOwner(tx, req.ProviderReference)
@@ -142,15 +142,15 @@ func (c *RefundUseCase) LatePayment(ctx context.Context, orderID string, req mod
 		if owner != "" { // a bank reference is used once, also by the same order
 			return model.ErrPaymentReferenceUsed
 		}
-		payment := domain.Payment{ID: randomToken(), OrderID: order.ID, Method: "qris", AmountRp: req.AmountRp,
+		payment := entity.PaymentView{ID: randomToken(), OrderID: order.ID, Method: "qris", AmountRp: req.AmountRp,
 			ProviderReference: req.ProviderReference, ReceivedAt: req.ReceivedAt, VerifiedByID: actorID, VerifiedAt: now}
 		if err := r.SavePayment(tx, payment); err != nil {
 			return err
 		}
 		order.PaidRp += req.AmountRp
-		order.Payment = domain.PaymentLateArrival
+		order.Payment = entity.PaymentLateArrival
 		// Only the new money: the cumulative PaidRp was already handed back by earlier refunds.
-		refund := domain.Refund{ID: randomToken(), OrderID: order.ID, AmountRp: req.AmountRp,
+		refund := entity.RefundView{ID: randomToken(), OrderID: order.ID, AmountRp: req.AmountRp,
 			Reason: "pembayaran diterima setelah pesanan berakhir", Status: "pending_return", CreatedBy: actorID, SourcePaymentID: payment.ID}
 		if err := c.RefundRepository.SaveRefund(tx, refund); err != nil {
 			return err
@@ -158,7 +158,7 @@ func (c *RefundUseCase) LatePayment(ctx context.Context, orderID string, req mod
 		if err := r.SaveOrder(tx, *order); err != nil {
 			return err
 		}
-		out = model.VerifyQRISResponse{Order: *order, Refunds: []domain.Refund{refund}}
+		out = model.VerifyQRISResponse{Order: *order, Refunds: []entity.RefundView{refund}}
 		return nil
 	})
 	if err != nil {
@@ -189,17 +189,17 @@ func (c *RefundUseCase) LinkDoublePayment(ctx context.Context, orderID string, r
 		if owner != "" {
 			return model.ErrPaymentReferenceUsed
 		}
-		payment := domain.Payment{ID: randomToken(), OrderID: order.ID, Method: "qris", AmountRp: req.AmountRp,
+		payment := entity.PaymentView{ID: randomToken(), OrderID: order.ID, Method: "qris", AmountRp: req.AmountRp,
 			ProviderReference: req.ProviderReference, ReceivedAt: now, VerifiedByID: actorID, VerifiedAt: now}
 		if err := r.SavePayment(tx, payment); err != nil {
 			return err
 		}
-		refund := domain.Refund{ID: randomToken(), OrderID: order.ID, AmountRp: req.AmountRp,
+		refund := entity.RefundView{ID: randomToken(), OrderID: order.ID, AmountRp: req.AmountRp,
 			Reason: "pembayaran ganda", Status: "pending_return", CreatedBy: actorID, SourcePaymentID: payment.ID}
 		if err := c.RefundRepository.SaveRefund(tx, refund); err != nil {
 			return err
 		}
-		out = model.VerifyQRISResponse{Order: *order, Refunds: []domain.Refund{refund}}
+		out = model.VerifyQRISResponse{Order: *order, Refunds: []entity.RefundView{refund}}
 		return nil
 	})
 	if err != nil {
@@ -230,8 +230,8 @@ func (c *RefundUseCase) Allocate(ctx context.Context, refundID string, req model
 		if err != nil {
 			return err
 		}
-		payableTopUp := order.Status == domain.OrderReservePaid && order.Payment == domain.PaymentPartial
-		if order.Source != "counter" || (order.Status != domain.OrderAwaitingPayment && order.Status != domain.OrderAwaitingVerification && !payableTopUp) {
+		payableTopUp := order.Status == entity.OrderReservePaid && order.Payment == entity.PaymentPartial
+		if order.Source != "counter" || (order.Status != entity.OrderAwaitingPayment && order.Status != entity.OrderAwaitingVerification && !payableTopUp) {
 			return model.ErrInvalidPayment
 		}
 		if !order.Checkout.DeadlineAt.IsZero() && now.After(order.Checkout.DeadlineAt) {
@@ -241,9 +241,9 @@ func (c *RefundUseCase) Allocate(ctx context.Context, refundID string, req model
 		if applied <= 0 {
 			return model.ErrInvalidPayment
 		}
-		order.Status = domain.OrderAwaitingVerification
+		order.Status = entity.OrderAwaitingVerification
 		queueNumber := int64(0)
-		if order.PaidRp+applied >= order.TotalRp && order.ServiceType != domain.Reserve {
+		if order.PaidRp+applied >= order.TotalRp && order.ServiceType != entity.Reserve {
 			if queueNumber, err = r.NextQueueNumber(tx, order.OperationalSessionID); err != nil {
 				return err
 			}
@@ -251,11 +251,11 @@ func (c *RefundUseCase) Allocate(ctx context.Context, refundID string, req model
 		if _, err := order.ApplyVerifiedPayment(applied, queueNumber, now); err != nil {
 			return err
 		}
-		if err := r.SavePayment(tx, domain.Payment{ID: randomToken(), OrderID: order.ID, Method: "qris", AmountRp: applied,
+		if err := r.SavePayment(tx, entity.PaymentView{ID: randomToken(), OrderID: order.ID, Method: "qris", AmountRp: applied,
 			ReceivedAt: now, VerifiedByID: actorID, VerifiedAt: now}); err != nil {
 			return err
 		}
-		if order.Status == domain.OrderQueued {
+		if order.Status == entity.OrderQueued {
 			if err := r.SaveWorkRequirements(tx, workRequirements(*order)); err != nil {
 				return err
 			}
@@ -263,9 +263,9 @@ func (c *RefundUseCase) Allocate(ctx context.Context, refundID string, req model
 		if err := r.SaveOrder(tx, *order); err != nil {
 			return err
 		}
-		out.Refunds = []domain.Refund{}
+		out.Refunds = []entity.RefundView{}
 		if rest := refund.AmountRp - applied; rest > 0 {
-			next := domain.Refund{ID: randomToken(), OrderID: refund.OrderID, AmountRp: rest, Status: "pending_return",
+			next := entity.RefundView{ID: randomToken(), OrderID: refund.OrderID, AmountRp: rest, Status: "pending_return",
 				Reason: "sisa pembayaran setelah dialokasikan ke " + order.Code, CreatedBy: actorID, SourcePaymentID: refund.SourcePaymentID}
 			if err := c.RefundRepository.SaveRefund(tx, next); err != nil {
 				return err

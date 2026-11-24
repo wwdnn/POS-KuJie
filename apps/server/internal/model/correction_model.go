@@ -4,7 +4,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/thekujie/server/internal/domain"
+	"github.com/thekujie/server/internal/entity"
 )
 
 // Business errors of corrections and the not-found payment path.
@@ -34,7 +34,7 @@ func ProblemFromCorrection(err error, title string) *Problem {
 		return NewProblem(http.StatusNotFound, "NOT_FOUND", "Tidak ditemukan", "Data tidak tersedia.")
 	case errors.Is(err, ErrRefundExceedsPayment):
 		return NewProblem(http.StatusConflict, "REFUND_EXCEEDS_PAYMENT", title, "Total pengembalian melebihi pembayaran terverifikasi.")
-	case errors.Is(err, domain.ErrOrderNotAwaitingVerification), errors.Is(err, ErrNotMarkedNotFound), errors.Is(err, ErrOrderNotPaid):
+	case errors.Is(err, entity.ErrOrderNotAwaitingVerification), errors.Is(err, ErrNotMarkedNotFound), errors.Is(err, ErrOrderNotPaid):
 		return NewProblem(http.StatusConflict, "STATE_CONFLICT", title, "Status saat ini tidak mengizinkan tindakan ini.")
 	}
 	return NewProblem(http.StatusBadRequest, "INVALID_INPUT", "Data tidak valid", "Permintaan tidak dapat diproses.")

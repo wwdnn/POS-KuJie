@@ -7,7 +7,6 @@ import (
 
 	"github.com/go-playground/validator/v10"
 	"github.com/sirupsen/logrus"
-	"github.com/thekujie/server/internal/domain"
 	"github.com/thekujie/server/internal/entity"
 	"github.com/thekujie/server/internal/model"
 	"github.com/thekujie/server/internal/model/converter"
@@ -39,7 +38,7 @@ func NewUserAdminUseCase(db *gorm.DB, logger *logrus.Logger, validate *validator
 }
 
 func validPassword(p string) bool { return len(p) >= minPasswordLength && len(p) <= maxPasswordBytes }
-func validRole(r string) bool     { return r == string(domain.Admin) || r == string(domain.Cashier) }
+func validRole(r string) bool     { return r == string(entity.Admin) || r == string(entity.Cashier) }
 func validName(n string) bool     { return n != "" && len(n) <= 100 }
 
 func (c *UserAdminUseCase) fail(err error, what string) error {
@@ -115,7 +114,7 @@ func (c *UserAdminUseCase) Update(ctx context.Context, request *model.UpdateUser
 	if user == nil {
 		return nil, model.ProblemUserNotFound()
 	}
-	wasAdmin := user.Role == string(domain.Admin) && user.Active
+	wasAdmin := user.Role == string(entity.Admin) && user.Active
 	if request.Name != nil {
 		user.Name = *request.Name
 	}
@@ -125,8 +124,8 @@ func (c *UserAdminUseCase) Update(ctx context.Context, request *model.UpdateUser
 	if request.Active != nil {
 		user.Active = *request.Active
 	}
-	stillAdmin := user.Role == string(domain.Admin) && user.Active
-	if request.ID == request.ActorID && (!user.Active || user.Role != string(domain.Admin)) {
+	stillAdmin := user.Role == string(entity.Admin) && user.Active
+	if request.ID == request.ActorID && (!user.Active || user.Role != string(entity.Admin)) {
 		return nil, model.ProblemSelfLockout()
 	}
 	if wasAdmin && !stillAdmin {

@@ -3,7 +3,7 @@ package http
 import (
 	"encoding/json"
 
-	"github.com/thekujie/server/internal/domain"
+	"github.com/thekujie/server/internal/entity"
 	"github.com/thekujie/server/internal/model"
 	"github.com/thekujie/server/internal/usecase"
 )
@@ -22,7 +22,7 @@ func result[T any](v T, err error) (json.RawMessage, error) {
 	return json.Marshal(v)
 }
 
-func tableResult(base string, t domain.Table, err error) (json.RawMessage, error) {
+func tableResult(base string, t entity.Table, err error) (json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
@@ -58,28 +58,28 @@ func RegisterCatalogActions(c *ActionController, admin *usecase.CatalogAdminUseC
 		return result(admin.CopyOptionGroup(tx, p.SourceGroupID, p.GroupID, p.Name))
 	})
 	reg("catalog.upsert_category", false, func(tx usecase.Tx, in usecase.ActionInput) (json.RawMessage, error) {
-		var p domain.MenuCategory
+		var p entity.MenuCategory
 		if err := decodePayload(in.Payload, &p); err != nil {
 			return nil, err
 		}
 		return result(admin.UpsertCategory(tx, p))
 	})
 	reg("catalog.upsert_work_group", false, func(tx usecase.Tx, in usecase.ActionInput) (json.RawMessage, error) {
-		var p domain.WorkGroup
+		var p entity.WorkGroup
 		if err := decodePayload(in.Payload, &p); err != nil {
 			return nil, err
 		}
 		return result(admin.UpsertWorkGroup(tx, p))
 	})
 	reg("catalog.upsert_menu", false, func(tx usecase.Tx, in usecase.ActionInput) (json.RawMessage, error) {
-		var p domain.MenuItem
+		var p entity.MenuItemView
 		if err := decodePayload(in.Payload, &p); err != nil {
 			return nil, err
 		}
 		return result(admin.UpsertMenuItem(tx, p))
 	})
 	reg("catalog.upsert_option_group", false, func(tx usecase.Tx, in usecase.ActionInput) (json.RawMessage, error) {
-		var p domain.OptionGroup
+		var p entity.OptionGroup
 		if err := decodePayload(in.Payload, &p); err != nil {
 			return nil, err
 		}
@@ -119,7 +119,7 @@ func RegisterCatalogActions(c *ActionController, admin *usecase.CatalogAdminUseC
 		if err := decodePayload(in.Payload, &p); err != nil {
 			return nil, err
 		}
-		t, err := admin.UpsertTable(tx, domain.Table{ID: p.ID, Name: p.Name, Code: p.Code, Version: p.Version}, p.Active)
+		t, err := admin.UpsertTable(tx, entity.Table{ID: p.ID, Name: p.Name, Code: p.Code, Version: p.Version}, p.Active)
 		return tableResult(in.Base, t, err)
 	})
 	reg("group.ticket_update", false, func(tx usecase.Tx, in usecase.ActionInput) (json.RawMessage, error) {
@@ -151,7 +151,7 @@ func RegisterCatalogActions(c *ActionController, admin *usecase.CatalogAdminUseC
 		return result(admin.SetAvailability(tx, p.MenuID, available, p.ExpectedVersion))
 	})
 	reg("settings.update_rounding", false, func(tx usecase.Tx, in usecase.ActionInput) (json.RawMessage, error) {
-		var p domain.RoundingSettings
+		var p entity.RoundingSettings
 		if err := decodePayload(in.Payload, &p); err != nil {
 			return nil, err
 		}

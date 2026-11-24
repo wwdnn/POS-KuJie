@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/sirupsen/logrus"
-	"github.com/thekujie/server/internal/domain"
+	"github.com/thekujie/server/internal/entity"
 	"github.com/thekujie/server/internal/model"
 	"github.com/thekujie/server/internal/repository"
 	"gorm.io/gorm"
@@ -40,21 +40,21 @@ func (c *CorrectionUseCase) fail(err error, title string) error {
 // MarkPaymentNotFound is what a cashier does when the guest claims to have paid but no
 // transfer is visible. It does not cancel: the money may still land, so the guest keeps an
 // access window to show proof.
-func (c *CorrectionUseCase) MarkPaymentNotFound(ctx context.Context, orderID string, now time.Time) (result domain.Order, err error) {
+func (c *CorrectionUseCase) MarkPaymentNotFound(ctx context.Context, orderID string, now time.Time) (result entity.OrderView, err error) {
 	err = c.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		order, err := c.Payments.LockOrder(tx, orderID)
 		if err != nil {
 			return err
 		}
-		if order.Status != domain.OrderAwaitingVerification {
-			return domain.ErrOrderNotAwaitingVerification
+		if order.Status != entity.OrderAwaitingVerification {
+			return entity.ErrOrderNotAwaitingVerification
 		}
 		until := now.Add(accessDuration)
-		version, err := c.Corrections.UpdatePaymentStatus(tx, orderID, domain.PaymentNotFound, until, order.Version)
+		version, err := c.Corrections.UpdatePaymentStatus(tx, orderID, entity.PaymentNotFound, until, order.Version)
 		if err != nil {
 			return err
 		}
-		order.Payment, order.AccessUntil, order.Version = domain.PaymentNotFound, until, version
+		order.Payment, order.AccessUntil, order.Version = entity.PaymentNotFound, until, version
 		result = *order
 		return nil
 	})
@@ -65,7 +65,7 @@ func (c *CorrectionUseCase) MarkPaymentNotFound(ctx context.Context, orderID str
 }
 
 // Cancel only applies to an order already marked not-found.
-func (c *CorrectionUseCase) Cancel(ctx context.Context, orderID, reason string, now time.Time) (result domain.Order, err error) {
+func (c *CorrectionUseCase) Cancel(ctx context.Context, orderID, reason string, now time.Time) (result entity.OrderView, err error) {
 	if reason == "" {
 		return result, model.ProblemInvalidInput("Alasan pembatalan wajib diisi.")
 	}
@@ -74,7 +74,7 @@ func (c *CorrectionUseCase) Cancel(ctx context.Context, orderID, reason string, 
 		if err != nil {
 			return err
 		}
-		if order.Payment != domain.PaymentNotFound || order.Status == domain.OrderCancelled {
+		if order.Payment != entity.PaymentNotFound || order.Status == entity.OrderCancelled {
 			return model.ErrNotMarkedNotFound
 		}
 		until := now.Add(accessDuration)
@@ -82,7 +82,7 @@ func (c *CorrectionUseCase) Cancel(ctx context.Context, orderID, reason string, 
 		if err != nil {
 			return err
 		}
-		order.Status, order.CancelReason, order.AccessUntil, order.Version = domain.OrderCancelled, reason, until, version
+		order.Status, order.CancelReason, order.AccessUntil, order.Version = entity.OrderCancelled, reason, until, version
 		result = *order
 		return nil
 	})
@@ -102,7 +102,7 @@ type CorrectionCommand struct {
 // Add records a change made after payment. A cheaper replacement creates the refund in the
 // same transaction: a correction that admits the guest overpaid without owing the
 // difference is just a note.
-func (c *CorrectionUseCase) Add(ctx context.Context, cmd CorrectionCommand) (result domain.Correction, err error) {
+func (c *CorrectionUseCase) Add(ctx context.Context, cmd CorrectionCommand) (result entity.Correction, err error) {
 	if cmd.CorrectionID == "" || cmd.OrderID == "" || cmd.ActorID == "" || cmd.Reason == "" {
 		return result, c.fail(model.ErrInvalidCorrection, "Koreksi tidak dapat dibuat")
 	}
@@ -123,13 +123,13 @@ func (c *CorrectionUseCase) Add(ctx context.Context, cmd CorrectionCommand) (res
 		if err != nil {
 			return err
 		}
-		if order.Payment != domain.PaymentVerified || order.Status == domain.OrderCancelled {
+		if order.Payment != entity.PaymentVerified || order.Status == entity.OrderCancelled {
 			return model.ErrOrderNotPaid
 		}
 		refundID := ""
 		if cmd.Kind == "item_replacement_pricier" {
 			// The difference becomes a bill on the same order; the queue number stays.
-			if order.Status != domain.OrderQueued && order.Status != domain.OrderReservePaid {
+			if order.Status != entity.OrderQueued && order.Status != entity.OrderReservePaid {
 				return model.ErrOrderNotPaid
 			}
 			if _, err := c.Corrections.RaiseDue(tx, cmd.OrderID, cmd.AmountRp, order.Version); err != nil {
@@ -147,12 +147,12 @@ func (c *CorrectionUseCase) Add(ctx context.Context, cmd CorrectionCommand) (res
 				return model.ErrRefundExceedsPayment
 			}
 			refundID = cmd.RefundID
-			if err := c.Refunds.SaveRefund(tx, domain.Refund{ID: cmd.RefundID, OrderID: cmd.OrderID, AmountRp: cmd.AmountRp,
+			if err := c.Refunds.SaveRefund(tx, entity.RefundView{ID: cmd.RefundID, OrderID: cmd.OrderID, AmountRp: cmd.AmountRp,
 				Reason: "selisih penggantian lebih murah: " + cmd.Reason, Status: "pending_return", CreatedBy: cmd.ActorID}); err != nil {
 				return err
 			}
 		}
-		correction := domain.Correction{ID: cmd.CorrectionID, OrderID: cmd.OrderID, CreatedBy: cmd.ActorID, Kind: cmd.Kind,
+		correction := entity.Correction{ID: cmd.CorrectionID, OrderID: cmd.OrderID, CreatedBy: cmd.ActorID, Kind: cmd.Kind,
 			Reason: cmd.Reason, AmountRp: cmd.AmountRp, ItemLines: cmd.ItemLines, CreatedAt: cmd.At.UTC()}
 		if err := c.Corrections.SaveCorrection(tx, correction, refundID); err != nil {
 			return err
@@ -166,7 +166,7 @@ func (c *CorrectionUseCase) Add(ctx context.Context, cmd CorrectionCommand) (res
 	return result, nil
 }
 
-func (c *CorrectionUseCase) ForOrder(ctx context.Context, orderID string) ([]domain.Correction, error) {
+func (c *CorrectionUseCase) ForOrder(ctx context.Context, orderID string) ([]entity.Correction, error) {
 	out, err := c.Corrections.ForOrder(c.DB.WithContext(ctx), orderID)
 	if err != nil {
 		return nil, c.fail(err, "Koreksi tidak dapat dibaca")

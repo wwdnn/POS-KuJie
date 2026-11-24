@@ -3,7 +3,6 @@ package usecase
 import (
 	"time"
 
-	"github.com/thekujie/server/internal/domain"
 	"github.com/thekujie/server/internal/entity"
 	"github.com/thekujie/server/internal/model"
 	"github.com/thekujie/server/internal/repository"
@@ -36,7 +35,7 @@ type CashSaleItem struct {
 
 type CashSaleCommand struct {
 	OrderID, PaymentID, MovementID, TableID string
-	ServiceType                             domain.ServiceType
+	ServiceType                             entity.ServiceType
 	CustomerLabel                           string
 	Items                                   []CashSaleItem
 	AcceptedTotalRp, CashTenderedRp         int64
@@ -53,9 +52,9 @@ type CashPaymentCommand struct {
 }
 
 type CashSaleResult struct {
-	Order    domain.Order        `json:"order"`
-	Payment  domain.Payment      `json:"payment"`
-	Movement domain.CashMovement `json:"movement"`
+	Order    entity.OrderView    `json:"order"`
+	Payment  entity.PaymentView  `json:"payment"`
+	Movement entity.CashMovement `json:"movement"`
 }
 
 // openSession locks the accepting shift; ErrOrderingClosed when none.
@@ -64,7 +63,7 @@ func (c *CashSaleUseCase) openSession(tx *gorm.DB) (*entity.OperationalSession, 
 	if err != nil {
 		return nil, err
 	}
-	if s == nil || s.Status != string(domain.ActiveAccepting) {
+	if s == nil || s.Status != string(entity.ActiveAccepting) {
 		return nil, model.ErrOrderingClosed
 	}
 	return s, nil
@@ -91,8 +90,8 @@ func (c *CashSaleUseCase) RecordSale(tx *gorm.DB, cmd CashSaleCommand) (CashSale
 	if cmd.PolicyRevision != 0 && cmd.PolicyRevision != settings.Revision {
 		return CashSaleResult{}, model.ErrStaleCashPolicy
 	}
-	order := domain.Order{ID: cmd.OrderID, OperationalSessionID: session.ID, ServiceType: cmd.ServiceType,
-		Status: domain.OrderAwaitingPayment, Payment: domain.PaymentUnpaid, Source: "counter", Version: 1, CustomerLabel: cmd.CustomerLabel}
+	order := entity.OrderView{ID: cmd.OrderID, OperationalSessionID: session.ID, ServiceType: cmd.ServiceType,
+		Status: entity.OrderAwaitingPayment, Payment: entity.PaymentUnpaid, Source: "counter", Version: 1, CustomerLabel: cmd.CustomerLabel}
 	if cmd.TableID != "" {
 		table, err := c.Sales.Table(tx, cmd.TableID)
 		if err != nil {
@@ -103,7 +102,7 @@ func (c *CashSaleUseCase) RecordSale(tx *gorm.DB, cmd CashSaleCommand) (CashSale
 		}
 		order.Table = table
 	}
-	if cmd.ServiceType == domain.Takeaway {
+	if cmd.ServiceType == entity.Takeaway {
 		order.TakeawayFeeRp = settings.TakeawayFeeRp
 	}
 	total, err := c.priceItems(tx, &order, cmd.Items)
@@ -113,14 +112,14 @@ func (c *CashSaleUseCase) RecordSale(tx *gorm.DB, cmd CashSaleCommand) (CashSale
 	if cmd.AcceptedTotalRp != total {
 		return CashSaleResult{}, model.ErrRepriceRequired
 	}
-	delta, after := domain.RoundCash(total, settings.Mode, settings.MultipleRp)
+	delta, after := entity.RoundCash(total, settings.Mode, settings.MultipleRp)
 	if cmd.CashTenderedRp < after {
 		return CashSaleResult{}, model.ErrDrawerShort
 	}
 	now := cmd.At.UTC()
 	order.TotalRp, order.PaidRp, order.RemainingDueRp = after, after, 0
-	order.CashRounding = &domain.RoundInfo{Mode: settings.Mode, MultipleRp: settings.MultipleRp, BeforeRp: total, DeltaRp: delta, AfterRp: after, Revision: settings.Revision}
-	order.Status, order.Payment, order.AccessUntil = domain.OrderQueued, domain.PaymentVerified, now.Add(accessDuration)
+	order.CashRounding = &entity.RoundInfo{Mode: settings.Mode, MultipleRp: settings.MultipleRp, BeforeRp: total, DeltaRp: delta, AfterRp: after, Revision: settings.Revision}
+	order.Status, order.Payment, order.AccessUntil = entity.OrderQueued, entity.PaymentVerified, now.Add(accessDuration)
 	if order.Code, err = c.Orders.NextCode(tx); err != nil {
 		return CashSaleResult{}, err
 	}
@@ -133,7 +132,7 @@ func (c *CashSaleUseCase) RecordSale(tx *gorm.DB, cmd CashSaleCommand) (CashSale
 	if err := c.Orders.Publish(tx, order.ID); err != nil {
 		return CashSaleResult{}, err
 	}
-	payment := domain.Payment{ID: cmd.PaymentID, OrderID: order.ID, Method: "cash", AmountRp: after,
+	payment := entity.PaymentView{ID: cmd.PaymentID, OrderID: order.ID, Method: "cash", AmountRp: after,
 		CashTenderedRp: cmd.CashTenderedRp, CashChangeRp: cmd.CashTenderedRp - after,
 		ReceivedAt: now, VerifiedByID: cmd.ActorID, VerifiedAt: now}
 	if err := c.Payments.SavePayment(tx, payment); err != nil {
@@ -158,8 +157,8 @@ func (c *CashSaleUseCase) RecordPayment(tx *gorm.DB, cmd CashPaymentCommand) (Ca
 	if err != nil {
 		return CashSaleResult{}, err
 	}
-	topUp := (order.Status == domain.OrderQueued || order.Status == domain.OrderReservePaid) && order.Payment == domain.PaymentPartial // selisih koreksi (FR52)
-	if order.Status != domain.OrderAwaitingPayment && order.Status != domain.OrderAwaitingVerification && !topUp {
+	topUp := (order.Status == entity.OrderQueued || order.Status == entity.OrderReservePaid) && order.Payment == entity.PaymentPartial // selisih koreksi (FR52)
+	if order.Status != entity.OrderAwaitingPayment && order.Status != entity.OrderAwaitingVerification && !topUp {
 		return CashSaleResult{}, model.ErrInvalidOrder
 	}
 	// Cash belongs at the counter; table orders stay QRIS-only.
@@ -171,16 +170,16 @@ func (c *CashSaleUseCase) RecordPayment(tx *gorm.DB, cmd CashPaymentCommand) (Ca
 	if order.CashRounding != nil {
 		amountDue = order.CashRounding.AfterRp - order.PaidRp
 	}
-	payment := domain.Payment{ID: cmd.PaymentID, OrderID: order.ID, Method: "cash", AmountRp: cmd.CashTenderedRp,
+	payment := entity.PaymentView{ID: cmd.PaymentID, OrderID: order.ID, Method: "cash", AmountRp: cmd.CashTenderedRp,
 		CashTenderedRp: cmd.CashTenderedRp, ReceivedAt: now, VerifiedByID: cmd.ActorID, VerifiedAt: now}
 	var settled int64
 	switch {
 	case amountDue > 0 && cmd.CashTenderedRp >= amountDue:
 		order.PaidRp += amountDue
 		payment.AmountRp, payment.CashChangeRp, settled = amountDue, cmd.CashTenderedRp-amountDue, amountDue
-		order.Payment, order.RemainingDueRp, order.AccessUntil = domain.PaymentVerified, 0, now.Add(accessDuration)
+		order.Payment, order.RemainingDueRp, order.AccessUntil = entity.PaymentVerified, 0, now.Add(accessDuration)
 		if !topUp {
-			order.Status = domain.OrderQueued
+			order.Status = entity.OrderQueued
 			if order.QueueNumber, err = c.Payments.NextQueueNumber(tx, order.OperationalSessionID); err != nil {
 				return CashSaleResult{}, err
 			}
@@ -189,7 +188,7 @@ func (c *CashSaleUseCase) RecordPayment(tx *gorm.DB, cmd CashPaymentCommand) (Ca
 		return CashSaleResult{}, model.ErrInvalidOrder
 	default:
 		order.PaidRp += cmd.CashTenderedRp
-		order.Payment = domain.PaymentPartial
+		order.Payment = entity.PaymentPartial
 		order.RemainingDueRp = amountDue - cmd.CashTenderedRp
 		settled = cmd.CashTenderedRp
 	}
@@ -200,18 +199,18 @@ func (c *CashSaleUseCase) RecordPayment(tx *gorm.DB, cmd CashPaymentCommand) (Ca
 	if err := c.Payments.SaveOrder(tx, *order); err != nil {
 		return CashSaleResult{}, err
 	}
-	if order.Status == domain.OrderQueued && !topUp {
+	if order.Status == entity.OrderQueued && !topUp {
 		if err := c.Payments.SaveWorkRequirements(tx, workRequirements(*order)); err != nil {
 			return CashSaleResult{}, err
 		}
 	}
-	if topUp && order.Payment == domain.PaymentVerified {
+	if topUp && order.Payment == entity.PaymentVerified {
 		done, err := c.Payments.CompleteIfDelivered(tx, order.ID, now, now.Add(accessDuration))
 		if err != nil {
 			return CashSaleResult{}, err
 		}
 		if done {
-			order.Status, order.Version = domain.OrderCompleted, order.Version+1
+			order.Status, order.Version = entity.OrderCompleted, order.Version+1
 		}
 	}
 	m, err := c.Cash.RecordDrawerIn(tx, cmd.MovementID, order.OperationalSessionID, payment.ID, settled, cmd.ActorID, cmd.ActorRole, now)
@@ -223,7 +222,7 @@ func (c *CashSaleUseCase) RecordPayment(tx *gorm.DB, cmd CashPaymentCommand) (Ca
 
 type QRISSaleCommand struct {
 	OrderID         string
-	ServiceType     domain.ServiceType
+	ServiceType     entity.ServiceType
 	CustomerLabel   string
 	Items           []CashSaleItem
 	AcceptedTotalRp int64
@@ -232,7 +231,7 @@ type QRISSaleCommand struct {
 
 // CreateQRISSale opens a counter order that waits for a QRIS payment: no table, no queue
 // number until a cashier verifies the money. Repeating an order id returns the stored order.
-func (c *CashSaleUseCase) CreateQRISSale(tx *gorm.DB, cmd QRISSaleCommand) (*domain.Order, error) {
+func (c *CashSaleUseCase) CreateQRISSale(tx *gorm.DB, cmd QRISSaleCommand) (*entity.OrderView, error) {
 	if cmd.OrderID == "" || len(cmd.Items) == 0 {
 		return nil, model.ErrInvalidOrder
 	}
@@ -249,9 +248,9 @@ func (c *CashSaleUseCase) CreateQRISSale(tx *gorm.DB, cmd QRISSaleCommand) (*dom
 	if err != nil {
 		return nil, err
 	}
-	order := domain.Order{ID: cmd.OrderID, OperationalSessionID: session.ID, ServiceType: cmd.ServiceType,
-		Status: domain.OrderAwaitingPayment, Payment: domain.PaymentUnpaid, Source: "counter", Version: 1, CustomerLabel: cmd.CustomerLabel}
-	if cmd.ServiceType == domain.Takeaway {
+	order := entity.OrderView{ID: cmd.OrderID, OperationalSessionID: session.ID, ServiceType: cmd.ServiceType,
+		Status: entity.OrderAwaitingPayment, Payment: entity.PaymentUnpaid, Source: "counter", Version: 1, CustomerLabel: cmd.CustomerLabel}
+	if cmd.ServiceType == entity.Takeaway {
 		order.TakeawayFeeRp = settings.TakeawayFeeRp
 	}
 	total, err := c.priceItems(tx, &order, cmd.Items)
@@ -263,7 +262,7 @@ func (c *CashSaleUseCase) CreateQRISSale(tx *gorm.DB, cmd QRISSaleCommand) (*dom
 	}
 	now := cmd.Now.UTC()
 	order.TotalRp, order.RemainingDueRp = total, total
-	order.Checkout = domain.Checkout{Activated: true, StartedAt: now, DeadlineAt: now.Add(checkoutWindow)}
+	order.Checkout = entity.Checkout{Activated: true, StartedAt: now, DeadlineAt: now.Add(checkoutWindow)}
 	order.AccessUntil = now.Add(accessDuration)
 	if order.Code, err = c.Orders.NextCode(tx); err != nil {
 		return nil, err
@@ -279,7 +278,7 @@ func (c *CashSaleUseCase) CreateQRISSale(tx *gorm.DB, cmd QRISSaleCommand) (*dom
 
 // priceItems snapshots every requested item from the live catalog onto the order and
 // returns the total including the takeaway fee already on it.
-func (c *CashSaleUseCase) priceItems(tx *gorm.DB, order *domain.Order, requested []CashSaleItem) (int64, error) {
+func (c *CashSaleUseCase) priceItems(tx *gorm.DB, order *entity.OrderView, requested []CashSaleItem) (int64, error) {
 	total := order.TakeawayFeeRp
 	for _, want := range requested {
 		menu, err := c.Orders.Menu(tx, want.MenuID)
@@ -292,14 +291,14 @@ func (c *CashSaleUseCase) priceItems(tx *gorm.DB, order *domain.Order, requested
 		if want.ItemID == "" || want.Quantity <= 0 || len(want.Notes) > 500 {
 			return 0, model.ErrInvalidOrder
 		}
-		item := domain.OrderItem{ItemID: want.ItemID, MenuID: menu.ID, Name: menu.Name, WorkGroupID: menu.WorkGroupID,
-			Quantity: want.Quantity, Notes: want.Notes, UnitPriceRp: menu.PriceRp, Options: []domain.OrderOption{}}
+		item := entity.OrderItemView{ItemID: want.ItemID, MenuID: menu.ID, Name: menu.Name, WorkGroupID: menu.WorkGroupID,
+			Quantity: want.Quantity, Notes: want.Notes, UnitPriceRp: menu.PriceRp, Options: []entity.OrderOption{}}
 		for _, optionID := range want.OptionIDs {
 			o, err := c.Orders.Option(tx, menu.ID, optionID)
 			if err != nil || o == nil {
 				return 0, model.ErrMenuUnavailable
 			}
-			item.Options = append(item.Options, domain.OrderOption{GroupID: o.GroupID, GroupName: o.GroupName, OptionID: o.OptionID, Name: o.Name, PriceRp: o.PriceDeltaRp})
+			item.Options = append(item.Options, entity.OrderOption{GroupID: o.GroupID, GroupName: o.GroupName, OptionID: o.OptionID, Name: o.Name, PriceRp: o.PriceDeltaRp})
 			item.UnitPriceRp += o.PriceDeltaRp
 		}
 		item.LineTotalRp = item.UnitPriceRp * int64(item.Quantity)

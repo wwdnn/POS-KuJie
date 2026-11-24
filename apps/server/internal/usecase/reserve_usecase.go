@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/thekujie/server/internal/domain"
+	"github.com/thekujie/server/internal/entity"
 	"github.com/thekujie/server/internal/model"
 	"github.com/thekujie/server/internal/repository"
 	"gorm.io/gorm"
@@ -27,7 +27,7 @@ type ConfirmReserveCommand struct {
 	At                 time.Time
 }
 
-func (c *ReserveUseCase) Confirm(tx *gorm.DB, cmd ConfirmReserveCommand) (*domain.Order, error) {
+func (c *ReserveUseCase) Confirm(tx *gorm.DB, cmd ConfirmReserveCommand) (*entity.OrderView, error) {
 	if cmd.OrderID == "" || cmd.ActorID == "" {
 		return nil, model.ErrInvalidAction
 	}
@@ -35,10 +35,10 @@ func (c *ReserveUseCase) Confirm(tx *gorm.DB, cmd ConfirmReserveCommand) (*domai
 	if err != nil {
 		return nil, err
 	}
-	if o.ServiceType != domain.Reserve {
+	if o.ServiceType != entity.Reserve {
 		return nil, model.ErrNotReserve
 	}
-	if o.Status != domain.OrderAwaitingKitchen {
+	if o.Status != entity.OrderAwaitingKitchen {
 		return nil, model.ErrNotAwaitingKitchen
 	}
 	if o.Version != cmd.ExpectedVersion {
@@ -51,7 +51,7 @@ func (c *ReserveUseCase) Confirm(tx *gorm.DB, cmd ConfirmReserveCommand) (*domai
 		}
 		gone[id] = true
 	}
-	var kept, removed []domain.OrderItem
+	var kept, removed []entity.OrderItemView
 	for _, item := range o.Items {
 		if gone[item.ItemID] {
 			removed = append(removed, item)
@@ -70,10 +70,10 @@ func (c *ReserveUseCase) Confirm(tx *gorm.DB, cmd ConfirmReserveCommand) (*domai
 	o.RemainingDueRp = o.TotalRp
 	at := cmd.At.UTC()
 	if len(kept) == 0 {
-		o.Status, o.CancelReason = domain.OrderCancelled, "Item reserve tidak tersedia"
+		o.Status, o.CancelReason = entity.OrderCancelled, "Item reserve tidak tersedia"
 	} else {
-		o.Status = domain.OrderAwaitingPayment
-		o.Checkout = domain.Checkout{Activated: true, StartedAt: at, DeadlineAt: at.Add(15 * time.Minute)}
+		o.Status = entity.OrderAwaitingPayment
+		o.Checkout = entity.Checkout{Activated: true, StartedAt: at, DeadlineAt: at.Add(15 * time.Minute)}
 	}
 	o.Version++
 	if err := c.Repo.SaveDecision(tx, *o, removed, cmd.ActorID, at); err != nil {
@@ -81,7 +81,7 @@ func (c *ReserveUseCase) Confirm(tx *gorm.DB, cmd ConfirmReserveCommand) (*domai
 	}
 	return o, nil
 }
-func (c *ReserveUseCase) List(ctx context.Context, search string, after *model.Cursor, limit int) ([]*domain.Order, *model.Cursor, error) {
+func (c *ReserveUseCase) List(ctx context.Context, search string, after *model.Cursor, limit int) ([]*entity.OrderView, *model.Cursor, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 50
 	}

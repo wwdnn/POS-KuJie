@@ -6,7 +6,7 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/thekujie/server/internal/domain"
+	"github.com/thekujie/server/internal/entity"
 	"gorm.io/gorm"
 )
 
@@ -45,13 +45,13 @@ func (r *CatalogAdminRepository) CurrentVersion(tx *gorm.DB, table, id string) (
 	return rows[0], nil
 }
 
-func (r *CatalogAdminRepository) UpsertCategory(tx *gorm.DB, c domain.MenuCategory) error {
+func (r *CatalogAdminRepository) UpsertCategory(tx *gorm.DB, c entity.MenuCategory) error {
 	return tx.Exec(`insert into menu_categories(id,name,display_order,active,version) values(?,?,?,?,?)
 		on conflict(id) do update set name=excluded.name, display_order=excluded.display_order, active=excluded.active, version=excluded.version`,
 		c.ID, c.Name, c.DisplayOrder, c.Active, c.Version).Error
 }
 
-func (r *CatalogAdminRepository) UpsertWorkGroup(tx *gorm.DB, g domain.WorkGroup) error {
+func (r *CatalogAdminRepository) UpsertWorkGroup(tx *gorm.DB, g entity.WorkGroup) error {
 	if err := tx.Exec(`insert into work_groups(id,name,active,version) values(?,?,?,?)
 		on conflict(id) do update set name=excluded.name, active=excluded.active, version=excluded.version`, g.ID, g.Name, g.Active, g.Version).Error; err != nil {
 		return err
@@ -60,7 +60,7 @@ func (r *CatalogAdminRepository) UpsertWorkGroup(tx *gorm.DB, g domain.WorkGroup
 	return tx.Exec(`insert into ticket_template(group_id,title,footer,revision,updated_by) values(?,?,'',1,'system') on conflict(group_id) do nothing`, g.ID, g.Name).Error
 }
 
-func (r *CatalogAdminRepository) UpsertMenuItem(tx *gorm.DB, item domain.MenuItem) error {
+func (r *CatalogAdminRepository) UpsertMenuItem(tx *gorm.DB, item entity.MenuItemView) error {
 	if err := tx.Exec(`insert into menu_items(id,category_id,work_group_id,name,description,display_order,price_rp,available,active,media_id,version)
 		values(?,?,?,?,?,?,?,?,?,nullif(?,''),?)
 		on conflict(id) do update set category_id=excluded.category_id, work_group_id=excluded.work_group_id,
@@ -91,7 +91,7 @@ func (r *CatalogAdminRepository) UpsertMenuItem(tx *gorm.DB, item domain.MenuIte
 	return nil
 }
 
-func (r *CatalogAdminRepository) UpsertOptionGroup(tx *gorm.DB, g domain.OptionGroup) error {
+func (r *CatalogAdminRepository) UpsertOptionGroup(tx *gorm.DB, g entity.OptionGroup) error {
 	if err := tx.Exec(`insert into option_groups(id,name,min_select,max_select,active,version) values(?,?,?,?,true,?)
 		on conflict(id) do update set name=excluded.name, min_select=excluded.min_select, max_select=excluded.max_select, version=excluded.version`,
 		g.ID, g.Name, g.Min, g.Max, g.Version).Error; err != nil {
@@ -113,7 +113,7 @@ func (r *CatalogAdminRepository) UpsertOptionGroup(tx *gorm.DB, g domain.OptionG
 }
 
 // UpsertTable keeps the stored QR when tokenHash is nil, so renaming never invalidates the printed QR.
-func (r *CatalogAdminRepository) UpsertTable(tx *gorm.DB, t domain.Table, tokenHash []byte) error {
+func (r *CatalogAdminRepository) UpsertTable(tx *gorm.DB, t entity.Table, tokenHash []byte) error {
 	var code any
 	if t.Code != "" {
 		code = t.Code
@@ -125,8 +125,8 @@ func (r *CatalogAdminRepository) UpsertTable(tx *gorm.DB, t domain.Table, tokenH
 	return mapConstraint(err, "23505")
 }
 
-func (r *CatalogAdminRepository) LockMenuItem(tx *gorm.DB, id string) (*domain.MenuItem, error) {
-	var item domain.MenuItem
+func (r *CatalogAdminRepository) LockMenuItem(tx *gorm.DB, id string) (*entity.MenuItemView, error) {
+	var item entity.MenuItemView
 	res := tx.Raw(`select id,category_id,work_group_id,name,description,display_order,price_rp,available,active,coalesce(media_id,''),version
 		from menu_items where id=? for update`, id).Row()
 	if err := res.Scan(&item.ID, &item.CategoryID, &item.WorkGroupID, &item.Name, &item.Description, &item.DisplayOrder, &item.PriceRp, &item.Available, &item.Active, &item.MediaID, &item.Version); err != nil {
@@ -157,20 +157,20 @@ func (r *CatalogAdminRepository) SetMenuActive(tx *gorm.DB, id string, active bo
 }
 
 // OptionGroup reads one group with its active options, for copying. nil when absent or inactive.
-func (r *CatalogAdminRepository) OptionGroup(tx *gorm.DB, id string) (*domain.OptionGroup, error) {
-	var g domain.OptionGroup
+func (r *CatalogAdminRepository) OptionGroup(tx *gorm.DB, id string) (*entity.OptionGroup, error) {
+	var g entity.OptionGroup
 	if err := tx.Raw(`select id,name,min_select,max_select,version from option_groups where id=? and active`, id).Row().
 		Scan(&g.ID, &g.Name, &g.Min, &g.Max, &g.Version); err != nil {
 		return nil, noRows(err)
 	}
-	g.Required, g.Active, g.Options = g.Min > 0, true, []domain.Option{}
+	g.Required, g.Active, g.Options = g.Min > 0, true, []entity.Option{}
 	rows, err := tx.Raw(`select id,name,price_delta_rp from menu_options where group_id=? and active order by display_order,id`, id).Rows()
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		o := domain.Option{Active: true}
+		o := entity.Option{Active: true}
 		if err := rows.Scan(&o.ID, &o.Name, &o.PriceRp); err != nil {
 			return nil, err
 		}
@@ -179,8 +179,8 @@ func (r *CatalogAdminRepository) OptionGroup(tx *gorm.DB, id string) (*domain.Op
 	return &g, rows.Err()
 }
 
-func (r *CatalogAdminRepository) LockTable(tx *gorm.DB, id string) (*domain.Table, error) {
-	var t domain.Table
+func (r *CatalogAdminRepository) LockTable(tx *gorm.DB, id string) (*entity.Table, error) {
+	var t entity.Table
 	if err := tx.Raw(`select id,name,coalesce(qr_token,''),active,version from cafe_tables where id=? for update`, id).Row().
 		Scan(&t.ID, &t.Name, &t.Code, &t.Active, &t.Version); err != nil {
 		return nil, noRows(err)

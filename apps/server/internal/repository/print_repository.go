@@ -4,7 +4,7 @@ import (
 	"database/sql"
 	"errors"
 
-	"github.com/thekujie/server/internal/domain"
+	"github.com/thekujie/server/internal/entity"
 	"github.com/thekujie/server/internal/model"
 	"gorm.io/gorm"
 )
@@ -22,8 +22,8 @@ func (r *PrintRepository) OrderExists(tx *gorm.DB, orderID string) (ok bool, err
 
 const printJobCols = `id,coalesce(order_id,''),kind,payload,coalesce(original_job_id,''),printer_address,created_by,created_at`
 
-func scanJob(row interface{ Scan(...any) error }, extra ...any) (*domain.PrintJob, error) {
-	var j domain.PrintJob
+func scanJob(row interface{ Scan(...any) error }, extra ...any) (*entity.PrintJob, error) {
+	var j entity.PrintJob
 	var payload []byte
 	if err := row.Scan(append([]any{&j.ID, &j.OrderID, &j.Kind, &payload, &j.OriginalJobID, &j.PrinterAddress, &j.CreatedBy, &j.CreatedAt}, extra...)...); err != nil {
 		return nil, err
@@ -33,7 +33,7 @@ func scanJob(row interface{ Scan(...any) error }, extra ...any) (*domain.PrintJo
 }
 
 // LockJob holds the job row so two attempts for one job are decided in order.
-func (r *PrintRepository) LockJob(tx *gorm.DB, id string) (*domain.PrintJob, error) {
+func (r *PrintRepository) LockJob(tx *gorm.DB, id string) (*entity.PrintJob, error) {
 	j, err := scanJob(tx.Raw(`select `+printJobCols+` from print_jobs where id=? for update`, id).Row()) // Raw: FOR UPDATE with coalesce
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, model.ErrPrintJobNotFound
@@ -41,14 +41,14 @@ func (r *PrintRepository) LockJob(tx *gorm.DB, id string) (*domain.PrintJob, err
 	return j, err
 }
 
-func (r *PrintRepository) SaveJob(tx *gorm.DB, j domain.PrintJob) error {
+func (r *PrintRepository) SaveJob(tx *gorm.DB, j entity.PrintJob) error {
 	return tx.Exec(`insert into print_jobs(id,order_id,kind,payload,original_job_id,printer_address,created_by)
 		values(?,nullif(?,''),?,?::jsonb,nullif(?,''),?,?)`,
 		j.ID, j.OrderID, j.Kind, string(j.Payload), j.OriginalJobID, j.PrinterAddress, j.CreatedBy).Error
 }
 
-func (r *PrintRepository) Attempt(tx *gorm.DB, id string) (*domain.PrintAttempt, error) {
-	var a domain.PrintAttempt
+func (r *PrintRepository) Attempt(tx *gorm.DB, id string) (*entity.PrintAttempt, error) {
+	var a entity.PrintAttempt
 	err := tx.Raw(`select id,job_id,state,error,reason,recipient,actor_id,occurred_at from print_attempts where id=?`, id).Row().
 		Scan(&a.ID, &a.JobID, &a.State, &a.Error, &a.Reason, &a.Recipient, &a.ActorID, &a.OccurredAt)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -64,19 +64,19 @@ func (r *PrintRepository) LatestState(tx *gorm.DB, jobID string) (state string, 
 
 // recorded_at uses clock_timestamp(): now() is the transaction start, so an attempt that
 // waited on the job lock could sort before one that committed first.
-func (r *PrintRepository) SaveAttempt(tx *gorm.DB, a domain.PrintAttempt) error {
+func (r *PrintRepository) SaveAttempt(tx *gorm.DB, a entity.PrintAttempt) error {
 	return tx.Exec(`insert into print_attempts(id,job_id,state,error,reason,recipient,actor_id,occurred_at,recorded_at) values(?,?,?,?,?,?,?,?,clock_timestamp())`,
 		a.ID, a.JobID, a.State, a.Error, a.Reason, a.Recipient, a.ActorID, a.OccurredAt).Error
 }
 
-func (r *PrintRepository) JobsForOrder(tx *gorm.DB, orderID string) ([]domain.PrintJob, error) {
+func (r *PrintRepository) JobsForOrder(tx *gorm.DB, orderID string) ([]entity.PrintJob, error) {
 	rows, err := tx.Raw(`select `+printJobCols+`,
 		coalesce((select state from print_attempts a where a.job_id=j.id order by recorded_at desc, id desc limit 1),'pending')
 		from print_jobs j where order_id=? order by created_at, id`, orderID).Rows()
 	if err != nil {
 		return nil, err
 	}
-	jobs := make([]domain.PrintJob, 0, 4)
+	jobs := make([]entity.PrintJob, 0, 4)
 	idx := map[string]int{}
 	for rows.Next() {
 		var status string
@@ -100,7 +100,7 @@ func (r *PrintRepository) JobsForOrder(tx *gorm.DB, orderID string) ([]domain.Pr
 	}
 	defer at.Close()
 	for at.Next() {
-		var a domain.PrintAttempt
+		var a entity.PrintAttempt
 		if err := at.Scan(&a.ID, &a.JobID, &a.State, &a.Error, &a.Reason, &a.Recipient, &a.ActorID, &a.OccurredAt); err != nil {
 			return nil, err
 		}

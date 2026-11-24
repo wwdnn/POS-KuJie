@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/thekujie/server/internal/domain"
+	"github.com/thekujie/server/internal/entity"
 )
 
 // CreateOrderRequest is the guest basket. ItemID is ignored: the server assigns line ids.
@@ -49,8 +49,8 @@ type PaymentInstructions struct {
 
 // CustomerOrderResponse is the order as the guest sees it. Same body for 201, replay and GET.
 type CustomerOrderResponse struct {
-	*domain.Order
-	Fulfillment []domain.WorkProgress `json:"fulfillment"`
+	*entity.OrderView
+	Fulfillment []entity.WorkProgress `json:"fulfillment"`
 	Refund      RefundSummary         `json:"refund"`
 	Receipt     struct {
 		Available bool   `json:"available"`
@@ -74,13 +74,13 @@ type SubmissionResponse struct {
 
 // ReceiptResponse is the proof of a verified payment.
 type ReceiptResponse struct {
-	Order    *domain.Order    `json:"order"`
-	Payments []domain.Payment `json:"payments"`
+	Order    *entity.OrderView    `json:"order"`
+	Payments []entity.PaymentView `json:"payments"`
 }
 
 // StaffOrderResponse is the counter lookup: the order plus removed_items, always an array.
 type StaffOrderResponse struct {
-	*domain.Order
+	*entity.OrderView
 	RemovedItems []RemovedItem `json:"removed_items"`
 }
 

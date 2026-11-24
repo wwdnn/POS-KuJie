@@ -8,7 +8,7 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/thekujie/server/internal/delivery/http/middleware"
-	"github.com/thekujie/server/internal/domain"
+	"github.com/thekujie/server/internal/entity"
 	"github.com/thekujie/server/internal/model"
 	"github.com/thekujie/server/internal/usecase"
 )
@@ -69,7 +69,7 @@ func (c *SyncController) apply(ctx *fiber.Ctx, actor model.Auth, env model.SyncE
 	now := time.Now().UTC()
 	if env.OccurredAt.After(now.Add(usecase.MaxClockSkew)) {
 		err := c.Sync.DB.WithContext(ctx.UserContext()).Transaction(func(tx usecase.Tx) error {
-			return c.Quarantine.Archive(tx, domain.QuarantinedAction{ActionID: env.ActionID, ActionType: env.Type, ActorID: actor.ID,
+			return c.Quarantine.Archive(tx, entity.QuarantinedAction{ActionID: env.ActionID, ActionType: env.Type, ActorID: actor.ID,
 				OccurredAt: env.OccurredAt.UTC(), ReceivedAt: now, Payload: env.Payload, Reason: "CLOCK_AHEAD"})
 		})
 		if err != nil {

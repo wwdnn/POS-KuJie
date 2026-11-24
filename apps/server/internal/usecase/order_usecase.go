@@ -13,14 +13,13 @@ import (
 
 	"github.com/go-playground/validator/v10"
 	"github.com/sirupsen/logrus"
-	"github.com/thekujie/server/internal/domain"
 	"github.com/thekujie/server/internal/entity"
 	"github.com/thekujie/server/internal/model"
 	"github.com/thekujie/server/internal/repository"
 	"gorm.io/gorm"
 )
 
-// OrderUseCase creates customer orders. Money rules (limits, statuses) come from internal/domain.
+// OrderUseCase creates customer orders. Money rules (limits, statuses) come from internal/entity.
 type OrderUseCase struct {
 	DB              *gorm.DB
 	Log             *logrus.Logger
@@ -100,14 +99,14 @@ func (c *OrderUseCase) internal(err error) error {
 }
 
 func (c *OrderUseCase) create(tx *gorm.DB, req *model.CreateOrderRequest, hash []byte) (replayed bool, err error) {
-	service := domain.ServiceType(req.ServiceType)
+	service := entity.ServiceType(req.ServiceType)
 	// Sesi meja hanya dine_in/takeaway; sesi reserve (tanpa meja) hanya reserve (FR84).
 	switch {
 	case req.OrderID == "" || req.CustomerSessionID == "":
 		return false, model.ProblemOrderInvalid("", "", "Pesanan tidak dapat diproses.")
 	case len(req.Items) == 0:
 		return false, model.ProblemOrderInvalid("items", "ITEMS_EMPTY", "Pesanan harus berisi minimal satu menu.")
-	case service != domain.DineIn && service != domain.Takeaway && service != domain.Reserve:
+	case service != entity.DineIn && service != entity.Takeaway && service != entity.Reserve:
 		return false, model.ProblemOrderInvalid("service_type", "SERVICE_TYPE_INVALID", "Jenis layanan harus dine_in, takeaway, atau reserve.")
 	}
 	if existing, err := c.OrderRepository.Existing(tx, req.OrderID, req.CustomerSessionID); err != nil {
@@ -119,7 +118,7 @@ func (c *OrderUseCase) create(tx *gorm.DB, req *model.CreateOrderRequest, hash [
 	if err != nil {
 		return false, err
 	}
-	if session == nil || session.Status != string(domain.ActiveAccepting) {
+	if session == nil || session.Status != string(entity.ActiveAccepting) {
 		return false, model.ProblemOrderingClosed()
 	}
 	guest, err := c.OrderRepository.LockCustomerSession(tx, req.CustomerSessionID)
@@ -130,7 +129,7 @@ func (c *OrderUseCase) create(tx *gorm.DB, req *model.CreateOrderRequest, hash [
 	if guest.TableID != nil {
 		tableID = *guest.TableID
 	}
-	if (tableID == "") != (service == domain.Reserve) {
+	if (tableID == "") != (service == entity.Reserve) {
 		return false, model.ProblemOrderInvalid("service_type", "SERVICE_TYPE_MISMATCH", "Jenis layanan tidak cocok dengan jalur masuk (QR meja atau tautan reserve).")
 	}
 	// Two tabs sending the same key at once: the loser waited on the lock
@@ -147,7 +146,7 @@ func (c *OrderUseCase) create(tx *gorm.DB, req *model.CreateOrderRequest, hash [
 	}
 	sessionID, customerID := session.ID, req.CustomerSessionID
 	order := entity.Order{ID: req.OrderID, CustomerSessionID: &customerID, OperationalSessionID: &sessionID, ServiceType: req.ServiceType,
-		OrderStatus: string(domain.OrderAwaitingPayment), PaymentStatus: string(domain.PaymentUnpaid), Source: "table", RoundingMode: "none",
+		OrderStatus: string(entity.OrderAwaitingPayment), PaymentStatus: string(entity.PaymentUnpaid), Source: "table", RoundingMode: "none",
 		Version: 1, SubmissionHash: hash}
 	if tableID != "" {
 		order.TableID = &tableID
@@ -155,7 +154,7 @@ func (c *OrderUseCase) create(tx *gorm.DB, req *model.CreateOrderRequest, hash [
 			return false, err
 		}
 	}
-	if service == domain.Takeaway {
+	if service == entity.Takeaway {
 		if order.TakeawayFeeRp, err = c.OrderRepository.TakeawayFee(tx); err != nil {
 			return false, err
 		}
@@ -172,11 +171,11 @@ func (c *OrderUseCase) create(tx *gorm.DB, req *model.CreateOrderRequest, hash [
 		if menu == nil || !menu.Active || !menu.Available {
 			return false, model.ProblemItemUnavailable(fmt.Sprintf("items[%d].menu_id", index))
 		}
-		if requested.Quantity <= 0 || requested.Quantity > domain.MaxItemQuantity {
-			return false, model.ProblemOrderInvalid(field+"quantity", "QUANTITY_INVALID", fmt.Sprintf("Jumlah per menu harus 1 sampai %d.", domain.MaxItemQuantity))
+		if requested.Quantity <= 0 || requested.Quantity > entity.MaxItemQuantity {
+			return false, model.ProblemOrderInvalid(field+"quantity", "QUANTITY_INVALID", fmt.Sprintf("Jumlah per menu harus 1 sampai %d.", entity.MaxItemQuantity))
 		}
-		if utf8.RuneCountInString(requested.Notes) > domain.MaxItemNotes {
-			return false, model.ProblemOrderInvalid(field+"notes", "NOTES_TOO_LONG", fmt.Sprintf("Catatan maksimal %d karakter.", domain.MaxItemNotes))
+		if utf8.RuneCountInString(requested.Notes) > entity.MaxItemNotes {
+			return false, model.ProblemOrderInvalid(field+"notes", "NOTES_TOO_LONG", fmt.Sprintf("Catatan maksimal %d karakter.", entity.MaxItemNotes))
 		}
 		// The server owns line identity: a client that retries must not be
 		// able to collide two different lines onto one id.
@@ -223,9 +222,9 @@ func (c *OrderUseCase) create(tx *gorm.DB, req *model.CreateOrderRequest, hash [
 	now := req.Now.UTC()
 	access := now.Add(5 * time.Hour)
 	order.AccessUntil = &access
-	if service == domain.Reserve {
+	if service == entity.Reserve {
 		// FR19: no payment window until the kitchen confirms (ConfirmReserve starts it).
-		order.OrderStatus = string(domain.OrderAwaitingKitchen)
+		order.OrderStatus = string(entity.OrderAwaitingKitchen)
 	} else {
 		started, deadline := now, now.Add(15*time.Minute)
 		order.CheckoutStartedAt, order.CheckoutDeadlineAt = &started, &deadline

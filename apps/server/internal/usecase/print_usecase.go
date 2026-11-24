@@ -7,7 +7,7 @@ import (
 	"reflect"
 
 	"github.com/sirupsen/logrus"
-	"github.com/thekujie/server/internal/domain"
+	"github.com/thekujie/server/internal/entity"
 	"github.com/thekujie/server/internal/model"
 	"github.com/thekujie/server/internal/repository"
 	"gorm.io/gorm"
@@ -30,7 +30,7 @@ func NewPrintUseCase(db *gorm.DB, log *logrus.Logger, p *repository.PrintReposit
 
 // RecordJob stores the intent to print. It never touches payment or fulfillment: a printer
 // that is down must not change what the order is.
-func (c *PrintUseCase) RecordJob(tx *gorm.DB, job domain.PrintJob) error {
+func (c *PrintUseCase) RecordJob(tx *gorm.DB, job entity.PrintJob) error {
 	switch {
 	case job.ID == "", job.CreatedBy == "", len(job.PrinterAddress) > 100,
 		job.Kind != "kitchen_ticket" && job.Kind != "receipt" && job.Kind != "test",
@@ -76,7 +76,7 @@ func (c *PrintUseCase) RecordJob(tx *gorm.DB, job domain.PrintJob) error {
 
 // RecordAttempt appends one result reported by the device. success and manual end the job.
 // failed and unknown leave it open, and nothing here retries.
-func (c *PrintUseCase) RecordAttempt(tx *gorm.DB, a domain.PrintAttempt) error {
+func (c *PrintUseCase) RecordAttempt(tx *gorm.DB, a entity.PrintAttempt) error {
 	switch {
 	case a.ID == "", a.JobID == "", a.ActorID == "", a.OccurredAt.IsZero(),
 		a.State != "success" && a.State != "failed" && a.State != "unknown" && a.State != "manual",
@@ -109,7 +109,7 @@ func (c *PrintUseCase) RecordAttempt(tx *gorm.DB, a domain.PrintAttempt) error {
 	return c.Print.SaveAttempt(tx, a)
 }
 
-func (c *PrintUseCase) ForOrder(ctx context.Context, orderID string) ([]domain.PrintJob, error) {
+func (c *PrintUseCase) ForOrder(ctx context.Context, orderID string) ([]entity.PrintJob, error) {
 	out, err := c.Print.JobsForOrder(c.DB.WithContext(ctx), orderID)
 	if err != nil {
 		c.Log.WithError(err).Error("print history failed")
@@ -118,7 +118,7 @@ func (c *PrintUseCase) ForOrder(ctx context.Context, orderID string) ([]domain.P
 	return out, nil
 }
 
-func sameJob(stored, want domain.PrintJob) bool {
+func sameJob(stored, want entity.PrintJob) bool {
 	var a, b any
 	if json.Unmarshal(stored.Payload, &a) != nil || json.Unmarshal(want.Payload, &b) != nil {
 		return false

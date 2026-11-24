@@ -9,7 +9,7 @@ import (
 
 	"github.com/go-playground/validator/v10"
 	"github.com/sirupsen/logrus"
-	"github.com/thekujie/server/internal/domain"
+	"github.com/thekujie/server/internal/entity"
 	"github.com/thekujie/server/internal/model"
 	"github.com/thekujie/server/internal/repository"
 	"gorm.io/gorm"
@@ -54,7 +54,7 @@ func (c *MediaUseCase) saveWithFiles(ctx context.Context, p model.PreparedMedia)
 	return tx.Commit().Error
 }
 
-func (c *MediaUseCase) response(o domain.MediaObject) *model.UploadMediaResponse {
+func (c *MediaUseCase) response(o entity.MediaObjectView) *model.UploadMediaResponse {
 	return &model.UploadMediaResponse{Media: o, ImageURL: model.MediaURL(o.ID, model.MediaCard), ThumbURL: model.MediaURL(o.ID, model.MediaThumb)}
 }
 

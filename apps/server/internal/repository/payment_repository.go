@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/thekujie/server/internal/domain"
 	"github.com/thekujie/server/internal/entity"
 	"github.com/thekujie/server/internal/model"
 	"github.com/thekujie/server/internal/model/converter"
@@ -25,7 +24,7 @@ func NewPaymentRepository() *PaymentRepository {
 }
 
 // LockOrder is SELECT ... FOR UPDATE on the order, with lines and options.
-func (r *PaymentRepository) LockOrder(tx *gorm.DB, id string) (*domain.Order, error) {
+func (r *PaymentRepository) LockOrder(tx *gorm.DB, id string) (*entity.OrderView, error) {
 	var e entity.Order
 	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", id).Take(&e).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -66,7 +65,7 @@ func (r *PaymentRepository) NextQueueNumber(tx *gorm.DB, sessionID string) (int6
 	return next, err
 }
 
-func (r *PaymentRepository) SavePayment(tx *gorm.DB, p domain.Payment) error {
+func (r *PaymentRepository) SavePayment(tx *gorm.DB, p entity.PaymentView) error {
 	err := tx.Exec(`insert into payments
 		(id,order_id,method,status,amount_rp,cash_tendered_rp,cash_change_rp,receiving_account_key,provider_reference,claimed_at,verified_at,verified_by,created_at,version)
 		values(?,?,?,'verified',?,?,?,?,nullif(?,''),?,?,?,now(),1)`,
@@ -80,7 +79,7 @@ func (r *PaymentRepository) SavePayment(tx *gorm.DB, p domain.Payment) error {
 }
 
 // SaveOrder writes the money/status columns and logs the change.
-func (r *PaymentRepository) SaveOrder(tx *gorm.DB, o domain.Order) error {
+func (r *PaymentRepository) SaveOrder(tx *gorm.DB, o entity.OrderView) error {
 	err := tx.Exec(`update orders set order_status=?,payment_status=?,paid_rp=?,remaining_due_rp=?,
 		queue_number=nullif(?,0),access_until=?,updated_at=now(),version=? where id=?`,
 		o.Status, o.Payment, o.PaidRp, o.RemainingDueRp, o.QueueNumber, o.AccessUntil, o.Version, o.ID).Error
@@ -111,7 +110,7 @@ func (r *PaymentRepository) bump(tx *gorm.DB, id string, version int64, set stri
 	return version + 1, r.Orders.Publish(tx, id)
 }
 
-func (r *PaymentRepository) SaveWorkRequirements(tx *gorm.DB, reqs []domain.WorkRequirement) error {
+func (r *PaymentRepository) SaveWorkRequirements(tx *gorm.DB, reqs []entity.WorkRequirementView) error {
 	for _, q := range reqs {
 		if err := tx.Exec(`insert into work_requirements(id,order_id,work_group_id,status,required_quantity,completed_quantity,delivered_quantity,version)
 			values(?,?,?,?,?,?,?,?) on conflict (order_id,work_group_id) do nothing`,

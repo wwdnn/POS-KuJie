@@ -3,7 +3,7 @@ package usecase
 import (
 	"time"
 
-	"github.com/thekujie/server/internal/domain"
+	"github.com/thekujie/server/internal/entity"
 	"github.com/thekujie/server/internal/model"
 	"github.com/thekujie/server/internal/repository"
 	"gorm.io/gorm"
@@ -30,8 +30,8 @@ type RecordDeliveryCommand struct {
 }
 
 type DeliveryResult struct {
-	Requirement domain.WorkRequirement `json:"requirement"`
-	Order       *domain.Order          `json:"order,omitempty"` // set when this delivery completed the order
+	Requirement entity.WorkRequirementView `json:"requirement"`
+	Order       *entity.OrderView          `json:"order,omitempty"` // set when this delivery completed the order
 }
 
 type DispatchCommand struct {
@@ -40,14 +40,14 @@ type DispatchCommand struct {
 }
 
 // RecordProduction: lock the requirement (no order lock, as before), optimistic version check.
-func (c *WorkUseCase) RecordProduction(tx *gorm.DB, cmd RecordProductionCommand) (domain.WorkRequirement, error) {
+func (c *WorkUseCase) RecordProduction(tx *gorm.DB, cmd RecordProductionCommand) (entity.WorkRequirementView, error) {
 	q, err := c.Work.LockRequirement(tx, cmd.OrderID, cmd.GroupID)
 	if err != nil {
-		return domain.WorkRequirement{}, err
+		return entity.WorkRequirementView{}, err
 	}
 	if cmd.RecordID == "" || cmd.ActorID == "" || cmd.Quantity <= 0 || q.Version != cmd.ExpectedVersion ||
 		q.CompletedQuantity+cmd.Quantity > q.RequiredQuantity || q.Status == "delivered" {
-		return domain.WorkRequirement{}, model.ErrFulfillmentConflict
+		return entity.WorkRequirementView{}, model.ErrFulfillmentConflict
 	}
 	q.CompletedQuantity += cmd.Quantity
 	q.Status = "in_progress"
@@ -55,12 +55,12 @@ func (c *WorkUseCase) RecordProduction(tx *gorm.DB, cmd RecordProductionCommand)
 		q.Status = "completed"
 	}
 	q.Version++
-	rec := domain.FulfillmentRecord{ID: cmd.RecordID, RequirementID: q.ID, Kind: "production", Quantity: cmd.Quantity, ActorID: cmd.ActorID, CreatedAt: cmd.At}
+	rec := entity.FulfillmentRecordView{ID: cmd.RecordID, RequirementID: q.ID, Kind: "production", Quantity: cmd.Quantity, ActorID: cmd.ActorID, CreatedAt: cmd.At}
 	if err := c.Work.SaveRecord(tx, rec); err != nil {
-		return domain.WorkRequirement{}, err
+		return entity.WorkRequirementView{}, err
 	}
 	if err := c.Work.SaveRequirement(tx, *q); err != nil {
-		return domain.WorkRequirement{}, err
+		return entity.WorkRequirementView{}, err
 	}
 	return *q, nil
 }
@@ -83,7 +83,7 @@ func (c *WorkUseCase) RecordDelivery(tx *gorm.DB, cmd RecordDeliveryCommand) (De
 	q.DeliveredQuantity = q.RequiredQuantity
 	q.Status = "delivered"
 	q.Version++
-	rec := domain.FulfillmentRecord{ID: cmd.RecordID, RequirementID: q.ID, Kind: "delivery", Quantity: q.RequiredQuantity, ActorID: cmd.ActorID, CreatedAt: cmd.At}
+	rec := entity.FulfillmentRecordView{ID: cmd.RecordID, RequirementID: q.ID, Kind: "delivery", Quantity: q.RequiredQuantity, ActorID: cmd.ActorID, CreatedAt: cmd.At}
 	if err := c.Work.SaveRecord(tx, rec); err != nil {
 		return out, err
 	}
@@ -105,41 +105,41 @@ func (c *WorkUseCase) RecordDelivery(tx *gorm.DB, cmd RecordDeliveryCommand) (De
 
 // RecordDispatch marks a ticket as handed to a work group. Only queued orders qualify:
 // an unpaid order must not reach the kitchen, a completed one would be duplicated.
-func (c *WorkUseCase) RecordDispatch(tx *gorm.DB, cmd DispatchCommand) (domain.WorkDispatch, error) {
+func (c *WorkUseCase) RecordDispatch(tx *gorm.DB, cmd DispatchCommand) (entity.WorkDispatchView, error) {
 	if cmd.DispatchID == "" || cmd.OrderID == "" || cmd.GroupID == "" || cmd.ActorID == "" ||
 		(cmd.Method != "printed" && cmd.Method != "manual") {
-		return domain.WorkDispatch{}, model.ErrInvalidDispatch
+		return entity.WorkDispatchView{}, model.ErrInvalidDispatch
 	}
 	status, err := c.Work.LockOrderStatus(tx, cmd.OrderID)
 	if err != nil {
-		return domain.WorkDispatch{}, err
+		return entity.WorkDispatchView{}, err
 	}
-	if domain.OrderStatus(status) != domain.OrderQueued {
-		return domain.WorkDispatch{}, model.ErrNotQueued
+	if entity.OrderStatus(status) != entity.OrderQueued {
+		return entity.WorkDispatchView{}, model.ErrNotQueued
 	}
 	exists, err := c.Work.RequirementExists(tx, cmd.OrderID, cmd.GroupID)
 	if err != nil {
-		return domain.WorkDispatch{}, err
+		return entity.WorkDispatchView{}, err
 	}
 	if !exists {
-		return domain.WorkDispatch{}, model.ErrInvalidDispatch
+		return entity.WorkDispatchView{}, model.ErrInvalidDispatch
 	}
-	d := domain.WorkDispatch{ID: cmd.DispatchID, OrderID: cmd.OrderID, GroupID: cmd.GroupID, Method: cmd.Method, ActorID: cmd.ActorID, DispatchedAt: cmd.At.UTC()}
+	d := entity.WorkDispatchView{ID: cmd.DispatchID, OrderID: cmd.OrderID, GroupID: cmd.GroupID, Method: cmd.Method, ActorID: cmd.ActorID, DispatchedAt: cmd.At.UTC()}
 	return d, c.Work.SaveDispatch(tx, d)
 }
 
 // AddNote is idempotent on the note id: a phone that resends must not show the kitchen
 // the same order twice. The paper number is unique per session (DB index).
-func (c *WorkUseCase) AddNote(tx *gorm.DB, n domain.EmergencyNote) (domain.EmergencyNote, error) {
+func (c *WorkUseCase) AddNote(tx *gorm.DB, n entity.EmergencyNoteView) (entity.EmergencyNoteView, error) {
 	if n.ID == "" || n.OrderCode == "" || n.Items == "" || n.CreatedBy == "" {
-		return domain.EmergencyNote{}, model.ErrInvalidNote
+		return entity.EmergencyNoteView{}, model.ErrInvalidNote
 	}
 	existing, err := c.Work.ExistingNote(tx, n.ID)
 	if err != nil || existing != nil {
 		if existing != nil {
 			return *existing, nil
 		}
-		return domain.EmergencyNote{}, err
+		return entity.EmergencyNoteView{}, err
 	}
 	n.CreatedAt = n.CreatedAt.UTC()
 	return n, c.Work.SaveNote(tx, n)

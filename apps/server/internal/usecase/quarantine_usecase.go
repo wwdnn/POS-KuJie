@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/sirupsen/logrus"
-	"github.com/thekujie/server/internal/domain"
+	"github.com/thekujie/server/internal/entity"
 	"github.com/thekujie/server/internal/model"
 	"github.com/thekujie/server/internal/repository"
 	"gorm.io/gorm"
@@ -27,12 +27,12 @@ func NewQuarantineUseCase(db *gorm.DB, log *logrus.Logger, q *repository.Quarant
 }
 
 // Archive is the hook T106's sync batch calls inside its own transaction.
-func (c *QuarantineUseCase) Archive(tx *gorm.DB, q domain.QuarantinedAction) error {
+func (c *QuarantineUseCase) Archive(tx *gorm.DB, q entity.QuarantinedAction) error {
 	q.Status, q.ReceivedAt = "quarantined", q.ReceivedAt.UTC()
 	return c.Quarantine.Save(tx, q)
 }
 
-func (c *QuarantineUseCase) List(ctx context.Context, status string, after *model.Cursor, limit int) ([]domain.QuarantinedAction, *model.Cursor, error) {
+func (c *QuarantineUseCase) List(ctx context.Context, status string, after *model.Cursor, limit int) ([]entity.QuarantinedAction, *model.Cursor, error) {
 	if status == "" {
 		status = "quarantined"
 	}
@@ -54,9 +54,9 @@ func (c *QuarantineUseCase) List(ctx context.Context, status string, after *mode
 
 // Resolve records the admin's decision. It never replays the action: the admin re-enters
 // the business effect through the normal online action.
-func (c *QuarantineUseCase) Resolve(tx *gorm.DB, actionID, decision, by, note string, at time.Time) (domain.QuarantinedAction, error) {
+func (c *QuarantineUseCase) Resolve(tx *gorm.DB, actionID, decision, by, note string, at time.Time) (entity.QuarantinedAction, error) {
 	if decision != "approved" && decision != "rejected" || actionID == "" || by == "" || len(note) > 500 {
-		return domain.QuarantinedAction{}, model.ErrInvalidAction
+		return entity.QuarantinedAction{}, model.ErrInvalidAction
 	}
 	return c.Quarantine.Resolve(tx, actionID, decision, by, note, at.UTC())
 }

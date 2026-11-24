@@ -8,7 +8,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/thekujie/server/internal/domain"
+	"github.com/thekujie/server/internal/entity"
 )
 
 // Business errors of the payment and counter-sale features. Usecases return them
@@ -40,8 +40,8 @@ type VerifyQRISRequest struct {
 }
 
 type VerifyQRISResponse struct {
-	Order   domain.Order    `json:"order"`
-	Refunds []domain.Refund `json:"refunds"`
+	Order   entity.OrderView    `json:"order"`
+	Refunds []entity.RefundView `json:"refunds"`
 }
 
 // CustomerLabel trims and checks the FR122 identity of a counter order.

@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/sirupsen/logrus"
-	"github.com/thekujie/server/internal/domain"
+	"github.com/thekujie/server/internal/entity"
 	"github.com/thekujie/server/internal/model"
 	"github.com/thekujie/server/internal/repository"
 	"gorm.io/gorm"
@@ -28,18 +28,18 @@ func NewCashUseCase(r *repository.CashRepository) *CashUseCase {
 
 // RecordDrawerIn appends a cash payment to the drawer ledger inside the caller's transaction.
 // The drawer row is locked first so two cashiers settling at once append in a defined order.
-func (c *CashUseCase) RecordDrawerIn(tx *gorm.DB, movementID, sessionID, paymentID string, amountRp int64, actorID, actorRole string, at time.Time) (domain.CashMovement, error) {
+func (c *CashUseCase) RecordDrawerIn(tx *gorm.DB, movementID, sessionID, paymentID string, amountRp int64, actorID, actorRole string, at time.Time) (entity.CashMovement, error) {
 	account, err := c.CashRepository.LockAccount(tx, "drawer")
 	if err != nil {
-		return domain.CashMovement{}, err
+		return entity.CashMovement{}, err
 	}
-	m := domain.CashMovement{
+	m := entity.CashMovement{
 		ID: movementID, AccountID: account.ID, SessionID: sessionID, Direction: "in",
 		AmountRp: amountRp, Kind: "payment_cash", RefID: paymentID,
 		RecordedBy: actorID, Role: actorRole, OccurredAt: at, CreatedAt: at,
 	}
 	if err := c.CashRepository.SaveMovement(tx, m); err != nil {
-		return domain.CashMovement{}, err
+		return entity.CashMovement{}, err
 	}
 	return m, nil
 }
@@ -76,7 +76,7 @@ func (c *CashUseCase) fail(err error, detail string) error {
 	return model.ProblemCashREST(err) // old API: anything else is "account not found"
 }
 
-func (c *CashUseCase) Accounts(ctx context.Context) ([]domain.CashAccount, error) {
+func (c *CashUseCase) Accounts(ctx context.Context) ([]entity.CashAccount, error) {
 	out, err := c.CashRepository.Accounts(c.DB.WithContext(ctx))
 	if err != nil {
 		return nil, c.fail(err, "cash accounts")
@@ -84,7 +84,7 @@ func (c *CashUseCase) Accounts(ctx context.Context) ([]domain.CashAccount, error
 	return out, nil
 }
 
-func (c *CashUseCase) Movements(ctx context.Context, accountID string, after *model.Cursor, limit int) (rows []domain.CashMovement, next *model.Cursor, err error) {
+func (c *CashUseCase) Movements(ctx context.Context, accountID string, after *model.Cursor, limit int) (rows []entity.CashMovement, next *model.Cursor, err error) {
 	if limit <= 0 || limit > 100 {
 		limit = 50
 	}
@@ -99,11 +99,11 @@ func (c *CashUseCase) Movements(ctx context.Context, accountID string, after *mo
 	return rows, next, nil
 }
 
-func (c *CashUseCase) MovementsForSession(ctx context.Context, sessionID string) ([]domain.CashMovement, error) {
+func (c *CashUseCase) MovementsForSession(ctx context.Context, sessionID string) ([]entity.CashMovement, error) {
 	return c.CashRepository.MovementsForSession(c.DB.WithContext(ctx), sessionID)
 }
 
-func (c *CashUseCase) RecordManualMovement(ctx context.Context, req model.CashMovementRequest, actor model.Auth, at time.Time) (result domain.CashMovement, err error) {
+func (c *CashUseCase) RecordManualMovement(ctx context.Context, req model.CashMovementRequest, actor model.Auth, at time.Time) (result entity.CashMovement, err error) {
 	if req.MovementID == "" {
 		req.MovementID = randomToken()
 	}
@@ -116,18 +116,18 @@ func (c *CashUseCase) RecordManualMovement(ctx context.Context, req model.CashMo
 }
 
 // SaveManualMovement is the in-transaction part, shared with the offline cash.record_movement action.
-func (c *CashUseCase) SaveManualMovement(tx *gorm.DB, req model.CashMovementRequest, sessionID string, actor model.Auth, at time.Time) (domain.CashMovement, error) {
+func (c *CashUseCase) SaveManualMovement(tx *gorm.DB, req model.CashMovementRequest, sessionID string, actor model.Auth, at time.Time) (entity.CashMovement, error) {
 	if req.AccountID == "" || req.AmountRp <= 0 || (req.Direction != "in" && req.Direction != "out") {
-		return domain.CashMovement{}, model.ErrInvalidCash
+		return entity.CashMovement{}, model.ErrInvalidCash
 	}
 	account, err := c.CashRepository.LockAccount(tx, req.AccountID)
 	if err != nil {
-		return domain.CashMovement{}, err
+		return entity.CashMovement{}, err
 	}
 	if req.Direction == "out" && account.BalanceRp < req.AmountRp {
-		return domain.CashMovement{}, model.ErrInsufficientCash
+		return entity.CashMovement{}, model.ErrInsufficientCash
 	}
-	m := domain.CashMovement{ID: req.MovementID, AccountID: req.AccountID, SessionID: sessionID, Direction: req.Direction,
+	m := entity.CashMovement{ID: req.MovementID, AccountID: req.AccountID, SessionID: sessionID, Direction: req.Direction,
 		AmountRp: req.AmountRp, Kind: "manual_" + req.Direction, Reason: req.Reason, RecordedBy: actor.ID, Role: actor.Role, OccurredAt: at, CreatedAt: at}
 	return m, c.CashRepository.SaveMovement(tx, m)
 }
@@ -140,7 +140,7 @@ func (c *CashUseCase) failIf(err error, detail string) error {
 }
 
 // RecordTransfer locks both accounts in id order, so two opposite transfers cannot deadlock.
-func (c *CashUseCase) RecordTransfer(ctx context.Context, req model.CashTransferRequest, actor model.Auth, at time.Time) (result domain.CashTransfer, err error) {
+func (c *CashUseCase) RecordTransfer(ctx context.Context, req model.CashTransferRequest, actor model.Auth, at time.Time) (result entity.CashTransfer, err error) {
 	if req.TransferID == "" {
 		req.TransferID = randomToken()
 	}
@@ -157,7 +157,7 @@ func (c *CashUseCase) RecordTransfer(ctx context.Context, req model.CashTransfer
 		}
 		ids := []string{req.SourceID, req.DestID}
 		sort.Strings(ids)
-		accounts := make(map[string]*domain.CashAccount, 2)
+		accounts := make(map[string]*entity.CashAccount, 2)
 		for _, id := range ids {
 			a, err := c.CashRepository.LockAccount(tx, id)
 			if err != nil {
@@ -168,12 +168,12 @@ func (c *CashUseCase) RecordTransfer(ctx context.Context, req model.CashTransfer
 		if accounts[req.SourceID].BalanceRp < req.AmountRp {
 			return model.ErrInsufficientCash
 		}
-		result = domain.CashTransfer{ID: req.TransferID, SourceID: req.SourceID, DestID: req.DestID, AmountRp: req.AmountRp,
+		result = entity.CashTransfer{ID: req.TransferID, SourceID: req.SourceID, DestID: req.DestID, AmountRp: req.AmountRp,
 			Reason: req.Reason, RecordedBy: actor.ID, Role: actor.Role, CreatedAt: at}
 		if err := c.CashRepository.SaveTransfer(tx, result); err != nil {
 			return err
 		}
-		for _, m := range []domain.CashMovement{
+		for _, m := range []entity.CashMovement{
 			{ID: req.TransferID + "-out", AccountID: req.SourceID, Direction: "out"},
 			{ID: req.TransferID + "-in", AccountID: req.DestID, Direction: "in"},
 		} {
@@ -188,7 +188,7 @@ func (c *CashUseCase) RecordTransfer(ctx context.Context, req model.CashTransfer
 	return result, c.failIf(err, "transfer")
 }
 
-func (c *CashUseCase) RecordCount(ctx context.Context, req model.CashCountRequest, actor model.Auth, at time.Time) (result domain.CashCount, err error) {
+func (c *CashUseCase) RecordCount(ctx context.Context, req model.CashCountRequest, actor model.Auth, at time.Time) (result entity.CashCount, err error) {
 	if req.CountID == "" {
 		req.CountID = randomToken()
 	}
@@ -204,7 +204,7 @@ func (c *CashUseCase) RecordCount(ctx context.Context, req model.CashCountReques
 		if err != nil {
 			return err
 		}
-		result = domain.CashCount{ID: req.CountID, AccountID: req.AccountID, SessionID: sessionID, PhysicalRp: req.PhysicalRp,
+		result = entity.CashCount{ID: req.CountID, AccountID: req.AccountID, SessionID: sessionID, PhysicalRp: req.PhysicalRp,
 			ExpectedRp: account.BalanceRp, DifferenceRp: req.PhysicalRp - account.BalanceRp, Reason: req.Reason, CountedBy: actor.ID, CreatedAt: at}
 		if result.DifferenceRp != 0 && req.Reason == "" {
 			return model.ErrInvalidCash
@@ -235,19 +235,19 @@ func (c *CashUseCase) Recap(ctx context.Context, f model.RecapFilter) (result mo
 }
 
 // CreateAccount runs inside the action transaction (cash.create_account).
-func (c *CashUseCase) CreateAccount(tx *gorm.DB, req model.CreateAccountRequest, actor model.Auth, at time.Time) (domain.CashAccount, error) {
+func (c *CashUseCase) CreateAccount(tx *gorm.DB, req model.CreateAccountRequest, actor model.Auth, at time.Time) (entity.CashAccount, error) {
 	if req.AccountID == "" || req.Name == "" || len(req.Name) > 100 || req.OpeningRp < 0 ||
 		(req.Kind != "bank" && req.Kind != "wallet" && req.Kind != "cafe") {
-		return domain.CashAccount{}, model.ErrInvalidCash
+		return entity.CashAccount{}, model.ErrInvalidCash
 	}
-	if err := c.CashRepository.CreateAccount(tx, domain.CashAccount{ID: req.AccountID, Name: req.Name, Kind: req.Kind, Version: 1}); err != nil {
-		return domain.CashAccount{}, err
+	if err := c.CashRepository.CreateAccount(tx, entity.CashAccount{ID: req.AccountID, Name: req.Name, Kind: req.Kind, Version: 1}); err != nil {
+		return entity.CashAccount{}, err
 	}
 	if req.OpeningRp > 0 {
-		if err := c.CashRepository.SaveMovement(tx, domain.CashMovement{ID: req.AccountID + "-opening", AccountID: req.AccountID, Direction: "in",
+		if err := c.CashRepository.SaveMovement(tx, entity.CashMovement{ID: req.AccountID + "-opening", AccountID: req.AccountID, Direction: "in",
 			AmountRp: req.OpeningRp, Kind: "opening", Reason: "saldo awal", RecordedBy: actor.ID, Role: actor.Role, OccurredAt: at, CreatedAt: at}); err != nil {
-			return domain.CashAccount{}, err
+			return entity.CashAccount{}, err
 		}
 	}
-	return domain.CashAccount{ID: req.AccountID, Name: req.Name, Kind: req.Kind, BalanceRp: req.OpeningRp, Version: 1}, nil
+	return entity.CashAccount{ID: req.AccountID, Name: req.Name, Kind: req.Kind, BalanceRp: req.OpeningRp, Version: 1}, nil
 }

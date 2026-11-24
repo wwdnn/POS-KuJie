@@ -4,7 +4,7 @@ import (
 	"errors"
 
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/thekujie/server/internal/domain"
+	"github.com/thekujie/server/internal/entity"
 	"github.com/thekujie/server/internal/model"
 	"gorm.io/gorm"
 )
@@ -15,8 +15,8 @@ type CashRepository struct{}
 func NewCashRepository() *CashRepository { return &CashRepository{} }
 
 // LockAccount locks the account row and reads its balance.
-func (r *CashRepository) LockAccount(tx *gorm.DB, id string) (*domain.CashAccount, error) {
-	a := &domain.CashAccount{ID: id}
+func (r *CashRepository) LockAccount(tx *gorm.DB, id string) (*entity.CashAccount, error) {
+	a := &entity.CashAccount{ID: id}
 	if err := tx.Raw(`select name,version from cash_accounts where id=? and active=true for update`, id).Row().Scan(&a.Name, &a.Version); err != nil {
 		return a, err
 	}
@@ -26,7 +26,7 @@ func (r *CashRepository) LockAccount(tx *gorm.DB, id string) (*domain.CashAccoun
 
 // SaveMovement routes RefID to the matching column so each UNIQUE constraint keeps its meaning:
 // one payment moves the drawer once, likewise one refund disbursement.
-func (r *CashRepository) SaveMovement(tx *gorm.DB, m domain.CashMovement) error {
+func (r *CashRepository) SaveMovement(tx *gorm.DB, m entity.CashMovement) error {
 	paymentID, refundID, transferID := "", "", ""
 	switch m.Kind {
 	case "payment_cash":
@@ -44,15 +44,15 @@ func (r *CashRepository) SaveMovement(tx *gorm.DB, m domain.CashMovement) error 
 }
 
 // scanMovements: Raw because the ref_id is coalesce over three nullable foreign keys.
-func (r *CashRepository) scanMovements(tx *gorm.DB, sql string, args ...any) ([]domain.CashMovement, error) {
+func (r *CashRepository) scanMovements(tx *gorm.DB, sql string, args ...any) ([]entity.CashMovement, error) {
 	rows, err := tx.Raw(sql, args...).Rows()
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := make([]domain.CashMovement, 0, 16)
+	out := make([]entity.CashMovement, 0, 16)
 	for rows.Next() {
-		var m domain.CashMovement
+		var m entity.CashMovement
 		if err := rows.Scan(&m.ID, &m.AccountID, &m.SessionID, &m.Direction, &m.AmountRp, &m.Kind, &m.Reason, &m.RefID,
 			&m.RecordedBy, &m.Role, &m.OccurredAt); err != nil {
 			return nil, err
@@ -67,7 +67,7 @@ const movementColumns = `id,cash_account_id,coalesce(operational_session_id,''),
 	coalesce(payment_id,refund_disbursement_id,transfer_id,''),actor_id,actor_role,occurred_at`
 
 // Accounts reports balances derived from the ledger, never a stored column.
-func (r *CashRepository) Accounts(tx *gorm.DB) ([]domain.CashAccount, error) {
+func (r *CashRepository) Accounts(tx *gorm.DB) ([]entity.CashAccount, error) {
 	// Raw: correlated sum per account.
 	rows, err := tx.Raw(`select a.id, a.name, a.kind, a.version,
 		coalesce((select sum(case when e.direction='out' then -e.amount_rp else e.amount_rp end)
@@ -77,9 +77,9 @@ func (r *CashRepository) Accounts(tx *gorm.DB) ([]domain.CashAccount, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	out := make([]domain.CashAccount, 0, 4)
+	out := make([]entity.CashAccount, 0, 4)
 	for rows.Next() {
-		var a domain.CashAccount
+		var a entity.CashAccount
 		if err := rows.Scan(&a.ID, &a.Name, &a.Kind, &a.Version, &a.BalanceRp); err != nil {
 			return nil, err
 		}
@@ -89,7 +89,7 @@ func (r *CashRepository) Accounts(tx *gorm.DB) ([]domain.CashAccount, error) {
 }
 
 // Movements pages newest first on (occurred_at, id).
-func (r *CashRepository) Movements(tx *gorm.DB, accountID string, after *model.Cursor, limit int) ([]domain.CashMovement, error) {
+func (r *CashRepository) Movements(tx *gorm.DB, accountID string, after *model.Cursor, limit int) ([]entity.CashMovement, error) {
 	q := `select ` + movementColumns + ` from cash_ledger_entries where (?='' or cash_account_id=?)`
 	args := []any{accountID, accountID}
 	if after != nil {
@@ -99,19 +99,19 @@ func (r *CashRepository) Movements(tx *gorm.DB, accountID string, after *model.C
 	return r.scanMovements(tx, q+` order by occurred_at desc, id desc limit ?`, append(args, limit)...)
 }
 
-func (r *CashRepository) MovementsForSession(tx *gorm.DB, sessionID string) ([]domain.CashMovement, error) {
+func (r *CashRepository) MovementsForSession(tx *gorm.DB, sessionID string) ([]entity.CashMovement, error) {
 	return r.scanMovements(tx, `select `+movementColumns+` from cash_ledger_entries
 		where operational_session_id=? order by occurred_at, id`, sessionID)
 }
 
-func (r *CashRepository) SaveTransfer(tx *gorm.DB, t domain.CashTransfer) error {
+func (r *CashRepository) SaveTransfer(tx *gorm.DB, t entity.CashTransfer) error {
 	return tx.Exec(`insert into cash_transfers(id,source_account_id,destination_account_id,amount_rp,reason,actor_id,actor_role,created_at)
 		values(?,?,?,?,?,?,?,?)`, t.ID, t.SourceID, t.DestID, t.AmountRp, t.Reason, t.RecordedBy, t.Role, t.CreatedAt).Error
 }
 
 // TransferByID answers nil when the transfer does not exist yet.
-func (r *CashRepository) TransferByID(tx *gorm.DB, id string) (*domain.CashTransfer, error) {
-	var t domain.CashTransfer
+func (r *CashRepository) TransferByID(tx *gorm.DB, id string) (*entity.CashTransfer, error) {
+	var t entity.CashTransfer
 	rows, err := tx.Raw(`select id,source_account_id,destination_account_id,amount_rp,reason,actor_id,actor_role,created_at
 		from cash_transfers where id=?`, id).Rows()
 	if err != nil {
@@ -125,14 +125,14 @@ func (r *CashRepository) TransferByID(tx *gorm.DB, id string) (*domain.CashTrans
 	return &t, err
 }
 
-func (r *CashRepository) SaveCount(tx *gorm.DB, c domain.CashCount, countType, actorRole string) error {
+func (r *CashRepository) SaveCount(tx *gorm.DB, c entity.CashCount, countType, actorRole string) error {
 	return tx.Exec(`insert into cash_counts
 		(id,cash_account_id,operational_session_id,amount_rp,expected_amount_rp,difference_rp,count_type,reason,actor_id,actor_role,counted_at)
 		values(?,?,nullif(?,''),?,?,?,?,?,?,?,?)`, c.ID, c.AccountID, c.SessionID, c.PhysicalRp, c.ExpectedRp, c.DifferenceRp,
 		countType, c.Reason, c.CountedBy, actorRole, c.CreatedAt).Error
 }
 
-func (r *CashRepository) CreateAccount(tx *gorm.DB, a domain.CashAccount) error {
+func (r *CashRepository) CreateAccount(tx *gorm.DB, a entity.CashAccount) error {
 	err := tx.Exec(`insert into cash_accounts(id,name,kind,version) values(?,?,?,?)`, a.ID, a.Name, a.Kind, a.Version).Error
 	var pg *pgconn.PgError
 	if errors.As(err, &pg) && pg.Code == "23505" {

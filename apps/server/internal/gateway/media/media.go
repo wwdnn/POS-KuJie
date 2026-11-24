@@ -19,7 +19,7 @@ import (
 	xdraw "golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
 
-	"github.com/thekujie/server/internal/domain"
+	"github.com/thekujie/server/internal/entity"
 	"github.com/thekujie/server/internal/model"
 )
 
@@ -79,7 +79,7 @@ func (s *Store) Prepare(r io.Reader) (model.PreparedMedia, error) {
 		}
 	}
 	sum := sha256.Sum256(prepared.Variants[model.MediaCard])
-	prepared.Object = domain.MediaObject{
+	prepared.Object = entity.MediaObjectView{
 		ID: hex.EncodeToString(sum[:]), Mime: "image/" + format,
 		Bytes: len(prepared.Variants[model.MediaCard]), Width: cardW, Height: cardH,
 	}

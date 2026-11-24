@@ -6,7 +6,6 @@ import (
 
 	"github.com/go-playground/validator/v10"
 	"github.com/sirupsen/logrus"
-	"github.com/thekujie/server/internal/domain"
 	"github.com/thekujie/server/internal/entity"
 	"github.com/thekujie/server/internal/model"
 	"github.com/thekujie/server/internal/model/converter"
@@ -37,7 +36,7 @@ func (c *OperationalSessionUseCase) Current(ctx context.Context) (*model.Operati
 		return nil, model.ProblemInternal("Kesalahan server", "Sesi tidak dapat dibaca.")
 	}
 	if open == nil {
-		return &model.OperationalSessionResponse{Status: string(domain.NotOpen)}, nil
+		return &model.OperationalSessionResponse{Status: string(entity.NotOpen)}, nil
 	}
 	return converter.OperationalSessionToResponse(open), nil
 }
@@ -80,7 +79,7 @@ func (c *OperationalSessionUseCase) Open(tx *gorm.DB, cmd OpenSessionCommand) (*
 		return nil, model.ErrSessionAlreadyOpen
 	}
 	actor := cmd.ActorID
-	s := &entity.OperationalSession{ID: cmd.SessionID, Status: string(domain.ActiveAccepting), CashAccountID: cmd.CashAccountID, OpenedBy: &actor, PhysicalAmountRp: cmd.PhysicalAmountRp, DifferenceReason: cmd.DifferenceReason, OpenedAt: cmd.At.UTC(), Version: 1}
+	s := &entity.OperationalSession{ID: cmd.SessionID, Status: string(entity.ActiveAccepting), CashAccountID: cmd.CashAccountID, OpenedBy: &actor, PhysicalAmountRp: cmd.PhysicalAmountRp, DifferenceReason: cmd.DifferenceReason, OpenedAt: cmd.At.UTC(), Version: 1}
 	if err := c.OperationalSessionRepository.CreateSession(tx, s); err != nil {
 		return nil, err
 	}
@@ -121,10 +120,10 @@ func (c *OperationalSessionUseCase) Close(tx *gorm.DB, id string, version int64,
 	if s == nil {
 		return nil, model.ErrNoOpenSession
 	}
-	if s.Status == string(domain.Closed) {
+	if s.Status == string(entity.Closed) {
 		return converter.OperationalSessionToResponse(s), nil
 	}
-	if s.Status != string(domain.StoppedAccepting) || s.Version != version {
+	if s.Status != string(entity.StoppedAccepting) || s.Version != version {
 		return nil, model.ErrInvalidSession
 	}
 	if n, err := c.OperationalSessionRepository.UnsettledCount(tx, id); err != nil || n > 0 {
@@ -159,7 +158,7 @@ func (c *OperationalSessionUseCase) Close(tx *gorm.DB, id string, version int64,
 			return nil, err
 		}
 	}
-	closed, err := c.OperationalSessionRepository.UpdateStatus(tx, id, string(domain.Closed), version, at.UTC())
+	closed, err := c.OperationalSessionRepository.UpdateStatus(tx, id, string(entity.Closed), version, at.UTC())
 	if err != nil {
 		return nil, err
 	}

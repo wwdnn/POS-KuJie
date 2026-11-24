@@ -3,7 +3,6 @@ package repository
 import (
 	"time"
 
-	"github.com/thekujie/server/internal/domain"
 	"github.com/thekujie/server/internal/entity"
 	"github.com/thekujie/server/internal/model"
 	"github.com/thekujie/server/internal/model/converter"
@@ -19,7 +18,7 @@ func NewReserveRepository(p *PaymentRepository, q *OrderQueryRepository) *Reserv
 	return &ReserveRepository{Payments: p, Query: q}
 }
 
-func (r *ReserveRepository) SaveDecision(tx *gorm.DB, o domain.Order, removed []domain.OrderItem, actor string, at time.Time) error {
+func (r *ReserveRepository) SaveDecision(tx *gorm.DB, o entity.OrderView, removed []entity.OrderItemView, actor string, at time.Time) error {
 	for _, item := range removed {
 		// Raw: insert-select snapshots the line before it is deleted.
 		if err := tx.Exec(`insert into reserve_unavailable_items(item_id,order_id,menu_name_snapshot,quantity,total_rp,decided_by,decided_at) values(?,?,?,?,?,?,?)`, item.ItemID, o.ID, item.Name, item.Quantity, item.LineTotalRp, actor, at).Error; err != nil {
@@ -45,7 +44,7 @@ func (r *ReserveRepository) SaveDecision(tx *gorm.DB, o domain.Order, removed []
 	return NewOrderRepository().Publish(tx, o.ID)
 }
 
-func (r *ReserveRepository) PaidUnreleased(tx *gorm.DB, search string, after *model.Cursor, limit int) ([]*domain.Order, error) {
+func (r *ReserveRepository) PaidUnreleased(tx *gorm.DB, search string, after *model.Cursor, limit int) ([]*entity.OrderView, error) {
 	q := tx.Where("order_status='reserve_paid'")
 	if search != "" {
 		q = q.Where("code ilike ?", search+"%")
@@ -58,7 +57,7 @@ func (r *ReserveRepository) PaidUnreleased(tx *gorm.DB, search string, after *mo
 		return nil, err
 	}
 	if len(rows) == 0 {
-		return []*domain.Order{}, nil
+		return []*entity.OrderView{}, nil
 	}
 	ids := make([]string, len(rows))
 	for i := range rows {

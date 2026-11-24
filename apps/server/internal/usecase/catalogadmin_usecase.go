@@ -7,7 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/thekujie/server/internal/domain"
+	"github.com/thekujie/server/internal/entity"
 	"github.com/thekujie/server/internal/model"
 	"github.com/thekujie/server/internal/repository"
 	"gorm.io/gorm"
@@ -59,7 +59,7 @@ func (s *CatalogAdminUseCase) nextVersion(tx *gorm.DB, table, id string, claimed
 	return current + 1, nil
 }
 
-func (s *CatalogAdminUseCase) UpsertCategory(tx *gorm.DB, category domain.MenuCategory) (result domain.MenuCategory, err error) {
+func (s *CatalogAdminUseCase) UpsertCategory(tx *gorm.DB, category entity.MenuCategory) (result entity.MenuCategory, err error) {
 	if category.ID == "" || category.Name == "" || category.DisplayOrder < 0 {
 		return result, model.ErrInvalidCatalog
 	}
@@ -78,7 +78,7 @@ func (s *CatalogAdminUseCase) UpsertCategory(tx *gorm.DB, category domain.MenuCa
 	return result, err
 }
 
-func (s *CatalogAdminUseCase) UpsertWorkGroup(tx *gorm.DB, group domain.WorkGroup) (result domain.WorkGroup, err error) {
+func (s *CatalogAdminUseCase) UpsertWorkGroup(tx *gorm.DB, group entity.WorkGroup) (result entity.WorkGroup, err error) {
 	if group.ID == "" || group.Name == "" {
 		return result, model.ErrInvalidCatalog
 	}
@@ -100,7 +100,7 @@ func (s *CatalogAdminUseCase) UpsertWorkGroup(tx *gorm.DB, group domain.WorkGrou
 // UpsertMenuItem never changes availability. Sold-out is a floor decision made
 // during service; letting a price edit silently put an item back on sale would
 // have guests ordering food the kitchen already ran out of.
-func (s *CatalogAdminUseCase) UpsertMenuItem(tx *gorm.DB, item domain.MenuItem) (result domain.MenuItem, err error) {
+func (s *CatalogAdminUseCase) UpsertMenuItem(tx *gorm.DB, item entity.MenuItemView) (result entity.MenuItemView, err error) {
 	if item.ID == "" || item.Name == "" || item.PriceRp < 0 || item.CategoryID == "" || item.WorkGroupID == "" ||
 		item.DisplayOrder < 0 || utf8.RuneCountInString(item.Name) > 100 || utf8.RuneCountInString(item.Description) > 500 ||
 		len(item.OptionGroupIDs) > MaxOptionGroupsPerMenu || hasDuplicate(item.OptionGroupIDs) {
@@ -133,7 +133,7 @@ func (s *CatalogAdminUseCase) UpsertMenuItem(tx *gorm.DB, item domain.MenuItem) 
 	return result, err
 }
 
-func (s *CatalogAdminUseCase) UpsertOptionGroup(tx *gorm.DB, group domain.OptionGroup) (result domain.OptionGroup, err error) {
+func (s *CatalogAdminUseCase) UpsertOptionGroup(tx *gorm.DB, group entity.OptionGroup) (result entity.OptionGroup, err error) {
 	if group.ID == "" || group.Name == "" || group.Min < 0 || group.Max < group.Min || group.Max <= 0 ||
 		utf8.RuneCountInString(group.Name) > 100 || len(group.Options) > MaxOptionsPerGroup {
 		return result, model.ErrInvalidCatalog
@@ -185,13 +185,13 @@ func newTableID() (string, error) {
 // with a server-generated id and token; an empty code on update keeps the
 // printed QR valid (renaming a table must not reprint it). A nil active keeps
 // the current flag on update and defaults to true on create.
-func (s *CatalogAdminUseCase) UpsertTable(tx *gorm.DB, table domain.Table, active *bool) (result domain.Table, err error) {
+func (s *CatalogAdminUseCase) UpsertTable(tx *gorm.DB, table entity.Table, active *bool) (result entity.Table, err error) {
 	table.Name = strings.TrimSpace(table.Name)
 	if table.Name == "" {
 		return result, model.ErrInvalidCatalog
 	}
 	err = func() error {
-		var existing *domain.Table
+		var existing *entity.Table
 		if table.ID != "" {
 			if existing, err = s.CatalogAdminRepository.LockTable(tx, table.ID); err != nil {
 				return err
@@ -242,7 +242,7 @@ func (s *CatalogAdminUseCase) UpsertTable(tx *gorm.DB, table domain.Table, activ
 	return result, err
 }
 
-func (s *CatalogAdminUseCase) SetAvailability(tx *gorm.DB, menuID string, available bool, expectedVersion int64) (result domain.MenuItem, err error) {
+func (s *CatalogAdminUseCase) SetAvailability(tx *gorm.DB, menuID string, available bool, expectedVersion int64) (result entity.MenuItemView, err error) {
 	if menuID == "" {
 		return result, model.ErrInvalidCatalog
 	}
@@ -270,7 +270,7 @@ func (s *CatalogAdminUseCase) SetAvailability(tx *gorm.DB, menuID string, availa
 
 // SetActive switches a menu on or off (FR88). Active is separate from sold-out:
 // an inactive menu leaves the guest catalog, history keeps its snapshot.
-func (s *CatalogAdminUseCase) SetActive(tx *gorm.DB, menuID string, active bool, expectedVersion int64) (result domain.MenuItem, err error) {
+func (s *CatalogAdminUseCase) SetActive(tx *gorm.DB, menuID string, active bool, expectedVersion int64) (result entity.MenuItemView, err error) {
 	if menuID == "" {
 		return result, model.ErrInvalidCatalog
 	}
@@ -299,7 +299,7 @@ func (s *CatalogAdminUseCase) SetActive(tx *gorm.DB, menuID string, active bool,
 // CopyOptionGroup clones a group under a new id so one menu can get different
 // rules without silently overriding the shared group (FR109). Options get
 // derived ids because option ids are global.
-func (s *CatalogAdminUseCase) CopyOptionGroup(tx *gorm.DB, sourceID, newID, name string) (result domain.OptionGroup, err error) {
+func (s *CatalogAdminUseCase) CopyOptionGroup(tx *gorm.DB, sourceID, newID, name string) (result entity.OptionGroup, err error) {
 	if sourceID == "" || newID == "" || sourceID == newID {
 		return result, model.ErrInvalidCatalog
 	}
@@ -316,7 +316,7 @@ func (s *CatalogAdminUseCase) CopyOptionGroup(tx *gorm.DB, sourceID, newID, name
 		if name != "" {
 			clone.Name = name
 		}
-		clone.Options = make([]domain.Option, len(source.Options))
+		clone.Options = make([]entity.Option, len(source.Options))
 		for i, option := range source.Options {
 			option.ID = fmt.Sprintf("%s-%d", newID, i+1)
 			clone.Options[i] = option
@@ -329,7 +329,7 @@ func (s *CatalogAdminUseCase) CopyOptionGroup(tx *gorm.DB, sourceID, newID, name
 
 // SetTableActive switches a table QR on or off (FR120). An inactive table is refused by
 // the guest lookup and by session creation. O(1): one row lock by primary key.
-func (s *CatalogAdminUseCase) SetTableActive(tx *gorm.DB, tableID string, active bool, expectedVersion int64) (result domain.Table, err error) {
+func (s *CatalogAdminUseCase) SetTableActive(tx *gorm.DB, tableID string, active bool, expectedVersion int64) (result entity.Table, err error) {
 	if tableID == "" {
 		return result, model.ErrInvalidCatalog
 	}
@@ -357,7 +357,7 @@ func (s *CatalogAdminUseCase) SetTableActive(tx *gorm.DB, tableID string, active
 // RegenerateTableQR swaps the token: the old QR stops resolving at once because lookup is
 // by the hash of the current token only. Open customer sessions keep working (they carry
 // their own cookie), so a guest mid-order is not thrown out.
-func (s *CatalogAdminUseCase) RegenerateTableQR(tx *gorm.DB, tableID string, expectedVersion int64) (result domain.Table, err error) {
+func (s *CatalogAdminUseCase) RegenerateTableQR(tx *gorm.DB, tableID string, expectedVersion int64) (result entity.Table, err error) {
 	if tableID == "" {
 		return result, model.ErrInvalidCatalog
 	}

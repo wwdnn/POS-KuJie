@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/thekujie/server/internal/domain"
+	"github.com/thekujie/server/internal/entity"
 	"github.com/thekujie/server/internal/model"
 	"gorm.io/gorm"
 )
@@ -17,7 +17,7 @@ func NewQuarantineRepository() *QuarantineRepository { return &QuarantineReposit
 
 const quarantineCols = `action_id,action_type,actor_id,occurred_at,received_at,payload,reason,status,coalesce(resolved_by,''),resolved_at,resolution_note`
 
-func scanQuarantine(row interface{ Scan(...any) error }) (q domain.QuarantinedAction, err error) {
+func scanQuarantine(row interface{ Scan(...any) error }) (q entity.QuarantinedAction, err error) {
 	var payload []byte
 	err = row.Scan(&q.ActionID, &q.ActionType, &q.ActorID, &q.OccurredAt, &q.ReceivedAt, &payload, &q.Reason, &q.Status, &q.ResolvedBy, &q.ResolvedAt, &q.ResolutionNote)
 	q.Payload = payload
@@ -25,14 +25,14 @@ func scanQuarantine(row interface{ Scan(...any) error }) (q domain.QuarantinedAc
 }
 
 // Save is idempotent on action_id: a phone resending the batch changes nothing.
-func (r *QuarantineRepository) Save(tx *gorm.DB, q domain.QuarantinedAction) error {
+func (r *QuarantineRepository) Save(tx *gorm.DB, q entity.QuarantinedAction) error {
 	return tx.Exec(`insert into sync_quarantine(action_id,action_type,actor_id,occurred_at,received_at,payload,reason)
 		values(?,?,?,?,?,?::jsonb,?) on conflict(action_id) do nothing`,
 		q.ActionID, q.ActionType, q.ActorID, q.OccurredAt, q.ReceivedAt, string(q.Payload), q.Reason).Error
 }
 
 // List uses sync_quarantine_status_idx (status, received_at, action_id): keyset paging, no offset.
-func (r *QuarantineRepository) List(tx *gorm.DB, status string, after *model.Cursor, limit int) ([]domain.QuarantinedAction, error) {
+func (r *QuarantineRepository) List(tx *gorm.DB, status string, after *model.Cursor, limit int) ([]entity.QuarantinedAction, error) {
 	q, args := `select `+quarantineCols+` from sync_quarantine where status=?`, []any{status}
 	if after != nil {
 		q += ` and (received_at,action_id) > (?,?)`
@@ -43,7 +43,7 @@ func (r *QuarantineRepository) List(tx *gorm.DB, status string, after *model.Cur
 		return nil, err
 	}
 	defer rows.Close()
-	out := []domain.QuarantinedAction{}
+	out := []entity.QuarantinedAction{}
 	for rows.Next() {
 		item, err := scanQuarantine(rows)
 		if err != nil {
@@ -55,7 +55,7 @@ func (r *QuarantineRepository) List(tx *gorm.DB, status string, after *model.Cur
 }
 
 // Resolve returns the row after the update; ErrQuarantineNotFound / ErrQuarantineResolved otherwise.
-func (r *QuarantineRepository) Resolve(tx *gorm.DB, id, status, by, note string, at time.Time) (domain.QuarantinedAction, error) {
+func (r *QuarantineRepository) Resolve(tx *gorm.DB, id, status, by, note string, at time.Time) (entity.QuarantinedAction, error) {
 	q, err := scanQuarantine(tx.Raw(`update sync_quarantine set status=?,resolved_by=?,resolved_at=?,resolution_note=?
 		where action_id=? and status='quarantined' returning `+quarantineCols, status, by, at, note, id).Row())
 	if !errors.Is(err, sql.ErrNoRows) {

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/thekujie/server/internal/domain"
+	"github.com/thekujie/server/internal/entity"
 	"gorm.io/gorm"
 )
 
@@ -21,8 +21,8 @@ func (r *CashSaleRepository) ExistingOrderByID(tx *gorm.DB, id string) (bool, er
 }
 
 // Table: nil, nil when the table does not exist.
-func (r *CashSaleRepository) Table(tx *gorm.DB, id string) (*domain.Table, error) {
-	var t domain.Table
+func (r *CashSaleRepository) Table(tx *gorm.DB, id string) (*entity.Table, error) {
+	var t entity.Table
 	err := tx.Raw(`select id,name,active from cafe_tables where id=?`, id).Row().Scan(&t.ID, &t.Name, &t.Active)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -34,12 +34,12 @@ func (r *CashSaleRepository) Table(tx *gorm.DB, id string) (*domain.Table, error
 }
 
 // SaveCounterOrder inserts the order, its lines and options. The caller publishes the change.
-func (r *CashSaleRepository) SaveCounterOrder(tx *gorm.DB, o domain.Order) error {
+func (r *CashSaleRepository) SaveCounterOrder(tx *gorm.DB, o entity.OrderView) error {
 	tableID, tableName := "", ""
 	if o.Table != nil {
 		tableID, tableName = o.Table.ID, o.Table.Name
 	}
-	rd := domain.RoundInfo{Mode: "none"}
+	rd := entity.RoundInfo{Mode: "none"}
 	if o.CashRounding != nil {
 		rd = *o.CashRounding
 	}
@@ -75,7 +75,7 @@ func (r *CashSaleRepository) SaveCounterOrder(tx *gorm.DB, o domain.Order) error
 }
 
 // checkoutAt is NULL for an order with no QRIS window (a cash sale).
-func checkoutAt(c domain.Checkout, at time.Time) *time.Time {
+func checkoutAt(c entity.Checkout, at time.Time) *time.Time {
 	if !c.Activated {
 		return nil
 	}

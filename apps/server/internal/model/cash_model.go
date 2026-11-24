@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/thekujie/server/internal/domain"
+	"github.com/thekujie/server/internal/entity"
 )
 
 // Business errors of cash, recap and refund. Use cases return them unchanged so the
@@ -108,10 +108,10 @@ type AllocateRefundRequest struct {
 }
 
 type ClosingCheckResponse struct {
-	SessionID string          `json:"session_id"`
-	Status    string          `json:"status"`
-	CanClose  bool            `json:"can_close"`
-	Barriers  []*domain.Order `json:"barriers"`
+	SessionID string              `json:"session_id"`
+	Status    string              `json:"status"`
+	CanClose  bool                `json:"can_close"`
+	Barriers  []*entity.OrderView `json:"barriers"`
 }
 
 // ProblemFromCash maps what the cash.create_account action may return; nil means "not mine".
@@ -142,7 +142,7 @@ func ProblemFromRefund(err error, title string) *Problem {
 	switch {
 	case errors.Is(err, ErrOrderNotFound):
 		return NewProblem(http.StatusNotFound, "NOT_FOUND", "Tidak ditemukan", "Data tidak tersedia.")
-	case errors.Is(err, ErrNotLatePayment), errors.Is(err, domain.ErrOrderNotAwaitingVerification),
+	case errors.Is(err, ErrNotLatePayment), errors.Is(err, entity.ErrOrderNotAwaitingVerification),
 		errors.Is(err, ErrPaymentReferenceUsed), errors.Is(err, ErrInvalidPayment),
 		errors.Is(err, ErrCounterCheckoutExpired), errors.Is(err, ErrInvalidRefund):
 		return NewProblem(http.StatusConflict, "STATE_CONFLICT", title, "Status saat ini tidak mengizinkan tindakan ini.")

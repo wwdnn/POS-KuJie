@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/thekujie/server/internal/domain"
+	"github.com/thekujie/server/internal/entity"
 	"github.com/thekujie/server/internal/usecase"
 )
 
@@ -52,7 +52,7 @@ func RegisterWorkActions(c *ActionController, work *usecase.WorkUseCase) {
 			ActorID: in.Actor.ID, ExpectedVersion: p.ExpectedVersion, At: time.Now().UTC()}))
 	})
 	reg("emergency.match_note", func(tx usecase.Tx, in usecase.ActionInput) (json.RawMessage, error) {
-		var p domain.EmergencyNote
+		var p entity.EmergencyNoteView
 		if err := decodePayload(in.Payload, &p); err != nil {
 			return nil, err
 		}

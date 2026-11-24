@@ -5,7 +5,7 @@ import (
 	"io"
 	"time"
 
-	"github.com/thekujie/server/internal/domain"
+	"github.com/thekujie/server/internal/entity"
 )
 
 const (
@@ -31,7 +31,7 @@ func MediaURL(id, variant string) string { return "/media/" + id + "/" + variant
 
 // PreparedMedia is a validated, re-encoded upload held in memory.
 type PreparedMedia struct {
-	Object   domain.MediaObject
+	Object   entity.MediaObjectView
 	Variants map[string][]byte
 }
 
@@ -45,9 +45,9 @@ type MediaFiles interface {
 }
 
 type UploadMediaResponse struct {
-	Media    domain.MediaObject `json:"media"`
-	ImageURL string             `json:"image_url"`
-	ThumbURL string             `json:"thumb_url"`
+	Media    entity.MediaObjectView `json:"media"`
+	ImageURL string                 `json:"image_url"`
+	ThumbURL string                 `json:"thumb_url"`
 }
 
 func ProblemMediaTooLarge() *Problem {

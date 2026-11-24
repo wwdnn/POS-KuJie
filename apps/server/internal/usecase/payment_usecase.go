@@ -7,7 +7,7 @@ import (
 
 	"github.com/go-playground/validator/v10"
 	"github.com/sirupsen/logrus"
-	"github.com/thekujie/server/internal/domain"
+	"github.com/thekujie/server/internal/entity"
 	"github.com/thekujie/server/internal/model"
 	"github.com/thekujie/server/internal/repository"
 	"gorm.io/gorm"
@@ -35,22 +35,22 @@ func NewPaymentUseCase(db *gorm.DB, log *logrus.Logger, v *validator.Validate, r
 // verification queue. A claim after the checkout deadline expires the order instead.
 // The expiry is a write that must survive the error return, so it is committed
 // first and reported after.
-func (c *PaymentUseCase) ClaimPaid(ctx context.Context, orderID, customerSessionID string, now time.Time) (*domain.Order, error) {
+func (c *PaymentUseCase) ClaimPaid(ctx context.Context, orderID, customerSessionID string, now time.Time) (*entity.OrderView, error) {
 	if _, err := c.Query.CustomerOrder(ctx, orderID, customerSessionID, now); err != nil {
 		return nil, err // 404 for unknown, foreign or expired-access orders
 	}
-	var result domain.Order
+	var result entity.OrderView
 	expired := false
 	err := c.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		order, err := c.PaymentRepository.LockOrder(tx, orderID)
 		if err != nil {
 			return err
 		}
-		if order.Status == domain.OrderAwaitingVerification { // double tap, not an error
+		if order.Status == entity.OrderAwaitingVerification { // double tap, not an error
 			result = *order
 			return nil
 		}
-		if order.Status != domain.OrderAwaitingPayment {
+		if order.Status != entity.OrderAwaitingPayment {
 			return model.ErrNotAwaitingClaim
 		}
 		if !order.Checkout.DeadlineAt.IsZero() && now.After(order.Checkout.DeadlineAt) {
@@ -58,7 +58,7 @@ func (c *PaymentUseCase) ClaimPaid(ctx context.Context, orderID, customerSession
 			if err != nil {
 				return err
 			}
-			order.Status, order.AccessUntil, order.Version = domain.OrderExpired, now.Add(accessDuration), version
+			order.Status, order.AccessUntil, order.Version = entity.OrderExpired, now.Add(accessDuration), version
 			result, expired = *order, true
 			return nil
 		}
@@ -66,7 +66,7 @@ func (c *PaymentUseCase) ClaimPaid(ctx context.Context, orderID, customerSession
 		if err != nil {
 			return err
 		}
-		order.Status, order.Version = domain.OrderAwaitingVerification, version
+		order.Status, order.Version = entity.OrderAwaitingVerification, version
 		result = *order
 		return nil
 	})
@@ -138,14 +138,14 @@ func (c *PaymentUseCase) verify(tx *gorm.DB, cmd VerifyQRISCommand) (out model.V
 	}
 	// A POS QRIS sale has no guest to press "I have paid": the cashier seeing the money is the
 	// claim. Past its 15 minute window the order expires; the money goes via late payment.
-	if order.Source == "counter" && order.Status == domain.OrderAwaitingPayment && !order.Checkout.DeadlineAt.IsZero() {
+	if order.Source == "counter" && order.Status == entity.OrderAwaitingPayment && !order.Checkout.DeadlineAt.IsZero() {
 		if cmd.VerifiedAt.After(order.Checkout.DeadlineAt) {
-			order.Status, order.AccessUntil = domain.OrderExpired, cmd.VerifiedAt.Add(accessDuration)
+			order.Status, order.AccessUntil = entity.OrderExpired, cmd.VerifiedAt.Add(accessDuration)
 			order.Version++
 			// Committed here, reported by the caller: the commit must not roll back.
 			return out, true, r.SaveOrder(tx, *order)
 		}
-		order.Status = domain.OrderAwaitingVerification
+		order.Status = entity.OrderAwaitingVerification
 	}
 	owner, err := r.ReferenceOwner(tx, cmd.ProviderReference)
 	if err != nil {
@@ -155,12 +155,12 @@ func (c *PaymentUseCase) verify(tx *gorm.DB, cmd VerifyQRISCommand) (out model.V
 		return out, false, model.ErrPaymentReferenceUsed
 	}
 	// "payment not found" orders cannot be verified again: later money is a late payment.
-	if order.Payment == domain.PaymentNotFound {
-		return out, false, domain.ErrOrderNotAwaitingVerification
+	if order.Payment == entity.PaymentNotFound {
+		return out, false, entity.ErrOrderNotAwaitingVerification
 	}
-	wasQueued := order.Status == domain.OrderQueued
+	wasQueued := order.Status == entity.OrderQueued
 	queueNumber := int64(0)
-	if order.PaidRp+cmd.AmountRp >= order.TotalRp && order.ServiceType != domain.Reserve && !wasQueued {
+	if order.PaidRp+cmd.AmountRp >= order.TotalRp && order.ServiceType != entity.Reserve && !wasQueued {
 		if queueNumber, err = r.NextQueueNumber(tx, order.OperationalSessionID); err != nil {
 			return out, false, err
 		}
@@ -169,20 +169,20 @@ func (c *PaymentUseCase) verify(tx *gorm.DB, cmd VerifyQRISCommand) (out model.V
 	if err != nil {
 		return out, false, err
 	}
-	payment := domain.Payment{ID: cmd.PaymentID, OrderID: order.ID, Method: "qris", AmountRp: cmd.AmountRp,
+	payment := entity.PaymentView{ID: cmd.PaymentID, OrderID: order.ID, Method: "qris", AmountRp: cmd.AmountRp,
 		ProviderReference: cmd.ProviderReference, ReceivingAccountKey: cmd.ReceivingAccountKey, ReceivedAt: cmd.ReceivedAt,
 		VerifiedByID: cmd.ActorID, VerifiedAt: cmd.VerifiedAt}
 	if err := r.SavePayment(tx, payment); err != nil {
 		return out, false, err
 	}
-	if order.Status == domain.OrderQueued && !wasQueued {
+	if order.Status == entity.OrderQueued && !wasQueued {
 		if err := r.SaveWorkRequirements(tx, workRequirements(*order)); err != nil {
 			return out, false, err
 		}
 	}
-	out.Refunds = []domain.Refund{}
+	out.Refunds = []entity.RefundView{}
 	if refundRp > 0 {
-		f := domain.Refund{ID: cmd.RefundID, OrderID: order.ID, AmountRp: refundRp, Reason: "kelebihan pembayaran QRIS",
+		f := entity.RefundView{ID: cmd.RefundID, OrderID: order.ID, AmountRp: refundRp, Reason: "kelebihan pembayaran QRIS",
 			Status: "pending_return", CreatedBy: cmd.ActorID, SourcePaymentID: payment.ID}
 		if err := c.Refunds.SaveRefund(tx, f); err != nil {
 			return out, false, err
@@ -192,13 +192,13 @@ func (c *PaymentUseCase) verify(tx *gorm.DB, cmd VerifyQRISCommand) (out model.V
 	if err := r.SaveOrder(tx, *order); err != nil {
 		return out, false, err
 	}
-	if wasQueued && order.Payment == domain.PaymentVerified {
+	if wasQueued && order.Payment == entity.PaymentVerified {
 		done, err := r.CompleteIfDelivered(tx, order.ID, cmd.VerifiedAt, cmd.VerifiedAt.Add(accessDuration))
 		if err != nil {
 			return out, false, err
 		}
 		if done {
-			order.Status, order.Version = domain.OrderCompleted, order.Version+1
+			order.Status, order.Version = entity.OrderCompleted, order.Version+1
 		}
 	}
 	// The previous response never carried the table object nor the derived label flag
@@ -208,15 +208,15 @@ func (c *PaymentUseCase) verify(tx *gorm.DB, cmd VerifyQRISCommand) (out model.V
 	return out, false, nil
 }
 
-func (c *PaymentUseCase) ReleaseReserve(tx *gorm.DB, orderID string, expectedVersion int64) (*domain.Order, error) {
+func (c *PaymentUseCase) ReleaseReserve(tx *gorm.DB, orderID string, expectedVersion int64) (*entity.OrderView, error) {
 	o, err := c.PaymentRepository.LockOrder(tx, orderID)
 	if err != nil {
 		return nil, err
 	}
-	if o.ServiceType == domain.Reserve && o.Status == domain.OrderQueued {
+	if o.ServiceType == entity.Reserve && o.Status == entity.OrderQueued {
 		return o, nil
 	}
-	if o.ServiceType != domain.Reserve || o.Status != domain.OrderReservePaid {
+	if o.ServiceType != entity.Reserve || o.Status != entity.OrderReservePaid {
 		return nil, model.ErrNotReserve
 	}
 	if o.Version != expectedVersion {
@@ -226,7 +226,7 @@ func (c *PaymentUseCase) ReleaseReserve(tx *gorm.DB, orderID string, expectedVer
 	if err != nil {
 		return nil, err
 	}
-	o.Status, o.Version = domain.OrderQueued, o.Version+1
+	o.Status, o.Version = entity.OrderQueued, o.Version+1
 	if err := c.PaymentRepository.SaveWorkRequirements(tx, workRequirements(*o)); err != nil {
 		return nil, err
 	}
@@ -236,14 +236,14 @@ func (c *PaymentUseCase) ReleaseReserve(tx *gorm.DB, orderID string, expectedVer
 	return o, nil
 }
 
-func workRequirements(order domain.Order) []domain.WorkRequirement {
+func workRequirements(order entity.OrderView) []entity.WorkRequirementView {
 	quantities := map[string]int64{}
 	for _, item := range order.Items {
 		quantities[item.WorkGroupID] += int64(item.Quantity)
 	}
-	out := make([]domain.WorkRequirement, 0, len(quantities))
+	out := make([]entity.WorkRequirementView, 0, len(quantities))
 	for groupID, q := range quantities {
-		out = append(out, domain.WorkRequirement{ID: order.ID + "/" + groupID, OrderID: order.ID, GroupID: groupID,
+		out = append(out, entity.WorkRequirementView{ID: order.ID + "/" + groupID, OrderID: order.ID, GroupID: groupID,
 			Status: "pending", RequiredQuantity: q, Version: 1})
 	}
 	return out

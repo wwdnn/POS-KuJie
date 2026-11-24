@@ -6,7 +6,6 @@ import (
 
 	"github.com/go-playground/validator/v10"
 	"github.com/sirupsen/logrus"
-	"github.com/thekujie/server/internal/domain"
 	"github.com/thekujie/server/internal/entity"
 	"github.com/thekujie/server/internal/model"
 	"github.com/thekujie/server/internal/model/converter"
@@ -44,11 +43,11 @@ func (c *SessionReportUseCase) report(tx *gorm.DB, id string) (session *entity.O
 	if err != nil {
 		return nil, nil, err
 	}
-	payments := make([]domain.Payment, 0, len(pays))
+	payments := make([]entity.PaymentView, 0, len(pays))
 	for _, p := range pays {
 		payments = append(payments, converter.SessionPaymentToDomain(p))
 	}
-	refunds := make([]domain.Refund, 0, len(refs))
+	refunds := make([]entity.RefundView, 0, len(refs))
 	for _, r := range refs {
 		refunds = append(refunds, converter.SessionRefundToDomain(r))
 	}
@@ -76,7 +75,7 @@ func (c *SessionReportUseCase) Export(ctx context.Context, sessionID string) (*m
 	if err != nil {
 		return nil, model.NewProblem(404, "NOT_FOUND", "Sesi tidak ditemukan", "Sesi tidak tersedia.")
 	}
-	if session.Status != string(domain.Closed) {
+	if session.Status != string(entity.Closed) {
 		return nil, model.NewProblem(409, "SESSION_NOT_CLOSED", "Sesi belum ditutup", "Ekspor hanya setelah closing final.")
 	}
 	payload, err := json.Marshal(map[string]any{"session_id": sessionID, "report": out})

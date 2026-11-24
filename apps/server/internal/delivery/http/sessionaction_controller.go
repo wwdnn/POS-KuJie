@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/thekujie/server/internal/domain"
+	"github.com/thekujie/server/internal/entity"
 	"github.com/thekujie/server/internal/model"
 	"github.com/thekujie/server/internal/usecase"
 )
@@ -41,8 +41,8 @@ func RegisterSessionActions(c *ActionController, sessions *usecase.OperationalSe
 			return result(sessions.Transition(tx, p.SessionID, from, to, p.ExpectedVersion, time.Now().UTC()))
 		}
 	}
-	reg("session.stop_orders", transition(string(domain.ActiveAccepting), string(domain.StoppedAccepting)))
-	reg("session.resume_orders", transition(string(domain.StoppedAccepting), string(domain.ActiveAccepting)))
+	reg("session.stop_orders", transition(string(entity.ActiveAccepting), string(entity.StoppedAccepting)))
+	reg("session.resume_orders", transition(string(entity.StoppedAccepting), string(entity.ActiveAccepting)))
 	reg("session.close", func(tx usecase.Tx, in usecase.ActionInput) (json.RawMessage, error) {
 		var p struct {
 			SessionID        string                    `json:"session_id"`

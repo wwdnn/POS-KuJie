@@ -3,7 +3,7 @@ package repository
 import (
 	"time"
 
-	"github.com/thekujie/server/internal/domain"
+	"github.com/thekujie/server/internal/entity"
 	"gorm.io/gorm"
 )
 
@@ -19,7 +19,7 @@ const mediaInUseSQL = `exists (select 1 from menu_items m where m.media_id=media
 
 // Save is idempotent per hash. An orphan or staged row is revived as staged with a fresh
 // clock, so collection cannot take a photo uploaded again. An active row stays active.
-func (r *MediaRepository) Save(tx *gorm.DB, o domain.MediaObject) error {
+func (r *MediaRepository) Save(tx *gorm.DB, o entity.MediaObjectView) error {
 	// Raw: ON CONFLICT with CASE expressions on the old row is not expressible in the builder.
 	return tx.Exec(`insert into media_objects(id,mime,bytes,width,height) values(?,?,?,?,?)
 		on conflict(id) do update set

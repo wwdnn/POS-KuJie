@@ -3,7 +3,7 @@ package repository
 import (
 	"time"
 
-	"github.com/thekujie/server/internal/domain"
+	"github.com/thekujie/server/internal/entity"
 	"github.com/thekujie/server/internal/model"
 	"gorm.io/gorm"
 )
@@ -18,7 +18,7 @@ func NewCorrectionRepository(o *OrderRepository) *CorrectionRepository {
 
 // The expected version travels in the WHERE clause so two cashiers acting on the same
 // order at once cannot both think they won.
-func (r *CorrectionRepository) UpdatePaymentStatus(tx *gorm.DB, id string, status domain.PaymentStatus, accessUntil time.Time, version int64) (int64, error) {
+func (r *CorrectionRepository) UpdatePaymentStatus(tx *gorm.DB, id string, status entity.PaymentStatus, accessUntil time.Time, version int64) (int64, error) {
 	return r.bump(tx, id, version, "payment_status=?, access_until=?", string(status), accessUntil)
 }
 
@@ -49,13 +49,13 @@ func (r *CorrectionRepository) RefundedTotal(tx *gorm.DB, orderID string) (total
 	return total, err
 }
 
-func (r *CorrectionRepository) SaveCorrection(tx *gorm.DB, c domain.Correction, refundID string) error {
+func (r *CorrectionRepository) SaveCorrection(tx *gorm.DB, c entity.Correction, refundID string) error {
 	return tx.Exec(`insert into order_corrections(id,order_id,created_by,kind,reason,amount_rp,item_lines,refund_id,created_at)
 		values(?,?,?,?,?,?,?,nullif(?,''),?)`, c.ID, c.OrderID, c.CreatedBy, c.Kind, c.Reason, c.AmountRp, c.ItemLines, refundID, c.CreatedAt).Error
 }
 
-func (r *CorrectionRepository) ForOrder(tx *gorm.DB, orderID string) ([]domain.Correction, error) {
-	out := make([]domain.Correction, 0, 4)
+func (r *CorrectionRepository) ForOrder(tx *gorm.DB, orderID string) ([]entity.Correction, error) {
+	out := make([]entity.Correction, 0, 4)
 	rows, err := tx.Raw(`select id,order_id,created_by,kind,reason,amount_rp,item_lines,created_at
 		from order_corrections where order_id=? order by created_at, id`, orderID).Rows()
 	if err != nil {
@@ -63,7 +63,7 @@ func (r *CorrectionRepository) ForOrder(tx *gorm.DB, orderID string) ([]domain.C
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var c domain.Correction
+		var c entity.Correction
 		if err := rows.Scan(&c.ID, &c.OrderID, &c.CreatedBy, &c.Kind, &c.Reason, &c.AmountRp, &c.ItemLines, &c.CreatedAt); err != nil {
 			return nil, err
 		}

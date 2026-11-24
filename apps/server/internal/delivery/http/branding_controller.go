@@ -3,7 +3,7 @@ package http
 import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/thekujie/server/internal/delivery/http/middleware"
-	"github.com/thekujie/server/internal/domain"
+	"github.com/thekujie/server/internal/entity"
 	"github.com/thekujie/server/internal/model"
 	"github.com/thekujie/server/internal/usecase"
 )
@@ -66,7 +66,7 @@ func (c *BrandingController) GetSettings(ctx *fiber.Ctx) error {
 }
 
 func (c *BrandingController) PutSettings(ctx *fiber.Ctx) error {
-	var p domain.RoundingSettings
+	var p entity.RoundingSettings
 	if err := Decode(ctx, &p); err != nil {
 		return model.ProblemInvalidSettings()
 	}

@@ -8,7 +8,6 @@ import (
 
 	"github.com/go-playground/validator/v10"
 	"github.com/sirupsen/logrus"
-	"github.com/thekujie/server/internal/domain"
 	"github.com/thekujie/server/internal/entity"
 	"github.com/thekujie/server/internal/model"
 	"github.com/thekujie/server/internal/model/converter"
@@ -48,7 +47,7 @@ func (c *OrderQueryUseCase) read(ctx context.Context, fn func(tx *gorm.DB) error
 
 // fill turns order rows into API orders, loading all lines and options of all
 // of them in two more queries (not two per order): the queue lists hundreds at once.
-func (c *OrderQueryUseCase) fill(tx *gorm.DB, rows []entity.Order) ([]*domain.Order, error) {
+func (c *OrderQueryUseCase) fill(tx *gorm.DB, rows []entity.Order) ([]*entity.OrderView, error) {
 	ids := make([]string, len(rows))
 	for i := range rows {
 		ids[i] = rows[i].ID
@@ -66,8 +65,8 @@ func (c *OrderQueryUseCase) fill(tx *gorm.DB, rows []entity.Order) ([]*domain.Or
 
 // view is the order as the guest sees it: the order plus kitchen progress,
 // refund summary and whether a receipt exists yet.
-func (c *OrderQueryUseCase) view(tx *gorm.DB, order *domain.Order) (*model.CustomerOrderResponse, error) {
-	v := &model.CustomerOrderResponse{Order: order}
+func (c *OrderQueryUseCase) view(tx *gorm.DB, order *entity.OrderView) (*model.CustomerOrderResponse, error) {
+	v := &model.CustomerOrderResponse{OrderView: order}
 	req, err := c.OrderQueryRepository.Requirements(tx, order.ID)
 	if err != nil {
 		return nil, err
@@ -96,7 +95,7 @@ func (c *OrderQueryUseCase) view(tx *gorm.DB, order *domain.Order) (*model.Custo
 	case v.Refund.TotalRp > 0:
 		v.Refund.Status = "done"
 	}
-	if order.Payment == domain.PaymentVerified {
+	if order.Payment == entity.PaymentVerified {
 		v.Receipt.Available = true
 		v.Receipt.URL = "/api/v1/customer/orders/" + order.ID + "/receipt"
 	}
@@ -106,7 +105,7 @@ func (c *OrderQueryUseCase) view(tx *gorm.DB, order *domain.Order) (*model.Custo
 // withPayment hides the QRIS while a reserve still waits for the kitchen (FR19):
 // the guest is only asked to pay after confirmation.
 func (c *OrderQueryUseCase) withPayment(ctx context.Context, v *model.CustomerOrderResponse) error {
-	if v.Order != nil && v.Order.Status == domain.OrderAwaitingKitchen {
+	if v.OrderView != nil && v.OrderView.Status == entity.OrderAwaitingKitchen {
 		return nil
 	}
 	merchant, _, ok, err := c.Branding.ActiveQRIS(ctx)
@@ -120,7 +119,7 @@ func (c *OrderQueryUseCase) withPayment(ctx context.Context, v *model.CustomerOr
 }
 
 // customerOrder: a missing order and another guest's order are the same answer.
-func (c *OrderQueryUseCase) customerOrder(tx *gorm.DB, orderID, customerSessionID string, now time.Time) (*domain.Order, error) {
+func (c *OrderQueryUseCase) customerOrder(tx *gorm.DB, orderID, customerSessionID string, now time.Time) (*entity.OrderView, error) {
 	e, err := c.OrderQueryRepository.Order(tx, orderID)
 	if errors.Is(err, repository.ErrOrderNotFound) {
 		return nil, errOrderNotFound
@@ -237,7 +236,7 @@ func (c *OrderQueryUseCase) Receipt(ctx context.Context, orderID, customerSessio
 		if err != nil {
 			return err
 		}
-		if order.Payment != domain.PaymentVerified {
+		if order.Payment != entity.PaymentVerified {
 			return errReceiptNotReady
 		}
 		pays, err := c.OrderQueryRepository.VerifiedPayments(tx, orderID)
@@ -261,9 +260,9 @@ func (c *OrderQueryUseCase) Receipt(ctx context.Context, orderID, customerSessio
 // StaffOrders lists orders in one status (default awaiting_verification), queue order.
 func (c *OrderQueryUseCase) StaffOrders(ctx context.Context, status string) (map[string]any, error) {
 	if status == "" {
-		status = string(domain.OrderAwaitingVerification)
+		status = string(entity.OrderAwaitingVerification)
 	}
-	var out []*domain.Order
+	var out []*entity.OrderView
 	err := c.read(ctx, func(tx *gorm.DB) error {
 		rows, err := c.OrderQueryRepository.ByStatus(tx, status)
 		if err != nil {
@@ -294,7 +293,7 @@ func (c *OrderQueryUseCase) StaffOrderByCode(ctx context.Context, code string) (
 		if err != nil {
 			return err
 		}
-		out = &model.StaffOrderResponse{Order: filled[0], RemovedItems: converter.RemovedItemsToModel(removed)}
+		out = &model.StaffOrderResponse{OrderView: filled[0], RemovedItems: converter.RemovedItemsToModel(removed)}
 		return nil
 	})
 	if err != nil { // lama: segala galat menjadi 404
@@ -339,7 +338,7 @@ func (c *OrderQueryUseCase) Transactions(ctx context.Context, filter model.Trans
 }
 
 // Unsettled lists the orders that block closing the shift.
-func (c *OrderQueryUseCase) Unsettled(ctx context.Context, sessionID string) (out []*domain.Order, err error) {
+func (c *OrderQueryUseCase) Unsettled(ctx context.Context, sessionID string) (out []*entity.OrderView, err error) {
 	err = c.read(ctx, func(tx *gorm.DB) error {
 		rows, err := c.OrderQueryRepository.Unsettled(tx, sessionID)
 		if err != nil {
@@ -354,7 +353,7 @@ func (c *OrderQueryUseCase) Unsettled(ctx context.Context, sessionID string) (ou
 	return out, nil
 }
 
-func (c *OrderQueryUseCase) UntakenReserves(ctx context.Context, sessionID string) (out []*domain.Order, err error) {
+func (c *OrderQueryUseCase) UntakenReserves(ctx context.Context, sessionID string) (out []*entity.OrderView, err error) {
 	err = c.read(ctx, func(tx *gorm.DB) error {
 		rows, err := c.OrderQueryRepository.UntakenReserves(tx, sessionID)
 		if err != nil {

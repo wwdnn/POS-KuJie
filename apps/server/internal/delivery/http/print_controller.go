@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 
 	"github.com/gofiber/fiber/v2"
-	"github.com/thekujie/server/internal/domain"
+	"github.com/thekujie/server/internal/entity"
 	"github.com/thekujie/server/internal/model"
 	"github.com/thekujie/server/internal/usecase"
 )
@@ -39,14 +39,14 @@ func RegisterPrintActions(c *ActionController, print *usecase.PrintUseCase, off 
 		if err := decodePayload(in.Payload, &p); err != nil {
 			return nil, model.ErrInvalidPrint
 		}
-		return result(struct{}{}, print.RecordJob(tx, domain.PrintJob{ID: in.ActionID, OrderID: p.OrderID, Kind: p.Kind, Payload: p.Payload,
+		return result(struct{}{}, print.RecordJob(tx, entity.PrintJob{ID: in.ActionID, OrderID: p.OrderID, Kind: p.Kind, Payload: p.Payload,
 			OriginalJobID: p.OriginalJobID, PrinterAddress: p.PrinterAddress, CreatedBy: in.Actor.ID}))
 	}})
 	c.Register("print.record_attempt", usecase.ActionHandler{Cashier: true, Apply: func(tx usecase.Tx, in usecase.ActionInput) (json.RawMessage, error) {
 		if off {
 			return nil, model.ErrCapabilityOff
 		}
-		var p domain.PrintAttempt
+		var p entity.PrintAttempt
 		if err := decodePayload(in.Payload, &p); err != nil {
 			return nil, model.ErrInvalidPrint
 		}
