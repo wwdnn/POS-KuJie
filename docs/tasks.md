@@ -664,6 +664,7 @@ Aturan khusus M9: tidak ada perubahan perilaku bersama refactor; satu task satu 
 - Selesai: test kas, refund, koreksi, print lulus.
 - Verifikasi: test paket, rekonsiliasi saldo drawer dan cafe pada data uji.
 - Rollback: revert commit.
+- Status (24 Nov 2026): **Selesai** (tahap 1 dan 2). Bukti: `apps/server/REPORT.md` bagian T105. Sisa ke T106/T107: siklus sesi (stop/close/count-final), arsip karantina dari sync push, stats/report.
 
 ### T106. Fitur sync, outbox, query, stats, action ledger
 
