@@ -713,3 +713,12 @@ Query: tidak ada N+1 baru. Baca admin katalog satu query agregat per tabel, `cop
 - Migrasi dipindah ke `db/migrations` (isi tidak diubah, checksum sama). Runner baru memakai tabel, lock, dan checksum yang sama.
 - Bukti: `TestMigrateIsCompatibleAndIdempotent` lulus di `thekujie_test` yang sudah dimigrasi runner lama; `cmd/web` start dan `/healthz` 200; 404 memakai problem+json; `make test` dan `make lint` hijau.
 - `cmd/server` lama tetap sampai T109.
+
+## T102 access, useradmin, customersession, operationalsession (M9)
+
+- Dipindah ke `entity/model/converter/repository/usecase/delivery/http` + middleware (`NewStaffAuth`, `RequireRole`, `NewAdminOnly`, `NewCustomerAuth` dengan CSRF). Wiring di `config.Bootstrap`, route di `delivery/http/route`.
+- Route: login, logout, me, `GET operational-sessions` (current, riwayat), `admin/users` (4 route), `POST customer/sessions`, `GET customer/csrf-token`, `/healthz`, `/version`.
+- Bukti: `go test ./test/` 30 test lulus (SKIP=0) di `thekujie_test`; curl binary `cmd/web`: login 200, token salah 401, kasir ke admin 403, 5 gagal lalu 429. `make test` dan `make lint` hijau.
+- Belum di T102 (sengaja): action open/stop/resume/close (T106), closing-check dan close (T105).
+- Penyimpangan: lockout dan idle/absolute dites lewat HTTP dengan timestamp DB digeser; test redaksi log tidak dipindah (server baru tidak menulis token ke log). Kunci cursor dari env `CURSOR_SECRET` (acak per proses bila kosong). Rate limit per-IP di memori proses.
+- Sisa: route probe `/api/v1/customer/_probe` di `test/init.go` dihapus saat route order asli ada (T104).

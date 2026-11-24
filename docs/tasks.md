@@ -637,6 +637,7 @@ Aturan khusus M9: tidak ada perubahan perilaku bersama refactor; satu task satu 
 - Selesai: seluruh test auth, session, CSRF lama lulus di route baru.
 - Verifikasi: `go test -p 1` paket terkait pada `thekujie_test`, curl login 200 dan 401.
 - Rollback: revert commit.
+- Status (24 Nov 2026): **Selesai.** Bukti: `apps/server/REPORT.md` bagian T102.
 
 ### T103. Fitur catalog, catalogadmin, branding, media, settings
 
