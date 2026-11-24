@@ -708,6 +708,20 @@ Aturan khusus M9: tidak ada perubahan perilaku bersama refactor; satu task satu 
 - Verifikasi: build `cmd/web`, `cmd/worker`, `cmd/ops`; smoke di dev; deploy staging setelah izin.
 - Rollback: tag sebelum penghapusan.
 
+### T111. Kerapian kode backend: komentar dan format
+
+- Dependensi: T109. Dikerjakan sebelum merge `refactor/backend-clean-architecture`.
+- Latar: hasil T100 sampai T109 ditulis agen dengan banyak komentar yang mengulang kode, blok panjang tanpa baris kosong, dan struct literal dibungkus tak teratur. Wildan tidak suka gaya ini. Acuan `golang-clean-architecture` hampir tanpa komentar (sekitar 0,6 persen baris).
+- Pekerjaan (tanpa mengubah perilaku, satu kelompok fitur per commit):
+  1. Hapus komentar yang hanya menjelaskan apa yang sudah jelas dari nama fungsi atau kode (`// openSession locks ...`, `// lama: ...` di test, komentar "ponytail:" yang tidak menyangkut batas nyata). Tinggalkan hanya komentar alasan (kenapa, bukan apa): invarian bisnis, `Raw/Exec` wajib alasan, urutan kunci, workaround bug. Target: komentar di kode produksi di bawah 1 persen baris; test hanya komentar alasan.
+  2. Rapikan struktur fungsi: baris kosong antar tahap logika (validasi, baca, hitung, tulis, kembalikan), satu baris kosong sebelum `return` akhir bila blok panjang, tidak ada blok lebih dari sekitar 25 baris tanpa jeda. Pecah fungsi yang lebih dari sekitar 60 baris menjadi fungsi bernama bila tetap jelas, jangan memecah paksa.
+  3. Struct literal dan pemanggilan dengan banyak argumen ditulis satu field per baris bila lebih dari satu baris, bukan dibungkus di tengah (`order := entity.OrderView{ID: ..., \n\t\tStatus: ...}`). Gabung argumen pendek ke satu baris.
+  4. Urutan tetap per berkas: import, const/var, tipe, constructor, method publik, method privat. Satu baris kosong antar deklarasi, tidak lebih.
+  5. Tambah aturan ini ke `docs/development-standard.md` bagian Backend Go dan ke `shared-rules.md` agen, lalu tambah cek otomatis di `scripts/architecture_check.py` (rasio komentar per paket, blok tanpa baris kosong lebih dari 40 baris) agar tidak kambuh.
+- Selesai: `gofmt -l` kosong, rasio komentar kode produksi di bawah 1 persen, tidak ada blok lebih dari 40 baris tanpa baris kosong, diff hanya komentar dan whitespace (cek: AST kedua versi sama, misal `go vet` plus `go build` plus tes penuh hijau dan `git diff -w --stat` hanya menunjukkan baris komentar dan pembungkus).
+- Verifikasi: `make test`, `make lint`, `go test -race -p 1 ./test ./internal/...` jumlah PASS sama dengan sebelum, tinjau sampel tiap paket oleh Wildan.
+- Rollback: revert commit T111 (hanya format dan komentar).
+
 ## 11. Dependency paralel
 
 Setelah M2 kontrak terkait tersedia:

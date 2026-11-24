@@ -21,6 +21,13 @@ Acuan arsitektur lengkap: [tech-spec](tech-spec.md), bagian 3.
 
 Acuan tunggal: `golang-clean-architecture` (Fiber, GORM, logrus, viper, validator). Detail di tech-spec §3.1.
 
+Gaya penulisan kode (berlaku untuk semua kode Go baru, dicek di T111):
+
+- Komentar hanya untuk alasan (kenapa), bukan mengulang apa yang kode lakukan. Tanpa komentar pembuka fungsi bila nama sudah jelas. Tanpa penanda sejarah seperti `// lama: ...`.
+- Baris kosong memisahkan tahap logika dalam fungsi (validasi, baca, hitung, tulis, kembalikan). Tidak ada blok lebih dari sekitar 25 baris tanpa jeda.
+- Struct literal atau pemanggilan yang tidak muat satu baris ditulis satu field/argumen per baris, tidak dibungkus di tengah.
+- Urutan berkas: import, const/var, tipe, constructor, method publik, method privat. Satu baris kosong antar deklarasi.
+
 Struktur target:
 
 ```text
