@@ -16,7 +16,7 @@ Dokumen ini menetapkan target teknis untuk penyelarasan web dan Android terhadap
 
 ### 1.1 Kondisi kode aktual
 
-- Server berupa modular monolith Go dengan layer `domain`, `application`, `httpapi`, `postgres`, dan `ops`; target baru ada di §3.1 (arsitektur acuan Fiber/GORM).
+- Server berupa modular monolith Go dengan layer `entity`, `model`, `usecase`, `repository`, `delivery`, dan `gateway` (arsitektur acuan Fiber/GORM, §3.1).
 - Runtime server masih memakai beberapa store memori serta persistensi ulang seluruh bundle JSON melalui `STATE_FILE`. PostgreSQL yang sudah diputuskan belum menjadi runtime.
 - Web memakai Preact, TypeScript, Vite, CSS tunggal, dan adapter API manual.
 - Android memakai Kotlin/XML, Room 2.6.1, `HttpURLConnection`, JSON manual, serta beberapa Activity terpisah.
@@ -104,7 +104,7 @@ cmd/worker ─ delivery/job ─ usecase  (outbox consumer)
 ```text
 apps/server/
   cmd/
-    web/main.go             composition root API (menggantikan cmd/server)
+    web/main.go             composition root API
     worker/main.go          composition root outbox/ops (tetap)
     ops/main.go             CLI ops (create-admin, backup, restore), tetap
   db/migrations/            file SQL migrasi (0001..); runner checksum tetap

@@ -1054,3 +1054,21 @@ Temuan dari uji (bug nyata, diperbaiki, test regresi `TestOrderReadsNeverNeedASe
 1. Pool GORM `MaxIdleConns(2)`: koneksi dibuka ulang terus, CPU host 100% pada 150/s (lama 43%). Sekarang idle = max = 20.
 2. `customerView` dan `CustomerOrders` memegang koneksi transaksi lalu meminta koneksi kedua (`ActiveQRIS`). Pada 600/s pool 20 habis dan semua macet (login 524). Pembacaan QRIS dipindah ke luar transaksi.
 Kesimpulan: kapasitas baru setara lama (jenuh sekitar 450 sampai 600/s pada 2 vCPU, tanpa error sampai 450). Baru lebih baik di 450 (submit p95 208 vs 363 ms) dan tahan beban lebih (600/s tanpa error, lama tidak). Soak 10 menit pada 70% (T110) belum dijalankan.
+
+## T109 Cutover dan pembersihan (24 Nov 2026)
+
+Dihapus: `cmd/server`, `internal/{httpapi,application,domain,postgres,ops}` beserta test lamanya. Satu jalur runtime: `cmd/web`, `cmd/worker`, `cmd/ops`. Tag rollback: `pre-t109-cutover`.
+
+Syarat hapus: 278 test lama diaudit per assert (bukan per nama). 119 tanpa padanan bernama dipindah atau dibuktikan tercakup: B1 27, B2 29, B3a 48, B3b 11 (4 test domain pindah ke `entity` di tahap A). Hasil akhir `go test -race -p 1 ./...`: 252 PASS di seluruh paket, 1 SKIP (`TestSoakOrderCycleKeepsInvariants`, butuh `SOAK_DURATION`), 0 FAIL. `make lint` hijau.
+
+Perbedaan perilaku yang disadari:
+1. `ImportBackupBundle` (impor bundle JSON, 2 test) tidak dipindah: tidak ada pemanggil di CLI, skrip, atau docs. Kode ada di tag `pre-t109-cutover`.
+2. `TestTransactionRunnerRequiresTransactionContext` tidak berlaku: runner transaksi diganti `gorm.Transaction`.
+3. Pool DB: idle = max = 20 (lama min 2), hasil T108.
+4. `/healthz` tanpa newline akhir (lama ada). Status dan content-type sama.
+5. Skema URL QR di dev dibuat dari TLS koneksi, bukan `X-Forwarded-Proto` (baru sempat menurut header, diperbaiki agar sama dengan lama).
+6. Cancel kedua 409 (T104, permintaan Wildan).
+
+Pembersihan: `ops/ubuntu/build-release.sh` memakai `cmd/web` dan `config.Build`, `.build-new.sh` dihapus, `apps/web/e2e/run.sh` ke `cmd/web`, `.gitignore`, README server, checker arsitektur (aturan `domain` dihapus, `entity` ikut larang `net/http` dan `database/sql`), `HANDOFF.md`, `tech-spec`.
+
+Belum: deploy staging rilis baru permanen (staging masih `v0.9.0-stg5`), `LiveServerTest` Android, SSE di balik nginx, `PRINT_AUDIT_ENABLED=false`.

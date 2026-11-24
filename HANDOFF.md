@@ -7,7 +7,7 @@ Baca ini dulu setelah `/new`, muat skill `thekujie-task-workflow`, lanjut dari "
 - Branch `main`, commit terakhir `c65d033` (T036). Tree bersih.
 - Selesai: server T000–T017, T020–T026, T070–T073, T080. Web T030–T036. Detail per task ada di `apps/server/REPORT.md` dan `apps/web/REPORT.md`.
 - Sisa: **T040–T047 Android**, T081–T083.
-- Server tuntas kecuali soak 8 jam di staging (tugas Wildan): `SOAK_DURATION=8h go test -race -timeout 9h -run Soak ./internal/httpapi`.
+- Server tuntas kecuali soak 8 jam di staging (tugas Wildan): `SOAK_DURATION=8h go test -race -timeout 9h -run Soak ./test`.
 - Belum teruji: Safari iPhone dan Chrome Android fisik, foto dan QR asli, pembaca layar, deploy host (`caddy validate`, `systemd-analyze verify`).
 
 ## Kontrak API untuk Android

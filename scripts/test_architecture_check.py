@@ -17,10 +17,10 @@ class ArchitectureCheckTest(unittest.TestCase):
 
     def test_rejects_server_domain_importing_transport(self) -> None:
         found = self.check(
-            "apps/server/internal/domain/order.go",
-            'package domain\nimport "net/http"\n',
+            "apps/server/internal/entity/order.go",
+            'package entity\nimport "net/http"\n',
         )
-        self.assertTrue(any("server domain" in item for item in found))
+        self.assertTrue(any("server entity" in item for item in found))
 
     def test_rejects_web_component_importing_api(self) -> None:
         found = self.check(
@@ -61,7 +61,7 @@ class ArchitectureCheckTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             files = {
-                "apps/server/internal/domain/order.go": 'package domain\nimport "time"\n',
+                "apps/server/internal/entity/order.go": 'package entity\nimport "time"\n',
                 "apps/web/src/components/customer/Menu.tsx": "import { formatRupiah } from '@/lib/money';\n",
                 "apps/android/app/src/main/java/com/thekujie/pos/domain/Order.kt": "package com.thekujie.pos.domain\n",
             }

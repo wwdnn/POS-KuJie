@@ -707,6 +707,7 @@ Aturan khusus M9: tidak ada perubahan perilaku bersama refactor; satu task satu 
 - Selesai: satu jalur runtime, tidak ada kode mati, docs sinkron.
 - Verifikasi: build `cmd/web`, `cmd/worker`, `cmd/ops`; smoke di dev; deploy staging setelah izin.
 - Rollback: tag sebelum penghapusan.
+- Status (24 Nov 2026): **Selesai**. Bukti: `apps/server/REPORT.md` bagian T109. Impor backup bundle dibuang (tanpa pemanggil), perbedaan lain dicatat di REPORT.
 
 ### T111. Kerapian kode backend: komentar dan format
 

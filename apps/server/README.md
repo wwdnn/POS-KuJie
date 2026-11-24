@@ -1,13 +1,10 @@
 # The Kujie server
 
-Run from `apps/server`:
+Fiber, GORM, PostgreSQL. Layout and layer rules: `docs/tech-spec.md` §3.1.
 
 ```sh
-make -C ../.. run
+make -C ../.. run     # cmd/web, reads config.json and DATABASE_URL
+make -C ../.. test    # ./test and unit tests, needs DATABASE_URL (scripts/dev-db.sh test-url)
 ```
 
-The server listens on `PORT` (default `8080`). `GET /healthz` returns `{"status":"ok"}`. The default store is in-memory. Set `DEV_SEED=1` for sample users and catalog; development accounts `admin` and `cashier` use password `development-only`.
-
-Staff API base path is `/api/v1/staff`. All successful responses use `data` and `meta` (`server_time`, `request_id`); errors use RFC 9457 problem JSON with a machine `code`. Auth uses opaque bearer tokens. Supported actions: `session.open`, `session.stop_orders`, catalog upserts, `table.upsert`, and `menu.set_availability`.
-
-The `postgres` build tag includes the PostgreSQL store and its embedded schema. It is not selected by the default executable yet. See `REPORT.md` for checks and persistence limitations.
+Binaries: `cmd/web` (API), `cmd/worker` (outbox), `cmd/ops` (backup). Migrations: `db/migrations`. Evidence per task: `REPORT.md`.

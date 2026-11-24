@@ -8,15 +8,9 @@ def violations(root: Path) -> list[str]:
     found: list[str] = []
     checks = (
         (
-            root / "apps/server/internal/domain",
-            "*.go",
-            (r'"net/http"', r'"database/sql"', r'/internal/(httpapi|postgres|ops|store)"'),
-            "server domain imports an outer layer",
-        ),
-        (
             root / "apps/server/internal/entity",
             "*.go",
-            (r'/internal/(usecase|delivery|repository|gateway|config)', r'"github.com/gofiber/'),
+            (r'/internal/(usecase|delivery|repository|gateway|config)', r'"github.com/gofiber/', r'"net/http"', r'"database/sql"'),
             "server entity imports an outer layer",
         ),
         (

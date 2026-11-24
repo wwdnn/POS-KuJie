@@ -11,13 +11,15 @@ rm -rf "$OUT/stage"; mkdir -p "$STAGE/bin" "$STAGE/web" "$STAGE/caddy" "$STAGE/s
 
 cd "$ROOT/apps/server"
 for cmd in server worker ops; do
-  LDFLAGS="-s -w"; [ "$cmd" = server ] && LDFLAGS="$LDFLAGS -X github.com/thekujie/server/internal/httpapi.Build=$VERSION"
-  CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" go build -trimpath -ldflags "$LDFLAGS" -o "$STAGE/bin/$cmd" "./cmd/$cmd"
+  src=$cmd; [ "$cmd" = server ] && src=web
+  LDFLAGS="-s -w"; [ "$cmd" = server ] && LDFLAGS="$LDFLAGS -X github.com/thekujie/server/internal/config.Build=$VERSION"
+  CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" go build -trimpath -ldflags "$LDFLAGS" -o "$STAGE/bin/$cmd" "./cmd/$src"
 done
 # SBOM: module list of the exact build, no extra tool.
 { printf '{"version":"%s","go":"%s","modules":[' "$VERSION" "$(go env GOVERSION)"
   go list -m -json all | sed 's/^}$/},/' | sed '$ s/},$/}/'
   printf ']}\n'; } >"$STAGE/bin/sbom.json"
+cp "$ROOT/apps/server/config.json" "$STAGE/config.json"
 cp "$ROOT/ops/ubuntu/monitor.sh" "$STAGE/bin/monitor.sh"
 cp "$ROOT/ops/ubuntu/create-admin.sh" "$STAGE/bin/create-admin.sh"
 

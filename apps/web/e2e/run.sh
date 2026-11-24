@@ -15,7 +15,7 @@ PIDS=()
 cleanup() { [ -f "$OUT/server.pid" ] && PIDS+=("$(cat "$OUT/server.pid")"); for p in "${PIDS[@]:-}"; do [ -n "$p" ] && kill "$p" 2>/dev/null || true; done; }
 trap cleanup EXIT
 
-(cd "$ROOT/apps/server" && go build -o "$OUT/server" ./cmd/server)
+(cd "$ROOT/apps/server" && go build -o "$OUT/server" ./cmd/web)
 (cd "$ROOT/apps/web" && npx vite build >/dev/null)
 
 # DB bersih: daftar tabel sama dengan truncateAll di httpapi/support_test.go.
