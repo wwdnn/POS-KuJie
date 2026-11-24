@@ -16,7 +16,7 @@ Dokumen ini menetapkan target teknis untuk penyelarasan web dan Android terhadap
 
 ### 1.1 Kondisi kode aktual
 
-- Server berupa modular monolith Go dengan layer `domain`, `store`, `httpapi`, dan `ops`.
+- Server berupa modular monolith Go dengan layer `domain`, `application`, `httpapi`, `postgres`, dan `ops`; target baru ada di §3.1 (arsitektur acuan Fiber/GORM).
 - Runtime server masih memakai beberapa store memori serta persistensi ulang seluruh bundle JSON melalui `STATE_FILE`. PostgreSQL yang sudah diputuskan belum menjadi runtime.
 - Web memakai Preact, TypeScript, Vite, CSS tunggal, dan adapter API manual.
 - Android memakai Kotlin/XML, Room 2.6.1, `HttpURLConnection`, JSON manual, serta beberapa Activity terpisah.
@@ -77,31 +77,26 @@ Presentation/transport → application → domain
 
 ### 3.1 Backend Go
 
+Backend wajib mengikuti **satu arsitektur acuan**: repo `golang-clean-architecture` (Fiber, GORM, logrus, viper, validator). Struktur folder, nama layer, pola constructor, dan `config.Bootstrap` sama persis agar siapa pun dapat menebak lokasi kode dari nama fitur. Keputusan ini menggantikan bentuk `httpapi/application/domain/postgres` dan prinsip "tanpa framework" untuk backend saja (disetujui Wildan, 24 November 2026). Aturan lintas platform di §3.4 dan kontrak API di §7 tidak berubah.
+
 #### 3.1.1 Bentuk arsitektur
 
-Backend tetap satu modular monolith. Modul bukan microservice dan tidak memiliki database terpisah. Satu transaksi PostgreSQL boleh menyentuh beberapa modul bila invariant memang lintas modul, misalnya pembayaran, antrean, dan ledger kas.
+Tetap satu modular monolith dan satu database PostgreSQL. Satu transaksi boleh menyentuh beberapa fitur bila invariant lintas modul (pembayaran, antrean, ledger kas).
 
 ```text
 HTTP request
     │
     ▼
-httpapi handler
-    │ request DTO + authenticated actor
+delivery/http  controller  (parse + auth actor + response)
+    │ model.XxxRequest
     ▼
-application use case
-    │ domain command + repository ports
-    ├──────────────► domain rules
-    │
-    ▼
-PostgreSQL transaction + repository adapters
-    │
-    ├─ business rows
-    ├─ processed action
-    ├─ audit/change log
-    └─ outbox job
-          │ after commit
+usecase  (validate, transaksi *gorm.DB, idempotensi, permission bisnis)
+    ├─► entity (struct GORM + aturan baris)
+    ├─► repository (query GORM, dipanggil dengan tx dari usecase)
+    └─► gateway  (adapter eksternal, setelah commit)
+          │
           ▼
-      worker/ops adapters
+cmd/worker ─ delivery/job ─ usecase  (outbox consumer)
 ```
 
 #### 3.1.2 Struktur folder target
@@ -109,104 +104,90 @@ PostgreSQL transaction + repository adapters
 ```text
 apps/server/
   cmd/
-    server/                 composition root API
-    worker/                 composition root pekerjaan pendukung
+    web/main.go             composition root API (menggantikan cmd/server)
+    worker/main.go          composition root outbox/ops (tetap)
+    ops/main.go             CLI ops (create-admin, backup, restore), tetap
+  db/migrations/            file SQL migrasi (0001..); runner checksum tetap
+  config.json               konfigurasi viper (nilai rahasia tetap dari env)
   internal/
-    domain/                 model dan aturan murni per fitur
-      access.go
-      catalog.go
-      session.go
-      order.go
-      payment.go
-      fulfillment.go
-      cash.go
-      refund.go
-      print.go
-      sync.go
-    application/            use case dan port
-      access.go
-      catalog.go
-      session.go
-      order.go
-      payment.go
-      fulfillment.go
-      cash.go
-      refund.go
-      print.go
-      sync.go
-      ports.go
-    httpapi/                adapter masuk REST/SSE
-      handlers_access.go
-      handlers_catalog.go
-      handlers_session.go
-      handlers_orders.go
-      handlers_payments.go
-      handlers_fulfillment.go
-      handlers_cash.go
-      handlers_refunds.go
-      handlers_print.go
-      handlers_sync.go
-      middleware_*.go
-      server.go
-    postgres/               adapter keluar PostgreSQL
-      transaction.go
-      access.go
-      catalog.go
-      session.go
-      order.go
-      payment.go
-      fulfillment.go
-      cash.go
-      refund.go
-      print.go
-      sync.go
-      migrations/
-    ops/                    adapter media, backup, ekspor, alert
-      media.go
-      backup.go
-      export.go
-      alert.go
-    config/                 parsing dan validasi konfigurasi
+    config/                 app.go (Bootstrap), fiber.go, gorm.go, logrus.go,
+                            validator.go, viper.go, migrate.go
+    delivery/
+      http/
+        <fitur>_controller.go
+        middleware/         auth_middleware.go, csrf, rate limit, gzip, body limit
+        route/route.go      RouteConfig.Setup()
+      job/                  consumer outbox (padanan delivery/messaging)
+    entity/<fitur>_entity.go
+    model/
+      <fitur>_model.go      request/response DTO
+      <fitur>_event.go      payload outbox/change log
+      converter/<fitur>_converter.go
+      auth.go, model.go
+    repository/
+      repository.go         Repository[T] generik
+      <fitur>_repository.go
+    usecase/<fitur>_usecase.go
+    gateway/                adapter keluar: sheets, drive, telegram, media fs, backup
+  test/                     integration test black-box + helper
 ```
 
-Folder `store/` aktual adalah jembatan migrasi. Use case bisnis dipindahkan ke `application/`; akses PostgreSQL masuk `postgres/`. Setelah cutover dan adapter JSON dihapus, `store/` tidak menjadi layer permanen kedua.
+Daftar `<fitur>` mengikuti file aktual: access/auth, useradmin, catalog, catalogadmin, branding, media, settings, operationalsession, customersession, order, cashsale, payment, fulfillment, dispatch, cash, cashrecap, refund, correction, quarantine, print, sync, outbox, stats, query. Telemetry (Prometheus, alert) tetap di `internal/telemetry` karena bukan fitur bisnis.
 
 #### 3.1.3 Tanggung jawab layer
 
 | Layer | Boleh | Dilarang |
 |---|---|---|
-| `domain` | entity/value object, invariant, transition, perhitungan uang murni, error domain | HTTP status, JSON DTO, SQL, env, filesystem, waktu global langsung |
-| `application` | use case, permission bisnis, transaction boundary, idempotensi, koordinasi repository, clock/ID port | parsing HTTP, query SQL, format UI, webhook langsung |
-| `httpapi` | auth transport, DTO, validasi bentuk, body limit, mapping problem+json, pagination parameter | hitung total, ubah status langsung, akses SQL/map/store internal |
-| `postgres` | SQL, locking, constraint mapping, repository, keyset query, transaction runner | aturan role/UI, mengirim webhook, menentukan transition bisnis |
-| `ops` | file media, backup, Sheets, Drive, Telegram melalui job | dipanggil sebelum commit, mengubah fakta transaksi utama |
-| `cmd` | membuat dependency, config, lifecycle, graceful shutdown | aturan bisnis dan query |
+| `entity` | struct GORM (`TableName`, tag kolom) | logika bisnis, import layer lain |
+| `model` + `converter` | DTO request/response, tag `validate`/`json`, entity↔model | akses DB, status HTTP |
+| `repository` | query GORM menerima `*gorm.DB` dari usecase, `FOR UPDATE`, keyset, mapping constraint | transaksi sendiri, role, transisi status bisnis |
+| `usecase` | validasi (`validator`), `Begin/Commit/Rollback`, idempotensi, permission bisnis, koordinasi repository, panggil gateway setelah commit | `fiber.Ctx`, SQL mentah di luar repository |
+| `delivery/http` | parse body/query, ambil actor dari middleware, panggil usecase, tulis response problem+json | hitung total, akses repository/GORM langsung |
+| `delivery/job` | ambil job outbox, panggil usecase | aturan bisnis |
+| `gateway` | Sheets, Drive, Telegram, filesystem media, backup | dipanggil sebelum commit, ubah fakta transaksi |
+| `config` | viper, logger, DB, Fiber, validator, `Bootstrap` wiring | aturan bisnis |
+| `cmd` | membuat config lalu `Bootstrap`, lifecycle, graceful shutdown | logika lain |
 
-#### 3.1.4 Ownership dan komunikasi modul
+Dependensi satu arah: `delivery → usecase → repository/gateway → entity`; `model` dipakai delivery dan usecase. `entity` dan `model` tidak mengimpor `usecase`/`delivery`.
 
-- Access memiliki user, credential, staff session, device, role.
-- Catalog memiliki kategori, menu, pilihan, media relation, availability.
-- Session memiliki opening, stop orders, closing, cash count reference.
-- Order memiliki order, item snapshot, checkout window, queue ticket.
-- Payment memiliki claim, payment, verification, allocation.
-- Fulfillment memiliki requirement, production, delivery.
-- Cash memiliki account, ledger, transfer, count.
-- Refund/correction memiliki hak refund, disbursement, dan record koreksi.
-- Print memiliki intent serta audit attempt. Bluetooth tetap milik Android.
-- Sync memiliki processed action, conflict, change log, cursor.
-- Operations memiliki job ekspor, backup, media processing, alert.
+#### 3.1.4 Pola wajib (sama dengan acuan)
 
-Contoh lintas modul: `VerifyQRIS` berada di application payment. Use case memanggil rule payment, mengunci order melalui port, menyimpan payment, meminta order memberi antrean, menulis change/audit, lalu commit satu transaksi. Handler tidak memanggil repository payment dan order sendiri-sendiri.
+- Constructor `NewXxx(deps...)` mengembalikan pointer struct konkret. Tidak ada interface kecuali di boundary gateway yang butuh fake test.
+- `config.Bootstrap(&BootstrapConfig{DB, App, Log, Validate, Config, ...})` satu-satunya wiring repository → usecase → controller → middleware → `RouteConfig.Setup()`.
+- Usecase memegang `DB *gorm.DB`, membuka `tx := DB.WithContext(ctx).Begin(); defer tx.Rollback()`, lalu meneruskan `tx` ke repository.
+- Repository generik `Repository[T]` (Create, Update, Delete, CountById, FindById) disematkan di repository per fitur; query khusus ditambah di file fitur.
+- Error ke delivery berupa `*fiber.Error` atau error domain yang dipetakan satu kali oleh error handler Fiber ke problem+json (kontrak §7.1 tetap).
+- Satu mutasi lintas fitur dikoordinasikan satu usecase dan satu transaksi. Contoh `VerifyQRIS` ada di `payment_usecase.go`, memanggil repository payment, order, cash, change log dalam satu `tx`.
 
-#### 3.1.5 Composition root dan pengujian
+#### 3.1.5 Kepemilikan fitur
 
-- `cmd/server/main.go` menjadi satu-satunya wiring HTTP, application service, PostgreSQL repository, clock, ID generator, serta publisher.
-- `cmd/worker/main.go` me-wire outbox repository dan adapter eksternal.
-- Domain diuji tanpa DB.
-- Application diuji memakai fake port kecil, bukan mock HTTP.
-- PostgreSQL diuji sebagai integration test dengan migration nyata.
-- Handler diuji sebagai contract/transport test memakai application fake atau server integration.
-- Tidak membuat interface untuk satu fungsi internal. Interface dibuat pada boundary I/O atau ketika test membutuhkan substitusi.
+Ownership data per fitur tidak berubah (Access: user/credential/session/device; Catalog; Session; Order; Payment; Fulfillment; Cash; Refund/correction; Print; Sync; Operations). Usecase fitur lain hanya dipanggil lewat usecase pemilik atau repository dengan `tx` yang sama dalam satu mutasi; handler tidak memanggil dua repository.
+
+#### 3.1.6 Dampak stack
+
+| Aspek | Sebelum | Sesudah | Risiko dan mitigasi |
+|---|---|---|---|
+| HTTP | `net/http` mux | Fiber v2 (fasthttp) | SSE, gzip selektif, body limit, `httptest` diganti `app.Test`; contract test API wajib lulus tanpa perubahan assert |
+| DB | pgx langsung + SQL tulis tangan | GORM + `gorm.io/driver/postgres` (pgx) | N+1 dan SQL tidak sengaja; query panas tetap `Raw/Clauses` dengan EXPLAIN sama; `FOR UPDATE` lewat `clause.Locking`; keyset dan indeks tidak berubah |
+| Log | `slog` | logrus | Field log dan redaksi rahasia dipertahankan |
+| Config | env + `config.Load` | viper + `config.json` + env override | Rahasia tetap dari env, bukan berkas |
+| Validasi | manual | `go-playground/validator` | Aturan rune/`char_length`/kontrol karakter tetap dicek di usecase bila validator tidak cukup |
+
+Biaya: dependensi baru (fiber, gorm, logrus, viper, validator) menambah ukuran binary dan permukaan keamanan; pin versi dan jalankan `govulncheck`. Performa jalur panas (polling katalog, sync pull, order) wajib diukur ulang dan tidak boleh lebih buruk dari baseline NFR.
+
+#### 3.1.7 Pengujian
+
+- Entity/converter/aturan murni: unit test tanpa DB.
+- Usecase dan repository: integration test dengan PostgreSQL nyata (`thekujie_test`), karena usecase memegang `*gorm.DB`.
+- Controller/route: contract test lewat `app.Test` dengan Bootstrap penuh, termasuk body yang sama persis dengan client Android dan web.
+- `test/` berisi helper bersama dan skenario black-box; unit test kecil boleh tetap sebelah file.
+
+#### 3.1.8 Keputusan terbuka (rekomendasi dipakai bila tidak dijawab)
+
+1. Gateway eksternal: folder `gateway/` per integrasi (rekomendasi) vs `gateway/messaging` meniru acuan harfiah.
+2. Migrasi: pertahankan runner checksum sendiri di `config/migrate.go` dengan SQL pindah ke `db/migrations` (rekomendasi, migrasi 0001..0016 sudah terapan dan tidak boleh diedit) vs ganti ke golang-migrate CLI (butuh rekonsiliasi tabel versi).
+3. Test: unit test tetap sebelah file, integration pindah ke `test/` (rekomendasi) vs semua ke `test/`.
+4. Nama binary: `cmd/web` (rekomendasi, sama dengan acuan) memerlukan update Makefile, ops/systemd, DEPLOY, dan skrip `dev-db`.
 
 ### 3.2 Web Preact
 
@@ -1077,6 +1058,7 @@ Urutan ini mendahulukan risiko data dan keamanan sebelum visual karena UI baru t
 ## 19. Pilihan teknis yang dikunci bila dokumen disetujui
 
 - PostgreSQL menjadi runtime produksi; JSON hanya sumber migrasi sementara.
+- Backend Go memakai arsitektur acuan `golang-clean-architecture` dengan Fiber, GORM, logrus, viper, validator (§3.1).
 - Preact tanpa router/global-state/schema library baru.
 - Android XML View dalam satu shell Activity, tanpa Fragment/Compose/Retrofit/DI.
 - `HttpURLConnection`, parser manual typed, Room, Android Keystore, Bluetooth RFCOMM native.
@@ -1095,3 +1077,4 @@ Setelah tech spec disetujui, `tasks.md` ditulis ulang menjadi task implementasi 
 - 11 November 2026: tambah 7.5 untuk FR120 sampai FR124 (QR meja, notifikasi lokal, identitas pesanan kasir, gambar QRIS, template struk).
 - 6 November 2026: arsitektur backend, web, dan Android diperjelas dengan diagram alur, struktur folder target, tanggung jawab layer, ownership state, alur use case, batas dependensi, pengujian, serta aturan review.
 - 6 November 2026: draf pertama dari product spec, features, keputusan system design/database/API vault, audit kode backend, web, Android, serta operasi aktual.
+- 24 November 2026: §3.1 backend diganti ke arsitektur acuan `golang-clean-architecture` (delivery/usecase/repository/entity/model, Fiber, GORM, logrus, viper, validator); disetujui Wildan.

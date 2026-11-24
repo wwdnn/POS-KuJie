@@ -601,6 +601,97 @@ Acuan: tech-spec 7.5. Dependensi bersama: T020, T023, T057, T059. Urutan: T090, 
 - Rollback: kembalikan fallback env bila gambar QRIS belum diunggah di produksi.
 - Status (14 Nov 2026): **Sebagian.** Acceptance server FR120..FR123 ada dan lulus (`TestM8Acceptance*`, `TestQRIS*` pada `thekujie_test`); jalur admin unggah `POST /staff/settings/qris` ada. Fallback env `QRIS_IMAGE_FILE` tetap: tabel `qris_settings` di dev 0 baris, produksi tidak diketahui. Belum: E2E admin vs kasir lewat UI, bukti Android. Opsi pensiun: `ops/DRILL-REPORT.md` bagian 5.
 
+## 10c. Milestone M9, rombak backend ke arsitektur acuan
+
+Status: **Disetujui Wildan, 24 November 2026** (keputusan terbuka §3.1.8 memakai rekomendasi).
+
+Acuan: tech-spec §3.1. Strategi: satu branch `refactor/backend-clean-architecture`, semua fitur pindah. Perilaku, kontrak API, skema, dan migrasi 0001 sampai 0016 tidak berubah. Test kontrak yang ada menjadi pagar: assert tidak boleh dilemahkan.
+
+Aturan khusus M9: tidak ada perubahan perilaku bersama refactor; satu task satu commit; gate penuh `make test` dan `make lint` hijau di akhir tiap task; migrasi yang sudah terapan tidak diedit (checksum).
+
+### T100. Fondasi: dependensi, config, Bootstrap, migrasi
+
+- Area/layer: `config`, `cmd/web`, `db/migrations`.
+- Dependensi: keputusan terbuka tech-spec §3.1.8 dijawab.
+- Pekerjaan: tambah fiber, gorm (+driver postgres), logrus, viper, validator; `viper.go`, `logrus.go`, `gorm.go`, `fiber.go`, `validator.go`, `app.go` (Bootstrap kosong), runner migrasi checksum memakai SQL di `db/migrations`; error handler Fiber ke problem+json; `Repository[T]` generik; `cmd/web/main.go` dengan graceful shutdown.
+- Selesai: `cmd/web` start, `/healthz` 200, migrasi di DB kosong dan DB dev tanpa checksum mismatch.
+- Verifikasi: go vet, test DB migrasi, start nyata terhadap `thekujie_dev` (salinan).
+- Rollback: revert branch; `cmd/server` lama masih ada sampai T109.
+
+### T101. Architecture check baru
+
+- Area/layer: build/lint.
+- Dependensi: T100.
+- Pekerjaan: ubah `scripts/architecture_check.py` dan self-test: `entity`/`model` tidak mengimpor `usecase`/`delivery`/`repository`; `usecase` tidak mengimpor `fiber`; `delivery` tidak mengimpor `repository`/`gorm`; `repository` tidak memanggil `Begin(`; nama file bukan fase.
+- Selesai: contoh pelanggaran gagal, struktur sah lulus.
+- Verifikasi: `make lint`, self-test.
+- Rollback: kembalikan skrip lama.
+
+### T102. Fitur access, useradmin, customersession, operationalsession
+
+- Area/layer: entity, model, converter, repository, usecase, controller, middleware auth/CSRF/rate limit.
+- Dependensi: T100.
+- Pekerjaan: pindahkan ke pola acuan; middleware auth staf, idle timeout, revoke, CSRF, cookie customer tetap setara.
+- Selesai: seluruh test auth, session, CSRF lama lulus di route baru.
+- Verifikasi: `go test -p 1` paket terkait pada `thekujie_test`, curl login 200 dan 401.
+- Rollback: revert commit.
+
+### T103. Fitur catalog, catalogadmin, branding, media, settings
+
+- Dependensi: T102.
+- Pekerjaan: pindahkan; media filesystem ke `gateway/media`; gzip hanya `GET /customer/catalog`, SSE tidak dibuffer.
+- Selesai: test katalog, branding, media, setting lulus; polling tidak memakai kunci baca (`LockSettings`).
+- Verifikasi: test paket, EXPLAIN query katalog sama dengan baseline.
+- Rollback: revert commit.
+
+### T104. Fitur order, customer order, cashsale, payment, dispatch, fulfillment
+
+- Dependensi: T103.
+- Pekerjaan: pindahkan; transaksi tunggal lintas fitur, idempotensi action id, versi optimistik.
+- Selesai: test uang (konservasi payments minus refunds, closing barrier, paper number) lulus tanpa edit assert.
+- Verifikasi: `go test -race -p 1`, test konkurensi satu pemenang.
+- Rollback: revert commit.
+
+### T105. Fitur cash, cashrecap, refund, correction, quarantine, print
+
+- Dependensi: T104.
+- Pekerjaan: pindahkan dengan aturan invariant yang sama.
+- Selesai: test kas, refund, koreksi, print lulus.
+- Verifikasi: test paket, rekonsiliasi saldo drawer dan cafe pada data uji.
+- Rollback: revert commit.
+
+### T106. Fitur sync, outbox, query, stats, action ledger
+
+- Dependensi: T105.
+- Pekerjaan: pindahkan processed action, change log, cursor, SSE signal, keyset query; `delivery/job` untuk outbox.
+- Selesai: test sync, cursor ditolak server, conflict lulus; kontrak Android tidak berubah.
+- Verifikasi: test paket, `LiveServerTest` hanya di emulator, bukan HP.
+- Rollback: revert commit.
+
+### T107. Gateway ops, worker, backup, telemetry, CLI ops
+
+- Dependensi: T106.
+- Pekerjaan: pindahkan `ops` ke `gateway/*`; `cmd/worker` memakai Bootstrap; `cmd/ops` (create-admin, backup, restore) memakai GORM dan config baru; telemetry Prometheus dan alert tetap.
+- Selesai: backup verify, restore faithful, drill lokal lulus.
+- Verifikasi: test backup, `ops/DRILL-REPORT.md` diulang.
+- Rollback: revert commit.
+
+### T108. Contract test penuh dan pengukuran performa
+
+- Dependensi: T107.
+- Pekerjaan: pindahkan test integration ke `test/`; jalankan suite penuh dan soak singkat; ukur ulang jalur panas (katalog, sync pull, create order) dibanding baseline; `govulncheck`.
+- Selesai: tidak ada regresi lebih dari ambang NFR; gate hijau.
+- Verifikasi: `make test`, `make lint`, `go test -race -timeout 30m -p 1 ./...`, angka sebelum dan sesudah di REPORT.
+- Rollback: tahan merge.
+
+### T109. Cutover dan pembersihan
+
+- Dependensi: T108 dan persetujuan Wildan.
+- Pekerjaan: hapus `cmd/server` dan paket lama (`httpapi`, `application`, `postgres`, `domain`, `ops`, `store`); update Makefile, `ops/`, DEPLOY, systemd, skrip dev; update graphify; README dan REPORT server.
+- Selesai: satu jalur runtime, tidak ada kode mati, docs sinkron.
+- Verifikasi: build `cmd/web`, `cmd/worker`, `cmd/ops`; smoke di dev; deploy staging setelah izin.
+- Rollback: tag sebelum penghapusan.
+
 ## 11. Dependency paralel
 
 Setelah M2 kontrak terkait tersedia:
@@ -631,3 +722,4 @@ Implementasi dimulai setelah Wildan menyetujui dokumen ini. Task pertama adalah 
 
 - [x] 15 November 2026: Android V6: Catatan POS 1.3 diperbaiki (ellipsize hint), Bayar/Pembayaran ganda/Kas/Refund/Catat masalah/Grup opsi/Periksa catatan diuji ulang di 1.0 dan 1.3, kontras dihitung, keranjang 1.3 diperbaiki; bukti `apps/android/REPORT.md` bagian Redesign V6.
 - [ ] Android V6 sisa: uji ulang Kategori dan Grup opsi tanpa keyboard 1.0, Catat masalah Antrean 1.0.
+- 24 November 2026: tambah milestone M9 (T100 sampai T109) rombak backend ke arsitektur acuan `golang-clean-architecture`; menunggu persetujuan Wildan.

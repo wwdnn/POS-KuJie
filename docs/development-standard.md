@@ -19,35 +19,41 @@ Acuan arsitektur lengkap: [tech-spec](tech-spec.md), bagian 3.
 
 ## Backend Go
 
+Acuan tunggal: `golang-clean-architecture` (Fiber, GORM, logrus, viper, validator). Detail di tech-spec §3.1.
+
 Struktur target:
 
 ```text
 apps/server/
-  cmd/
-    server/       composition root API
-    worker/       composition root pekerjaan pendukung
+  cmd/web/        composition root API
+  cmd/worker/     composition root outbox
+  cmd/ops/        CLI operasi
+  db/migrations/  SQL migrasi
+  config.json
   internal/
-    domain/       model dan aturan murni per fitur
-    application/  use case dan port
-    httpapi/      adapter masuk REST/SSE
-    postgres/     adapter keluar PostgreSQL dan migration
-    ops/          media, backup, ekspor, alert
-    config/       parsing dan validasi konfigurasi
+    config/       viper, logrus, gorm, fiber, validator, Bootstrap
+    delivery/http/ controller, middleware, route
+    delivery/job/  consumer outbox
+    entity/       struct GORM
+    model/        DTO, event, converter
+    repository/   Repository[T] dan query per fitur
+    usecase/      transaksi, validasi, idempotensi, permission bisnis
+    gateway/      adapter keluar (Sheets, Drive, Telegram, media, backup)
+  test/           integration dan contract test
 ```
-
-`internal/store` (compatibility path JSON) sudah dihapus; PostgreSQL adalah satu-satunya jalur runtime.
 
 ### Rules
 
-- `domain` hanya memakai stdlib yang murni. Dilarang mengimpor `net/http`, SQL driver, `httpapi`, `postgres`, `ops`, atau `store`.
-- `application` mengatur permission bisnis, transaksi, idempotensi, serta koordinasi repository. Dilarang parsing HTTP dan query SQL.
-- `httpapi` menangani auth transport, DTO, validasi bentuk, body limit, dan problem+json. Dilarang menghitung total atau mengubah state lewat map/repository langsung.
-- `postgres` menangani SQL, locking, constraint mapping, transaction runner, serta keyset query. Dilarang menentukan role atau state transition bisnis.
-- `ops` hanya berjalan lewat job setelah commit untuk integrasi yang bukan bagian transaksi utama.
-- `cmd` hanya wiring, config, lifecycle, dan graceful shutdown.
-- Handler bernama `handlers_<fitur>.go`. Use case, domain, dan repository bernama fitur, bukan fase.
-- Satu mutasi lintas modul dikoordinasikan satu application use case dan satu transaksi.
-- Domain test tanpa DB. Application test memakai fake port kecil. PostgreSQL memakai integration test. Handler memakai contract test.
+- Nama file `<fitur>_<layer>.go` (contoh `payment_usecase.go`), nama fitur bukan fase atau task.
+- Arah dependensi: `delivery → usecase → repository/gateway → entity`. `entity` dan `model` tidak mengimpor layer lain.
+- Controller hanya parse, panggil usecase, tulis response. Dilarang akses repository/GORM dan hitung total.
+- Usecase memegang `*gorm.DB`, membuka transaksi, meneruskan `tx` ke repository, memvalidasi dengan `validator`. Dilarang `fiber.Ctx`.
+- Repository menerima `*gorm.DB` dari usecase. Dilarang membuka transaksi sendiri atau menentukan role/transisi bisnis.
+- Gateway hanya dipanggil setelah commit. Tidak mengubah fakta transaksi utama.
+- Wiring hanya di `config.Bootstrap`; `cmd` hanya config, Bootstrap, lifecycle.
+- Satu mutasi lintas fitur = satu usecase = satu transaksi.
+- Interface hanya di boundary gateway yang butuh fake test.
+- Usecase dan repository diuji integration dengan PostgreSQL nyata; controller diuji contract lewat `app.Test`.
 
 ## Web Preact dan TypeScript
 
