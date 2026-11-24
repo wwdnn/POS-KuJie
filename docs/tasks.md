@@ -682,6 +682,7 @@ Aturan khusus M9: tidak ada perubahan perilaku bersama refactor; satu task satu 
 - Selesai: backup verify, restore faithful, drill lokal lulus.
 - Verifikasi: test backup, `ops/DRILL-REPORT.md` diulang.
 - Rollback: revert commit.
+- Status (24 Nov 2026): **Selesai**. Bukti: `apps/server/REPORT.md` bagian T107. Restore ke DB sementara via `cmd/ops` tidak bisa di DB test (role tanpa CREATE DATABASE), diganti `TestRestoreDrill`. Rujukan `cmd/server` di `ops/ubuntu` dicatat untuk T109.
 
 ### T108. Contract test penuh dan pengukuran performa
 
