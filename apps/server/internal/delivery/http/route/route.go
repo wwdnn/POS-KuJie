@@ -18,6 +18,7 @@ type RouteConfig struct {
 	CatalogController            *http.CatalogController
 	BrandingController           *http.BrandingController
 	MediaController              *http.MediaController
+	OrderController              *http.OrderController
 
 	StaffAuth    fiber.Handler // bearer token; sets the actor
 	AdminOnly    fiber.Handler // after StaffAuth: 403 unless admin
@@ -57,6 +58,11 @@ func (c *RouteConfig) SetupStaffRoute() {
 	c.App.Get("/api/v1/staff/settings/receipt-template", c.StaffAuth, c.BrandingController.GetReceiptTemplate)
 	c.App.Put("/api/v1/staff/settings/receipt-template", c.StaffAuth, c.RequireAdmin("Hanya admin dapat mengubah template struk."), c.BrandingController.PutReceiptTemplate)
 	c.App.Get("/api/v1/staff/settings/tickets", c.StaffAuth, c.BrandingController.GetTickets)
+	c.App.Get("/api/v1/staff/orders", c.StaffAuth, c.OrderController.StaffList)
+	c.App.Get("/api/v1/staff/orders/:id/progress", c.StaffAuth, c.OrderController.Progress)
+	c.App.Get("/api/v1/staff/orders/:code", c.StaffAuth, c.OrderController.StaffByCode)
+	c.App.Get("/api/v1/staff/paper-numbers/:code", c.StaffAuth, c.OrderController.PaperNumber)
+	c.App.Get("/api/v1/staff/transactions", c.StaffAuth, c.OrderController.Transactions)
 }
 
 func (c *RouteConfig) SetupAdminRoute() {
@@ -73,4 +79,9 @@ func (c *RouteConfig) SetupAdminRoute() {
 
 func (c *RouteConfig) SetupCustomerRoute() {
 	c.App.Get("/api/v1/customer/csrf-token", c.CustomerAuth, c.CustomerSessionController.CSRFToken)
+	c.App.Post("/api/v1/customer/orders", c.CustomerAuth, c.OrderController.Create)
+	c.App.Get("/api/v1/customer/orders", c.CustomerAuth, c.OrderController.List)
+	c.App.Get("/api/v1/customer/orders/:id", c.CustomerAuth, c.OrderController.Get)
+	c.App.Get("/api/v1/customer/orders/:id/receipt", c.CustomerAuth, c.OrderController.Receipt)
+	c.App.Get("/api/v1/customer/submissions/:id", c.CustomerAuth, c.OrderController.Submission)
 }

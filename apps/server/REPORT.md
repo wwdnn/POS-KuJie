@@ -742,3 +742,57 @@ Query: tidak ada N+1 baru. Baca admin katalog satu query agregat per tabel, `cop
   - Grup opsi: lama 0.343 ms, baru 0.335 ms. Rencana sama (Hash Right Join, shared hit=5).
   - Kategori: 20 baris, seq scan + sort, tidak berarti. Baru tidak lebih lambat, tidak ada perubahan repository. Tidak ada indeks baru (seq scan tepat untuk data sekecil ini).
 - TODO T107: alerts.
+
+## T104 tahap 1 (M9)
+
+### Inventaris route/aksi T104
+| Route lama | Status |
+|---|---|
+| POST /customer/orders | tahap 1: `OrderController.Create` |
+| GET /customer/orders, /orders/{id}, /orders/{id}/receipt, /submissions/{id} | tahap 1: `OrderController.{List,Get,Receipt,Submission}` |
+| GET /staff/orders?status=, /staff/orders/{code}, /staff/paper-numbers/{code}, /staff/transactions, /staff/orders/{id}/progress | tahap 1: `OrderController.{StaffList,StaffByCode,PaperNumber,Transactions,Progress}` |
+| payment-claims, verify-qris, cash/QRIS sale, payment.record_cash, work.*, emergency.match_note | tahap berikutnya |
+| refund/kas | T105 |
+| reserve/sync/events | T106 |
+
+Lapisan: `entity/order_entity.go`, `model/order_model.go`, `model/converter/order_converter.go`, `repository/{order,orderquery}_repository.go`, `usecase/{order,orderquery}_usecase.go`, `delivery/http/order_controller.go`, route + wiring `config/app.go`. `model.FieldError.Detail` diganti `Message` (json `message`, sesuai API lama).
+
+### Perilaku
+- Submit: satu transaksi di `OrderUseCase.Create`; lock sesi operasional lalu sesi customer; guard order belum lunas; replay (Idempotency-Key = order_id, hash keranjang) 200, keranjang beda 409 IDEMPOTENCY_CONFLICT; reprice katalog + `domain`; `order_code_sequence`; `change_log` order.upsert.
+- Order lama tidak insert `work_requirements` (dibuat saat verifikasi) — dipertahankan; kait verifikasi/payment-claim ditangguhkan ke tahap berikutnya, tidak ada panggilan lain di transaksi submit lama yang hilang.
+- Probe `/customer/_probe` dihapus; test CSRF memakai `POST/GET /customer/orders` (valid csrf tanpa Idempotency-Key = 400, GET = 200).
+
+### Pemetaan test lama -> baru (`test/order_test.go`)
+| Lama | Baru |
+|---|---|
+| TestCustomerIdempotencyKey | TestCustomerIdempotencyKey |
+| TestCustomerRetryAndSubmissionLookup | TestCustomerRetryAndSubmissionLookup |
+| TestCustomerConcurrentSameKeyMakesOneOrder, TestOrderRepositorySerializesUnpaidOrderPerCustomerSession | TestCustomerConcurrentSameKeyMakesOneOrder, TestConcurrentDifferentKeysOneUnpaidOrderWins |
+| TestOrderRepositoryCreatesPricedSnapshot, TestCreateOrderPricesAndSnapshotsCatalog | TestOrderPricesAndSnapshotsCatalog |
+| reprice / ordering closed | TestRepriceAndOrderingClosed |
+| TestOrderUsesLiveTakeawayFee | TestOrderUsesLiveTakeawayFee |
+| TestCreateOrderRejectsNonTableServiceType | TestOrderRejectsServiceTypeMismatch |
+| TestOrderRejectsQuantityAndNotesOverLimit | sama |
+| TestCustomerOrderContractParity | sama |
+| TestCustomerOrderValidationMessages | sama |
+| TestCustomerOrderListKeysetSummaryAndReceipt | sama (verifikasi QRIS diganti `markPaid` langsung di DB; verify-qris = tahap berikutnya) |
+| TestCustomerRefundSummaryFollowsRefundState | sama (refund diisi langsung di DB; aksi refund = T105) |
+| TestCustomerReadsCarryCheckoutDeadline | sama |
+| TestQuery* (window akses, cancel reason, opsi) | TestCustomerOrderAccessWindowAndReadback |
+| TestQuerySeparatesOrdersPerCustomerSession | TestCustomerOrderListSeparatesSessions |
+| TestStaffTransactionsListPagesAndFilters | sama (dua penjualan tunai diganti dua order counter terbayar; cash sale = tahap berikutnya) |
+| (staf baca order/code/paper/progress) | TestStaffOrderReads |
+| Test yang butuh payment-claims, verify-qris, cash/QRIS sale, work.*, emergency.match_note, reserve | ditangguhkan tahap berikutnya |
+
+Test lama di internal/httpapi, application, postgres tidak dihapus (T109).
+
+### EXPLAIN (ANALYZE, BUFFERS), thekujie_test, 6000 order seed (transaksi rollback)
+Query lama dan baru identik secara SQL (filter, urutan, keyset sama), indeks sama:
+- Staf aktif `order_status='queued' order by queue_number nulls last, code`: Bitmap Index Scan `orders_status_active_idx`, 600 baris, buffers hit=163, exec 0.200 ms.
+- Customer `customer_session_id=? order by created_at desc, id limit 21`: Index Scan `orders_customer_idx`, buffers hit=23, exec 0.018 ms.
+
+### Bukti curl (cmd/web, PORT=18090, DB test, sudah dimatikan)
+sesi customer 200 -> POST /customer/orders (Idempotency-Key curl-1) 201 -> ulang 200 body identik (P-00039) -> GET /staff/orders?status=awaiting_payment 200, /staff/orders/P-00039 200, GET /customer/orders 200.
+
+### Gate
+gofmt kosong, go vet, go build, `go test -race -count=1 -p 1 ./test/` ok, `go test -count=1 -p 1 ./...` semua ok, `make lint` ok, `git diff --check` bersih.

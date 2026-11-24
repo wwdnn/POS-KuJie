@@ -7,9 +7,9 @@ import (
 
 // FieldError is one entry of the optional errors[] list of a problem body.
 type FieldError struct {
-	Field  string `json:"field"`
-	Code   string `json:"code"`
-	Detail string `json:"detail"`
+	Field   string `json:"field"`
+	Code    string `json:"code"`
+	Message string `json:"message"`
 }
 
 // Problem is the error use cases return; the Fiber error handler renders it

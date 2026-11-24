@@ -60,6 +60,8 @@ func Bootstrap(c *BootstrapConfig) {
 	brandingRepository := repository.NewBrandingRepository()
 	settingsRepository := repository.NewSettingsRepository()
 	mediaRepository := repository.NewMediaRepository()
+	orderRepository := repository.NewOrderRepository()
+	orderQueryRepository := repository.NewOrderQueryRepository()
 	mediaFiles := media.New(c.Config.GetString("media.dir"))
 
 	// use cases
@@ -72,6 +74,8 @@ func Bootstrap(c *BootstrapConfig) {
 	catalogAdminUseCase := usecase.NewCatalogAdminUseCase(catalogAdminRepository)
 	settingsUseCase := usecase.NewSettingsUseCase(c.DB, c.Log, c.Validate, settingsRepository)
 	brandingUseCase := usecase.NewBrandingUseCase(c.DB, c.Log, c.Validate, brandingRepository, mediaRepository, actionRepository, loadEnvQRIS())
+	orderQueryUseCase := usecase.NewOrderQueryUseCase(c.DB, c.Log, c.Validate, orderQueryRepository, brandingUseCase)
+	orderUseCase := usecase.NewOrderUseCase(c.DB, c.Log, c.Validate, orderRepository, orderQueryUseCase)
 	MediaUseCase = usecase.NewMediaUseCase(c.DB, c.Log, c.Validate, mediaFiles, mediaRepository)
 
 	// controllers
@@ -101,6 +105,7 @@ func Bootstrap(c *BootstrapConfig) {
 		CatalogController:            http.NewCatalogController(catalogUseCase, operationalSessionUseCase, settingsUseCase, base, c.Log),
 		BrandingController:           http.NewBrandingController(brandingUseCase, settingsUseCase),
 		MediaController:              http.NewMediaController(MediaUseCase, brandingUseCase, c.Log),
+		OrderController:              http.NewOrderController(orderUseCase, orderQueryUseCase, c.Log),
 		RequireAdmin:                 func(detail string) fiber.Handler { return middleware.RequireRole(detail, "admin") },
 		App:                          c.App,
 		AuthController:               authController,

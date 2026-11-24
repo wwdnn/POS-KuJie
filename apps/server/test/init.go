@@ -21,9 +21,6 @@ import (
 	"github.com/sirupsen/logrus"
 	"github.com/spf13/viper"
 	"github.com/thekujie/server/internal/config"
-	"github.com/thekujie/server/internal/delivery/http/middleware"
-	"github.com/thekujie/server/internal/repository"
-	"github.com/thekujie/server/internal/usecase"
 	"gorm.io/gorm"
 )
 
@@ -52,12 +49,5 @@ func buildApp() *fiber.App {
 	app := config.NewFiber(viperConfig)
 	config.Bootstrap(&config.BootstrapConfig{DB: db, App: app, Log: log, Validate: validate, Config: viperConfig})
 
-	// ponytail: stand-in for a real customer mutation route (orders arrive in T104),
-	// so the CSRF middleware is exercised through HTTP. Delete when T104 lands.
-	customerSessions := usecase.NewCustomerSessionUseCase(db, log, validate, repository.NewCustomerSessionRepository())
-	guard := middleware.NewCustomerAuth(customerSessions)
-	ok := func(c *fiber.Ctx) error { return c.SendStatus(fiber.StatusNoContent) }
-	app.Post("/api/v1/customer/_probe", guard, ok)
-	app.Get("/api/v1/customer/_probe", guard, ok)
 	return app
 }

@@ -137,7 +137,7 @@ func TestCustomerMutationRequiresCSRFTokenAndTrustedOrigin(t *testing.T) {
 	app := customerApp(t)
 	s := openT1(t, app)
 	mutate := func(apply func(*http.Request)) int {
-		res := request(t, app, "POST", "/api/v1/customer/_probe", "", `{}`, withCookie(s, apply)...)
+		res := request(t, app, "POST", "/api/v1/customer/orders", "", `{}`, withCookie(s, apply)...)
 		res.Body.Close()
 		return res.StatusCode
 	}
@@ -156,10 +156,10 @@ func TestCustomerMutationRequiresCSRFTokenAndTrustedOrigin(t *testing.T) {
 	if code := mutate(func(r *http.Request) {
 		r.Header.Set("X-CSRF-Token", s.csrf)
 		r.Header.Set("Sec-Fetch-Site", "same-origin")
-	}); code != 204 {
-		t.Fatalf("same-origin request with valid csrf token must pass the guard, got %d", code)
+	}); code != 400 {
+		t.Fatalf("same-origin request with valid csrf token must pass the guard (then fail the missing Idempotency-Key), got %d", code)
 	}
-	res := request(t, app, "POST", "/api/v1/customer/_probe", "", `{}`)
+	res := request(t, app, "POST", "/api/v1/customer/orders", "", `{}`)
 	res.Body.Close()
 	if res.StatusCode != 401 {
 		t.Fatalf("no cookie = %d want 401", res.StatusCode)
@@ -168,9 +168,9 @@ func TestCustomerMutationRequiresCSRFTokenAndTrustedOrigin(t *testing.T) {
 
 func TestCustomerReadDoesNotRequireCSRFToken(t *testing.T) {
 	app := customerApp(t)
-	res := request(t, app, "GET", "/api/v1/customer/_probe", "", "", withCookie(openT1(t, app))...)
+	res := request(t, app, "GET", "/api/v1/customer/orders", "", "", withCookie(openT1(t, app))...)
 	res.Body.Close()
-	if res.StatusCode != 204 {
+	if res.StatusCode != 200 {
 		t.Fatalf("read must stay available: %d", res.StatusCode)
 	}
 }
