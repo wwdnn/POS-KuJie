@@ -655,6 +655,7 @@ Aturan khusus M9: tidak ada perubahan perilaku bersama refactor; satu task satu 
 - Selesai: test uang (konservasi payments minus refunds, closing barrier, paper number) lulus tanpa edit assert.
 - Verifikasi: `go test -race -p 1`, test konkurensi satu pemenang.
 - Rollback: revert commit.
+- Status (24 Nov 2026): **Selesai** (tahap 1 sampai 3). Bukti: `apps/server/REPORT.md` bagian T104. Test yang bergantung T105/T106 ditunda, alasannya di REPORT.
 
 ### T105. Fitur cash, cashrecap, refund, correction, quarantine, print
 
