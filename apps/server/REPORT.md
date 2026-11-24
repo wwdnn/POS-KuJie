@@ -836,3 +836,45 @@ session 200 -> submit 201 -> payment-claims 200 `awaiting_verification` -> verif
 
 ### Gate
 gofmt kosong, `go vet`, `go build`, `make lint` (architecture boundaries ok), `go test -race -count=1 -p 1 ./test/` ok: 97 PASS, 0 SKIP, 0 FAIL; `go test -count=1 -p 1 ./...` semua ok.
+
+## T104 tahap 3 (M9)
+
+### Cakupan
+| Aksi | Lapisan baru |
+|---|---|
+| work.record_production | `RegisterWorkActions` -> `WorkUseCase.RecordProduction` (lock requirement, cek `expected_version`/overproduksi, record + requirement + publishWork satu tx) |
+| work.record_delivery | `WorkUseCase.RecordDelivery` (lock order queued, lalu requirement; kiriman terakhir + lunas -> order completed, access_until +5 jam, publish order) |
+| work.record_dispatch | `WorkUseCase.RecordDispatch` (lock order, harus queued, requirement grup harus ada, method printed/manual) |
+| emergency.match_note | `WorkUseCase.AddNote` (idempoten pada note id, nomor kertas unik lewat unique index -> `PAPER_NUMBER_USED` 409) |
+
+File baru: `entity/work_entity.go`, `model/work_model.go` (error + `ProblemFromWork`), `repository/work_repository.go`, `usecase/work_usecase.go`, `delivery/http/work_controller.go`, `test/work_test.go`. Diubah: `config/app.go`, `usecase/action_usecase.go` (mapErr), `usecase/payment_usecase.go` (verify-qris), `test/helper_test.go` (truncate work_dispatches, fulfillment_records).
+Urutan lock sama dengan lama: production = requirement; delivery = order lalu requirement; dispatch = order lalu cek requirement; note = baris note (for update) lalu insert.
+Catatan perilaku: lama hanya via sync (outcome conflict/rejected); kini lewat envelope live: konflik versi/overproduksi/belum selesai produksi = 409 VERSION_CONFLICT, dispatch/note tidak valid = 400, nomor kertas = 409 PAPER_NUMBER_USED. `created_at` note kini diisi waktu server bila payload kosong (lama tersimpan 0001-01-01).
+
+### verify-qris vs lama
+Lama = `domain.Order` mentah dari `LockOrder` (tanpa objek `table`, tanpa `customer_label_missing`). Baru memakai `PaymentRepository.LockOrder` yang sama dengan converter, ditambah `order.Table=nil; CustomerLabelMissing=false` agar body identik. Order QRIS konter tidak punya `table` sejak awal. Test: `TestVerifyQRISResponseShape` (`order_id`, `order_status=queued`, `payment_status=verified`, `customer_label`, tanpa `table`, items, queue_number, refunds).
+
+### Pemetaan test lama -> baru (`test/work_test.go`)
+| Lama | Baru |
+|---|---|
+| TestRecordProductionUpdatesRequirementAtomically, TestRecordProductionRejectsOverproduction, TestRecordDeliveryCompletesOrderAfterLastGroup, TestFulfillmentRepositoryCompletesOrderAfterAllGroupsDelivered, TestFulfillmentWritesArePublishedToChangeFeed, TestDispatchRecordsHandoverForQueuedOrder, TestDispatchKeepsEveryReprint | TestWorkProductionDispatchDeliveryCompletesOrder |
+| TestDispatchRejectsUnknownGroupMethodAndOrder, TestDispatchRefusesOrderThatIsNotQueued | TestWorkDispatchRejects |
+| TestFulfillmentRepositorySerializesExpectedVersion | TestWorkConcurrentProductionOneWinner |
+| TestFulfillmentRepositoryCompletesOrderWhenFinalGroupsDeliveredConcurrently (+ dua record_delivery sama bersamaan = satu pemenang) | TestWorkConcurrentDeliveries |
+| TestPaperNumberUnique, TestEmergencyNoteIsIdempotentOnResend, TestEmergencyNoteRejectsEmptyContent (+ match_note ganda bersamaan) | TestEmergencyMatchNote |
+| TestQRISSaleCapabilityFlagStopsNewSalesButKeepsExistingOnes (flag off: QRIS baru 503 CAPABILITY_OFF, cash tetap) | TestQRISFlagOffRejectsNewQRISSaleKeepsCash |
+| TestCashSaleConcurrentSalesGetDistinctQueueNumbers (+ order id sama bersamaan: satu pemenang, satu payment) | TestCashSaleConcurrent |
+
+Beda assert: lama memakai fake repo (unit); baru lewat HTTP+DB nyata (assert hasil sama: versi, status, jumlah record). Bagian lama "existing order verifiable dengan flag off" tercakup di sisi baru karena verify-qris tak dipengaruhi flag.
+Tetap ditunda: ACTION_NOT_OFFLINE (butuh sync offline T106), late-payment + alokasi refund (T105), reserve partial (T106), TestTransferTwoSides, TestPublishOrderCarriesSource (T105).
+
+### Bukti curl (cmd/web PORT=18090, DB test, sudah dimatikan)
+create_qris_sale 200 -> verify-qris 200 (queued/verified) -> record_dispatch 200 -> record_production 200 (completed) -> record_delivery 200 (requirement delivered + order completed) -> replay action_id sama 200 (hasil tersimpan) -> emergency.match_note 200.
+
+### Gate
+gofmt kosong, `go vet ./...`, `go build ./...`, `make lint` (architecture boundaries ok), `go test -race -count=1 -p 1 ./test/` ok: 105 PASS, 0 SKIP, 0 FAIL; `go test -count=1 -p 1 ./...` semua ok.
+
+## Ringkasan T104 utuh
+- Inventaris: seluruh route/aksi T104 terpetakan: order customer + staff reads (tahap 1), claim/verify-qris/create_qris_sale/record_cash_sale/payment.record_cash (tahap 2), work.record_production/dispatch/delivery + emergency.match_note (tahap 3). Tidak ada route T104 tersisa di `internal/httpapi`.
+- Test lama T104 yang belum pindah: ACTION_NOT_OFFLINE (T106 sync offline), late-payment dan alokasi refund, TestTransferTwoSides, TestPublishOrderCarriesSource (T105), reserve partial (T106). Test unit fake-repo lama (application/fulfillment_test.go dst.) dicakup versi HTTP+DB; berkas lama dihapus saat paket lama dibuang.
+- Ketergantungan: T105 menambah method ke `CashRepository/RefundRepository/PaymentUseCase` (signature `tx` tetap); T106 memasang sync offline di atas registry `ActionController` (error work sudah baku di `model.ProblemFromWork`).

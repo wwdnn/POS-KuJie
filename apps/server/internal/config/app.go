@@ -66,6 +66,7 @@ func Bootstrap(c *BootstrapConfig) {
 	refundRepository := repository.NewRefundRepository()
 	cashRepository := repository.NewCashRepository()
 	cashSaleRepository := repository.NewCashSaleRepository()
+	workRepository := repository.NewWorkRepository(orderRepository, paymentRepository)
 	mediaFiles := media.New(c.Config.GetString("media.dir"))
 
 	// use cases
@@ -84,6 +85,7 @@ func Bootstrap(c *BootstrapConfig) {
 	refundUseCase := usecase.NewRefundUseCase(refundRepository)
 	paymentUseCase := usecase.NewPaymentUseCase(c.DB, c.Log, c.Validate, paymentRepository, refundUseCase, orderQueryUseCase)
 	cashSaleUseCase := usecase.NewCashSaleUseCase(orderRepository, paymentRepository, cashSaleRepository, settingsRepository, cashUseCase)
+	workUseCase := usecase.NewWorkUseCase(workRepository)
 	MediaUseCase = usecase.NewMediaUseCase(c.DB, c.Log, c.Validate, mediaFiles, mediaRepository)
 
 	// controllers
@@ -95,6 +97,7 @@ func Bootstrap(c *BootstrapConfig) {
 	base := publicBase(c.Config)
 	actionController := http.NewActionController(actionUseCase, base, c.Log)
 	http.RegisterCatalogActions(actionController, catalogAdminUseCase, brandingUseCase, settingsUseCase)
+	http.RegisterWorkActions(actionController, workUseCase)
 	http.RegisterSaleActions(actionController, cashSaleUseCase, os.Getenv("POS_QRIS_ENABLED") == "false")
 
 	// Photos upload up to 2 MiB, the JSON API stays at 1 MiB (tech-spec 7.1).

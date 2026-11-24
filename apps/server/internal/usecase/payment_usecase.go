@@ -201,6 +201,9 @@ func (c *PaymentUseCase) verify(tx *gorm.DB, cmd VerifyQRISCommand) (out model.V
 			order.Status, order.Version = domain.OrderCompleted, order.Version+1
 		}
 	}
+	// The previous response never carried the table object nor the derived label flag
+	// (its order read did not load them); keep the body shape identical.
+	order.Table, order.CustomerLabelMissing = nil, false
 	out.Order = *order
 	return out, false, nil
 }

@@ -17,7 +17,7 @@ import (
 const testPassword = "secret"
 
 // every data table the access features touch, children first. Later features append theirs.
-const truncateSQL = `truncate processed_actions, refund_disbursements, refunds, payment_verifications, payments, work_requirements, order_item_options, order_items,
+const truncateSQL = `truncate processed_actions, work_dispatches, fulfillment_records, refund_disbursements, refunds, payment_verifications, payments, work_requirements, order_item_options, order_items,
 	orders, emergency_notes, reserve_unavailable_items, change_log, ticket_template, receipt_template, qris_settings, media_objects,
 	menu_option_group_links, menu_options, menu_items, option_groups, work_groups, menu_categories, audit_log, customer_sessions, cafe_tables,
 	operational_sessions, cash_accounts, login_attempts, staff_sessions, staff_users
