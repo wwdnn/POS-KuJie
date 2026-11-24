@@ -54,7 +54,7 @@ func truncateAll(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
 	wipe := func() {
 		if _, err := pool.Exec(context.Background(), `truncate
-			audit_log, outbox_jobs, change_log, processed_actions, print_attempts, print_jobs,
+			audit_log, outbox_jobs, change_log, processed_actions, print_attempts, print_jobs, ticket_template, receipt_template, qris_settings,
 			cash_transfers, cash_counts, cash_ledger_entries, refund_disbursements, refund_items, refunds,
 			work_dispatches, emergency_notes, order_corrections,
 			fulfillment_records, work_requirements, payment_verifications, payments,

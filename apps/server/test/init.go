@@ -39,6 +39,7 @@ func init() {
 	}
 	viperConfig = config.NewViper() // finds ../config.json from apps/server/test
 	log = config.NewLogger(viperConfig)
+	viperConfig.Set("media.dir", os.TempDir()+"/thekujie-test-media")
 	db = config.NewDatabase(viperConfig, log)
 	if err := config.Migrate(db); err != nil {
 		log.Fatalf("migration failed: %v", err)

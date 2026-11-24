@@ -17,7 +17,8 @@ import (
 const testPassword = "secret"
 
 // every data table the access features touch, children first. Later features append theirs.
-const truncateSQL = `truncate audit_log, customer_sessions, cafe_tables,
+const truncateSQL = `truncate processed_actions, change_log, ticket_template, receipt_template, qris_settings, media_objects,
+	menu_option_group_links, menu_options, menu_items, option_groups, work_groups, menu_categories, audit_log, customer_sessions, cafe_tables,
 	operational_sessions, cash_accounts, login_attempts, staff_sessions, staff_users
 	restart identity cascade`
 
@@ -31,6 +32,9 @@ func newApp(t *testing.T) *fiber.App {
 		if err := db.Exec(truncateSQL).Error; err != nil {
 			t.Fatal(err)
 		}
+		// single-row tables: reset, never truncate
+		db.Exec(`update publication_state set position=0`)
+		db.Exec(`update cash_settings set cash_rounding_mode='none', rounding_multiple_rp=0, takeaway_fee_rp=2000, revision=1`)
 	}
 	wipe()
 	t.Cleanup(wipe)

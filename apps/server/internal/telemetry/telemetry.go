@@ -74,6 +74,12 @@ func (w *statusWriter) Flush() {
 }
 func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
+// Observe records one finished request; route must be a pattern, never a raw path.
+func (t *Telemetry) Observe(method, route string, status int, d time.Duration) {
+	t.requests.WithLabelValues(method, route, strconv.Itoa(status/100)+"xx").Inc()
+	t.duration.WithLabelValues(method, route).Observe(d.Seconds())
+}
+
 // Middleware records RED metrics. The label is the mux pattern, never the raw
 // path, so ids and tokens cannot explode cardinality or leak into metrics.
 func (t *Telemetry) Middleware(next http.Handler) http.Handler {

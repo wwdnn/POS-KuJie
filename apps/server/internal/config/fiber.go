@@ -19,7 +19,7 @@ func NewFiber(_ *viper.Viper) *fiber.App {
 		ReadTimeout:    30 * time.Second,
 		WriteTimeout:   60 * time.Second,
 		IdleTimeout:    120 * time.Second,
-		BodyLimit:      1 << 20, // 1 MiB, tech-spec 7.1
+		BodyLimit:      model.MaxMultipartBytes, // JSON routes are held to 1 MiB (tech-spec 7.1) in Bootstrap; photo uploads get 2 MiB
 		ReadBufferSize: 1 << 16,
 	})
 }

@@ -1,14 +1,24 @@
 package config
 
 import (
+	"fmt"
+	nethttp "net/http"
+	"os"
+	"strings"
+	"time"
+
 	"github.com/go-playground/validator/v10"
 	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v2/middleware/compress"
 	"github.com/sirupsen/logrus"
 	"github.com/spf13/viper"
 	"github.com/thekujie/server/internal/delivery/http"
 	"github.com/thekujie/server/internal/delivery/http/middleware"
 	"github.com/thekujie/server/internal/delivery/http/route"
+	"github.com/thekujie/server/internal/gateway/media"
+	"github.com/thekujie/server/internal/model"
 	"github.com/thekujie/server/internal/repository"
+	"github.com/thekujie/server/internal/telemetry"
 	"github.com/thekujie/server/internal/usecase"
 	"gorm.io/gorm"
 )
@@ -44,12 +54,25 @@ func Bootstrap(c *BootstrapConfig) {
 	userAdminRepository := repository.NewUserAdminRepository()
 	customerSessionRepository := repository.NewCustomerSessionRepository()
 	operationalSessionRepository := repository.NewOperationalSessionRepository()
+	actionRepository := repository.NewActionRepository()
+	catalogRepository := repository.NewCatalogRepository()
+	catalogAdminRepository := repository.NewCatalogAdminRepository()
+	brandingRepository := repository.NewBrandingRepository()
+	settingsRepository := repository.NewSettingsRepository()
+	mediaRepository := repository.NewMediaRepository()
+	mediaFiles := media.New(c.Config.GetString("media.dir"))
 
 	// use cases
 	authUseCase := usecase.NewAuthUseCase(c.DB, c.Log, c.Validate, authRepository)
 	userAdminUseCase := usecase.NewUserAdminUseCase(c.DB, c.Log, c.Validate, userAdminRepository, authRepository)
 	customerSessionUseCase := usecase.NewCustomerSessionUseCase(c.DB, c.Log, c.Validate, customerSessionRepository)
 	operationalSessionUseCase := usecase.NewOperationalSessionUseCase(c.DB, c.Log, c.Validate, operationalSessionRepository)
+	actionUseCase := usecase.NewActionUseCase(c.DB, c.Log, c.Validate, actionRepository)
+	catalogUseCase := usecase.NewCatalogUseCase(c.DB, c.Log, c.Validate, catalogRepository)
+	catalogAdminUseCase := usecase.NewCatalogAdminUseCase(catalogAdminRepository)
+	settingsUseCase := usecase.NewSettingsUseCase(c.DB, c.Log, c.Validate, settingsRepository)
+	brandingUseCase := usecase.NewBrandingUseCase(c.DB, c.Log, c.Validate, brandingRepository, mediaRepository, actionRepository, loadEnvQRIS())
+	MediaUseCase = usecase.NewMediaUseCase(c.DB, c.Log, c.Validate, mediaFiles, mediaRepository)
 
 	// controllers
 	authController := http.NewAuthController(authUseCase, c.Log)
@@ -57,7 +80,28 @@ func Bootstrap(c *BootstrapConfig) {
 	customerSessionController := http.NewCustomerSessionController(customerSessionUseCase, c.Log)
 	operationalSessionController := http.NewOperationalSessionController(operationalSessionUseCase, c.Log)
 
+	base := publicBase(c.Config)
+	actionController := http.NewActionController(actionUseCase, base, c.Log)
+	http.RegisterCatalogActions(actionController, catalogAdminUseCase, brandingUseCase, settingsUseCase)
+
+	// Photos upload up to 2 MiB, the JSON API stays at 1 MiB (tech-spec 7.1).
+	c.App.Use(func(ctx *fiber.Ctx) error {
+		if len(ctx.Body()) > 1<<20 && ctx.Path() != "/api/v1/admin/media" && ctx.Path() != "/api/v1/staff/settings/qris" {
+			return fiber.ErrRequestEntityTooLarge
+		}
+		return ctx.Next()
+	})
+	// Only the guest catalog is large JSON; other paths (SSE) must never be buffered.
+	c.App.Use(compress.New(compress.Config{Next: func(ctx *fiber.Ctx) bool {
+		return ctx.Path() != "/api/v1/customer/catalog" || !strings.Contains(ctx.Get(fiber.HeaderAcceptEncoding), "gzip")
+	}}))
+
 	routeConfig := route.RouteConfig{
+		ActionController:             actionController,
+		CatalogController:            http.NewCatalogController(catalogUseCase, operationalSessionUseCase, settingsUseCase, base, c.Log),
+		BrandingController:           http.NewBrandingController(brandingUseCase, settingsUseCase),
+		MediaController:              http.NewMediaController(MediaUseCase, brandingUseCase, c.Log),
+		RequireAdmin:                 func(detail string) fiber.Handler { return middleware.RequireRole(detail, "admin") },
 		App:                          c.App,
 		AuthController:               authController,
 		UserAdminController:          userAdminController,
@@ -68,4 +112,71 @@ func Bootstrap(c *BootstrapConfig) {
 		CustomerAuth:                 middleware.NewCustomerAuth(customerSessionUseCase),
 	}
 	routeConfig.Setup()
+}
+
+// MediaUseCase is exported so cmd/web can run the hourly collector.
+var MediaUseCase *usecase.MediaUseCase
+
+// publicBase is the origin guests open. PUBLIC_BASE_URL wins: a QR is printed and must not
+// depend on the Host header. Unset in production -> "" (qr_url null); in development ->
+// request origin (https only when this connection is TLS; X-Forwarded-Proto is spoofable).
+func publicBase(v *viper.Viper) func(*fiber.Ctx) string {
+	fixed, _ := ParsePublicBase(v.GetString("web.public_base_url"))
+	prod := v.GetString("app.env") == "production"
+	return func(ctx *fiber.Ctx) string {
+		if fixed != "" || prod {
+			return fixed
+		}
+		base, err := ParsePublicBase(ctx.Protocol() + "://" + ctx.Hostname())
+		if err != nil {
+			return ""
+		}
+		return base
+	}
+}
+
+// loadEnvQRIS reads the static QRIS fallback once; nil when unset or unreadable, so the
+// payment page says "ask the cashier" instead of a wrong or missing code.
+func loadEnvQRIS() *model.EnvQRIS {
+	merchant, file := os.Getenv("QRIS_MERCHANT_NAME"), os.Getenv("QRIS_IMAGE_FILE")
+	if merchant == "" || file == "" {
+		return nil
+	}
+	data, err := os.ReadFile(file)
+	if err != nil || len(data) == 0 {
+		return nil
+	}
+	return &model.EnvQRIS{Merchant: merchant, Image: data, Mime: nethttp.DetectContentType(data)}
+}
+
+// Metrics records request metrics by route pattern and serves them on loopback.
+func Metrics(app *fiber.App, port int, log *logrus.Logger) (shutdown func()) {
+	tm := telemetry.New()
+	app.Use(func(ctx *fiber.Ctx) error {
+		start := time.Now()
+		err := ctx.Next()
+		route := "unmatched"
+		if r := ctx.Route(); r != nil && r.Path != "" && r.Path != "/" {
+			route = r.Path
+		}
+		status := ctx.Response().StatusCode()
+		if err != nil {
+			if fe, ok := err.(*fiber.Error); ok {
+				status = fe.Code
+			} else if p, ok := err.(*model.Problem); ok {
+				status = p.Status
+			} else {
+				status = 500
+			}
+		}
+		tm.Observe(ctx.Method(), route, status, time.Since(start))
+		return err
+	})
+	srv := &nethttp.Server{Addr: fmt.Sprintf("127.0.0.1:%d", port), Handler: tm.Handler(), ReadHeaderTimeout: 5 * time.Second}
+	go func() {
+		if err := srv.ListenAndServe(); err != nil && err != nethttp.ErrServerClosed {
+			log.Errorf("metrics server failed: %v", err)
+		}
+	}()
+	return func() { _ = srv.Close() }
 }

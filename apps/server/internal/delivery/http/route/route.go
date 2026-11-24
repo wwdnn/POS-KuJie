@@ -14,10 +14,16 @@ type RouteConfig struct {
 	UserAdminController          *http.UserAdminController
 	CustomerSessionController    *http.CustomerSessionController
 	OperationalSessionController *http.OperationalSessionController
+	ActionController             *http.ActionController
+	CatalogController            *http.CatalogController
+	BrandingController           *http.BrandingController
+	MediaController              *http.MediaController
 
 	StaffAuth    fiber.Handler // bearer token; sets the actor
 	AdminOnly    fiber.Handler // after StaffAuth: 403 unless admin
 	CustomerAuth fiber.Handler // customer cookie + CSRF on mutations
+	// RequireAdmin builds an admin gate with a route specific 403 message.
+	RequireAdmin func(detail string) fiber.Handler
 }
 
 func (c *RouteConfig) Setup() {
@@ -30,6 +36,11 @@ func (c *RouteConfig) Setup() {
 func (c *RouteConfig) SetupGuestRoute() {
 	c.App.Post("/api/v1/staff/auth/login", c.AuthController.Login)
 	c.App.Post("/api/v1/customer/sessions", c.CustomerSessionController.Create)
+	c.App.Get("/api/v1/customer/catalog", c.CatalogController.Catalog)
+	c.App.Get("/api/v1/customer/table-contexts/:token", c.CatalogController.TableContext)
+	c.App.Get("/api/v1/customer/service-status", c.CatalogController.ServiceStatus)
+	c.App.Get("/api/v1/customer/qris-image", c.MediaController.QRISImage)
+	c.App.Get("/media/:id/:file", c.MediaController.Serve)
 }
 
 func (c *RouteConfig) SetupStaffRoute() {
@@ -37,10 +48,24 @@ func (c *RouteConfig) SetupStaffRoute() {
 	c.App.Get("/api/v1/staff/me", c.StaffAuth, c.AuthController.Me)
 	c.App.Get("/api/v1/staff/operational-sessions/current", c.StaffAuth, c.OperationalSessionController.Current)
 	c.App.Get("/api/v1/staff/operational-sessions", c.StaffAuth, c.OperationalSessionController.History)
+	c.App.Post("/api/v1/staff/actions", c.StaffAuth, c.ActionController.Execute)
+	c.App.Get("/api/v1/staff/tables", c.StaffAuth, c.CatalogController.Tables)
+	c.App.Get("/api/v1/staff/settings", c.StaffAuth, c.BrandingController.GetSettings)
+	c.App.Put("/api/v1/staff/settings", c.StaffAuth, c.RequireAdmin("Hanya admin dapat mengubah pengaturan."), c.BrandingController.PutSettings)
+	c.App.Get("/api/v1/staff/settings/qris", c.StaffAuth, c.BrandingController.GetQRIS)
+	c.App.Post("/api/v1/staff/settings/qris", c.StaffAuth, c.RequireAdmin("Hanya admin dapat mengganti gambar QRIS."), c.MediaController.PostQRIS)
+	c.App.Get("/api/v1/staff/settings/receipt-template", c.StaffAuth, c.BrandingController.GetReceiptTemplate)
+	c.App.Put("/api/v1/staff/settings/receipt-template", c.StaffAuth, c.RequireAdmin("Hanya admin dapat mengubah template struk."), c.BrandingController.PutReceiptTemplate)
+	c.App.Get("/api/v1/staff/settings/tickets", c.StaffAuth, c.BrandingController.GetTickets)
 }
 
 func (c *RouteConfig) SetupAdminRoute() {
 	c.App.Get("/api/v1/admin/users", c.StaffAuth, c.AdminOnly, c.UserAdminController.List)
+	c.App.Get("/api/v1/admin/catalog/categories", c.StaffAuth, c.AdminOnly, c.CatalogController.AdminCategories)
+	c.App.Get("/api/v1/admin/catalog/work-groups", c.StaffAuth, c.AdminOnly, c.CatalogController.AdminWorkGroups)
+	c.App.Get("/api/v1/admin/catalog/menu-items", c.StaffAuth, c.AdminOnly, c.CatalogController.AdminMenuItems)
+	c.App.Get("/api/v1/admin/catalog/option-groups", c.StaffAuth, c.AdminOnly, c.CatalogController.AdminOptionGroups)
+	c.App.Post("/api/v1/admin/media", c.StaffAuth, c.RequireAdmin("Hanya admin dapat mengunggah foto."), c.MediaController.Upload)
 	c.App.Post("/api/v1/admin/users", c.StaffAuth, c.AdminOnly, c.UserAdminController.Create)
 	c.App.Patch("/api/v1/admin/users/:user_id", c.StaffAuth, c.AdminOnly, c.UserAdminController.Update)
 	c.App.Post("/api/v1/admin/users/:user_id/reset-password", c.StaffAuth, c.AdminOnly, c.UserAdminController.ResetPassword)
