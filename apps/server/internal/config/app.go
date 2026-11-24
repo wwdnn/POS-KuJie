@@ -86,6 +86,9 @@ func Bootstrap(c *BootstrapConfig) {
 	paymentUseCase := usecase.NewPaymentUseCase(c.DB, c.Log, c.Validate, paymentRepository, refundUseCase, orderQueryUseCase)
 	cashSaleUseCase := usecase.NewCashSaleUseCase(orderRepository, paymentRepository, cashSaleRepository, settingsRepository, cashUseCase)
 	workUseCase := usecase.NewWorkUseCase(workRepository)
+	correctionUseCase := usecase.NewCorrectionUseCase(c.DB, c.Log, repository.NewCorrectionRepository(orderRepository), paymentRepository, refundUseCase)
+	printUseCase := usecase.NewPrintUseCase(c.DB, c.Log, repository.NewPrintRepository())
+	quarantineUseCase := usecase.NewQuarantineUseCase(c.DB, c.Log, repository.NewQuarantineRepository())
 	MediaUseCase = usecase.NewMediaUseCase(c.DB, c.Log, c.Validate, mediaFiles, mediaRepository)
 
 	// controllers
@@ -99,6 +102,8 @@ func Bootstrap(c *BootstrapConfig) {
 	http.RegisterCatalogActions(actionController, catalogAdminUseCase, brandingUseCase, settingsUseCase)
 	http.RegisterWorkActions(actionController, workUseCase)
 	http.RegisterCashActions(actionController, cashUseCase)
+	http.RegisterPrintActions(actionController, printUseCase, os.Getenv("PRINT_AUDIT_ENABLED") == "false")
+	http.RegisterQuarantineActions(actionController, quarantineUseCase)
 	http.RegisterSaleActions(actionController, cashSaleUseCase, os.Getenv("POS_QRIS_ENABLED") == "false")
 
 	// Photos upload up to 2 MiB, the JSON API stays at 1 MiB (tech-spec 7.1).
@@ -122,6 +127,9 @@ func Bootstrap(c *BootstrapConfig) {
 		PaymentController:            http.NewPaymentController(paymentUseCase, c.Log),
 		CashController:               http.NewCashController(cashUseCase, operationalSessionUseCase, orderQueryUseCase, c.Log),
 		RefundController:             http.NewRefundController(refundUseCase, c.Log),
+		CorrectionController:         http.NewCorrectionController(correctionUseCase),
+		PrintController:              http.NewPrintController(printUseCase),
+		QuarantineController:         http.NewQuarantineController(quarantineUseCase),
 		RequireAdmin:                 func(detail string) fiber.Handler { return middleware.RequireRole(detail, "admin") },
 		App:                          c.App,
 		AuthController:               authController,

@@ -455,12 +455,22 @@ func TestLatePaymentSecondRefundCoversNewMoneyOnly(t *testing.T) {
 	}
 }
 
-// lama: TestNotFoundCancelThenLatePayment (late-payment part; mark/cancel-not-found are T105 stage 2, state seeded by SQL)
+// lama: TestNotFoundCancelThenLatePayment (claim, mark-not-found, cancel-not-found and late payment, real path)
 func TestLatePaymentOnNotFoundOrderKeepsOrderCancelled(t *testing.T) {
 	app, _, cashier := cashApp(t)
-	act(t, app, cashier, "a1", "order.create_qris_sale", qrisSale("nf", qrisSaleTotal, "A"))
-	exec(t, `update orders set order_status='cancelled', payment_status='not_found' where id='nf'`)
-	if code, b := do(t, app, "POST", "/api/v1/staff/orders/nf/late-payment", cashier, `{"provider_reference":"LATE-1","amount_rp":22000}`); code != 200 {
+	s := openT1(t, app)
+	submit(t, app, s, "nf")
+	if code, _ := claim(t, app, s, "nf"); code != 200 {
+		t.Fatalf("claim = %d", code)
+	}
+	if code, b := do(t, app, "POST", "/api/v1/staff/orders/nf/mark-not-found", cashier, ""); code != 200 {
+		t.Fatalf("mark = %d %s", code, b)
+	}
+	submit(t, app, s, "nf2") // a not-found order does not block a new one
+	if code, b := do(t, app, "POST", "/api/v1/staff/orders/nf/cancel-not-found", cashier, `{"reason":"pelanggan tidak bisa tunjukkan bukti"}`); code != 200 {
+		t.Fatalf("cancel = %d %s", code, b)
+	}
+	if code, b := do(t, app, "POST", "/api/v1/staff/orders/nf/late-payment", cashier, fmt.Sprintf(`{"provider_reference":"LATE-1","amount_rp":%d}`, menuPrice)); code != 200 {
 		t.Fatalf("late: %d %s", code, b)
 	}
 	if code, _ := do(t, app, "POST", "/api/v1/staff/orders/nf/late-payment", cashier, `{"provider_reference":"LATE-2","amount_rp":0}`); code != 400 {

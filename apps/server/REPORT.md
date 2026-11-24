@@ -925,3 +925,37 @@ payments 156.000 (cash 52.000 + 2 x QRIS 52.000) - refunds 52.000 = 104.000 = du
 ### Gate
 gofmt kosong, `go vet ./...`, `go build ./...`, `make lint` (architecture boundaries ok), `make test`, `git diff --check` bersih. `go test -race -count=1 -p 1 -v ./test/`: 120 PASS, 0 SKIP, 0 FAIL. `go test -count=1 -p 1 ./...`: semua paket ok.
 Catatan: saldo akun dihitung dari ledger (tidak ada kolom `balance_rp` di cash_accounts), jadi "saldo == sum ledger" dicek lewat API vs query ledger.
+
+## T105 tahap 2 (M9): correction, mark/cancel-not-found, print, quarantine
+
+File baru: `model/{correction,print,quarantine}_model.go`, `usecase/{correction,print,quarantine}_usecase.go`, `repository/{correction,print}_repository.go`, `delivery/http/{correction,print,quarantine}_controller.go`, `test/{correction,print,quarantine}_test.go`. Diubah: `route/route.go`, `config/app.go`, `usecase/action_usecase.go` (map problem print/quarantine), `repository/quarantine_repository.go` (komentar), `test/helper_test.go` (truncate + 4 tabel), `test/cash_test.go` (seed SQL not-found diganti jalur asli).
+
+| Route / aksi | Controller | Usecase |
+|---|---|---|
+| POST staff/orders/:id/mark-not-found | CorrectionController.MarkNotFound | MarkPaymentNotFound |
+| POST staff/orders/:id/cancel-not-found | CancelNotFound | Cancel |
+| POST staff/orders/:id/corrections (admin) | Add | Add (cheaper -> refund terutang, satu tx) |
+| GET staff/orders/:id/corrections | List | ForOrder |
+| GET staff/orders/:id/print-jobs | PrintController.ForOrder | PrintUseCase.ForOrder |
+| aksi print.record_job / print.record_attempt | RegisterPrintActions | RecordJob / RecordAttempt (tx dari registry) |
+| GET staff/sync/quarantine (admin) | QuarantineController.List | List (keyset) |
+| aksi sync.resolve_quarantine (admin) | RegisterQuarantineActions | Resolve |
+
+Urutan lock sama dengan lama: baris order dulu, lalu refunds. Koreksi tak refund melebihi bayar (diuji 8 paralel: 4 sukses, 4 ditolak, sum refund = 52000).
+
+Pemetaan test lama -> baru (grep Test* nyata):
+- TestMarkPaymentNotFoundKeepsOrderAliveWithAccessWindow, ...RefusesOrderNotUnderReview -> `TestMarkNotFoundKeepsOrderAliveAndRefusesOtherStates`
+- TestCancelRequiresPaymentMarkedNotFoundAndAReason -> `TestCancelRequiresMarkedNotFoundAndAReason` (assert "cancel kedua" dibuang: lama tidak memeriksanya; cek ulang jika perlu)
+- TestNotFoundCancelThenLatePayment -> `TestLatePaymentOnNotFoundOrderKeepsOrderCancelled` (di cash_test, seed SQL diganti jalur asli)
+- TestCorrectionAdminOnly, TestCheaperReplacementCreatesTheRefundItOwes -> `TestCorrectionAdminOnlyAndCheaperReplacementCreatesRefund`
+- TestCorrectionRejectsBadShapes..., TestPricierReplacementRejectsUnpaidOrder -> `TestCorrectionRejectsBadShapesAndUnpaidOrders`
+- TestPricierReplacementBillsDifferenceOnSameOrder -> idem nama
+- TestConcurrentCorrectionsNeverRefundMoreThanPaid -> idem nama
+- Print (lifecycle, resend, validation, manual/reprint, test-print, access, concurrent) -> `test/print_test.go`
+- Quarantine list/resolve -> `TestQuarantineListAndAdminResolves` (baris karantina diseed SQL; pengarsipan dari sync push ada di T106)
+
+Bukti curl nyata `cmd/web` PORT=18090 (DB test): sale+verify -> koreksi kasir 403 -> cheaper 201 -> refund pending_return 5000 -> pricier 201 -> print job j1 200, replay j1 200 (satu baris), reprint j2 (original j1) 200 -> riwayat 2 job -> quarantine list 200. Server dimatikan.
+
+Belum pindah / tergantung: pengarsipan karantina saat sync push (T106), print tidak memicu outbox (tak ada kait di lama; tak perlu), AllocateRefund lama (TestAllocateRefundSpendsLatePaymentOnNewOrder) sudah pindah di tahap 1. Capability flag print-off (`PRINT_AUDIT_ENABLED=false`) di-wire tapi tidak diuji di test baru.
+
+Gate: gofmt kosong, go vet, go build, `go test -count=1 -p 1 ./...` ok semua paket, `go test -race -count=1 -p 1 ./test/` ok (134 PASS, SKIP=0 FAIL=0), make lint ok, make test exit 0, git diff --check bersih. Catatan: satu run `make test` awal gagal sekali di ./test (flaky, tak terulang 5 run berikutnya; penyebab tak teridentifikasi).

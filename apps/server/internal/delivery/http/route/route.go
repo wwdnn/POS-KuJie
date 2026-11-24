@@ -22,6 +22,9 @@ type RouteConfig struct {
 	PaymentController            *http.PaymentController
 	CashController               *http.CashController
 	RefundController             *http.RefundController
+	CorrectionController         *http.CorrectionController
+	PrintController              *http.PrintController
+	QuarantineController         *http.QuarantineController
 
 	StaffAuth    fiber.Handler // bearer token; sets the actor
 	AdminOnly    fiber.Handler // after StaffAuth: 403 unless admin
@@ -72,6 +75,12 @@ func (c *RouteConfig) SetupStaffRoute() {
 	c.App.Get("/api/v1/staff/orders/:id/refunds", c.StaffAuth, c.RefundController.ForOrder)
 	c.App.Post("/api/v1/staff/refunds/:refund_id/complete", c.StaffAuth, c.RefundController.Complete)
 	c.App.Post("/api/v1/staff/refunds/:refund_id/allocate", c.StaffAuth, c.RefundController.Allocate)
+	c.App.Post("/api/v1/staff/orders/:id/mark-not-found", c.StaffAuth, c.CorrectionController.MarkNotFound)
+	c.App.Post("/api/v1/staff/orders/:id/cancel-not-found", c.StaffAuth, c.CorrectionController.CancelNotFound)
+	c.App.Post("/api/v1/staff/orders/:id/corrections", c.StaffAuth, c.RequireAdmin("Hanya admin dapat membuat koreksi."), c.CorrectionController.Add)
+	c.App.Get("/api/v1/staff/orders/:id/corrections", c.StaffAuth, c.CorrectionController.List)
+	c.App.Get("/api/v1/staff/orders/:id/print-jobs", c.StaffAuth, c.PrintController.ForOrder)
+	c.App.Get("/api/v1/staff/sync/quarantine", c.StaffAuth, c.RequireAdmin("Hanya admin."), c.QuarantineController.List)
 	c.App.Get("/api/v1/staff/cash-accounts", c.StaffAuth, c.CashController.Accounts)
 	c.App.Get("/api/v1/staff/cash-movements", c.StaffAuth, c.CashController.Movements)
 	c.App.Post("/api/v1/staff/cash-movements", c.StaffAuth, c.CashController.CreateMovement)
