@@ -29,6 +29,7 @@ type RouteConfig struct {
 	QuarantineController         *http.QuarantineController
 	EventController              *http.EventController
 	SessionReportController      *http.SessionReportController
+	OperationsController         *http.OperationsController
 
 	StaffAuth    fiber.Handler // bearer token; sets the actor
 	AdminOnly    fiber.Handler // after StaffAuth: 403 unless admin
@@ -38,6 +39,7 @@ type RouteConfig struct {
 }
 
 func (c *RouteConfig) Setup() {
+	c.App.Get("/readyz", c.OperationsController.Ready)
 	c.SetupGuestRoute()
 	c.SetupStaffRoute()
 	c.SetupAdminRoute()
@@ -108,6 +110,8 @@ func (c *RouteConfig) SetupAdminRoute() {
 	c.App.Get("/api/v1/admin/catalog/menu-items", c.StaffAuth, c.AdminOnly, c.CatalogController.AdminMenuItems)
 	c.App.Get("/api/v1/admin/catalog/option-groups", c.StaffAuth, c.AdminOnly, c.CatalogController.AdminOptionGroups)
 	c.App.Post("/api/v1/admin/sessions/:session_id/export", c.StaffAuth, c.RequireAdmin("Hanya admin dapat mengekspor sesi."), c.SessionReportController.Export)
+	c.App.Post("/api/v1/admin/backups", c.StaffAuth, c.RequireAdmin("Hanya admin dapat menjalankan backup."), c.OperationsController.Backup)
+	c.App.Get("/api/v1/admin/operations/status", c.StaffAuth, c.RequireAdmin("Hanya admin dapat melihat rincian operasi."), c.OperationsController.Status)
 	c.App.Post("/api/v1/admin/media", c.StaffAuth, c.RequireAdmin("Hanya admin dapat mengunggah foto."), c.MediaController.Upload)
 	c.App.Post("/api/v1/admin/users", c.StaffAuth, c.AdminOnly, c.UserAdminController.Create)
 	c.App.Patch("/api/v1/admin/users/:user_id", c.StaffAuth, c.AdminOnly, c.UserAdminController.Update)

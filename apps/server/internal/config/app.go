@@ -16,7 +16,10 @@ import (
 	"github.com/thekujie/server/internal/delivery/http"
 	"github.com/thekujie/server/internal/delivery/http/middleware"
 	"github.com/thekujie/server/internal/delivery/http/route"
+	"github.com/thekujie/server/internal/delivery/job"
 	"github.com/thekujie/server/internal/gateway/media"
+	"github.com/thekujie/server/internal/gateway/sheets"
+	"github.com/thekujie/server/internal/gateway/telegram"
 	"github.com/thekujie/server/internal/model"
 	"github.com/thekujie/server/internal/repository"
 	"github.com/thekujie/server/internal/telemetry"
@@ -95,8 +98,13 @@ func Bootstrap(c *BootstrapConfig) {
 	quarantineUseCase := usecase.NewQuarantineUseCase(c.DB, c.Log, repository.NewQuarantineRepository())
 	syncUseCase := usecase.NewSyncUseCase(c.DB, actionUseCase, syncRepository)
 	sessionReportUseCase := usecase.NewSessionReportUseCase(c.DB, c.Log, c.Validate, repository.NewSessionReportRepository(), cashRepository)
+	OutboxUseCase = usecase.NewOutboxUseCase(c.DB, c.Log, c.Validate, repository.NewOutboxRepository())
+	sheetsGateway := sheets.New(c.Config.GetString("integrations.sheets_url"))
+	telegramGateway := telegram.New(c.Config.GetString("integrations.telegram_url"), c.Config.GetString("integrations.telegram_chat_id"))
 	StatsUseCase = usecase.NewStatsUseCase(c.DB, repository.NewStatsRepository())
 	MediaUseCase = usecase.NewMediaUseCase(c.DB, c.Log, c.Validate, mediaFiles, mediaRepository)
+
+	operationsUseCase := usecase.NewOperationsUseCase(c.DB, c.Log, MediaUseCase, sheetsGateway, telegramGateway)
 
 	// controllers
 	authController := http.NewAuthController(authUseCase, c.Log)
@@ -143,6 +151,7 @@ func Bootstrap(c *BootstrapConfig) {
 		QuarantineController:         http.NewQuarantineController(quarantineUseCase),
 		EventController:              http.NewEventController(syncUseCase),
 		SessionReportController:      http.NewSessionReportController(sessionReportUseCase),
+		OperationsController:         http.NewOperationsController(operationsUseCase),
 		RequireAdmin:                 func(detail string) fiber.Handler { return middleware.RequireRole(detail, "admin") },
 		App:                          c.App,
 		AuthController:               authController,
@@ -158,6 +167,9 @@ func Bootstrap(c *BootstrapConfig) {
 
 // StatsUseCase is exported so cmd/web can feed the Prometheus gauges.
 var StatsUseCase *usecase.StatsUseCase
+
+// OutboxUseCase is exported so cmd/web (alerts) and cmd/worker can queue and lease jobs.
+var OutboxUseCase *usecase.OutboxUseCase
 
 // MediaUseCase is exported so cmd/web can run the hourly collector.
 var MediaUseCase *usecase.MediaUseCase
@@ -223,7 +235,8 @@ func Metrics(app *fiber.App, port int, log *logrus.Logger) (shutdown func()) {
 				status = 500
 			}
 		}
-		tm.Observe(ctx.Method(), route, status, time.Since(start))
+		// Clone: fasthttp reuses these buffers, and the label outlives the request.
+		tm.Observe(strings.Clone(ctx.Method()), strings.Clone(route), status, time.Since(start))
 		return err
 	})
 	srv := &nethttp.Server{Addr: fmt.Sprintf("127.0.0.1:%d", port), Handler: tm.Handler(), ReadHeaderTimeout: 5 * time.Second}
@@ -233,4 +246,25 @@ func Metrics(app *fiber.App, port int, log *logrus.Logger) (shutdown func()) {
 		}
 	}()
 	return func() { _ = srv.Close() }
+}
+
+// NewOutboxWorker wires the outbox worker (cmd/worker): it owns delivery to Sheets and Telegram,
+// retry and backoff, so the web process never waits on either.
+func NewOutboxWorker(db *gorm.DB, log *logrus.Logger, validate *validator.Validate, v *viper.Viper) *job.OutboxWorker {
+	host, _ := os.Hostname()
+	concurrency := v.GetInt("worker.concurrency")
+	if concurrency < 1 {
+		concurrency = 4
+	}
+	return &job.OutboxWorker{
+		UseCase:     usecase.NewOutboxUseCase(db, log, validate, repository.NewOutboxRepository()),
+		Sheets:      sheets.New(v.GetString("integrations.sheets_url")),
+		Telegram:    telegram.New(v.GetString("integrations.telegram_url"), v.GetString("integrations.telegram_chat_id")),
+		Log:         log,
+		ID:          fmt.Sprintf("%s-%d", host, os.Getpid()),
+		Concurrency: concurrency,
+		Lease:       2 * time.Minute,
+		Interval:    2 * time.Second,
+		Now:         time.Now,
+	}
 }

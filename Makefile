@@ -1,7 +1,7 @@
 .PHONY: run test lint
 
 run:
-	cd apps/server && go run ./cmd/server
+	cd apps/server && go run ./cmd/web
 
 test:
 	# -p 1: DB-backed packages share one test database and truncate it.

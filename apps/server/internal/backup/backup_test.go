@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/thekujie/server/internal/postgres"
+	"github.com/thekujie/server/internal/config"
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
 )
 
 const pgBin = "/Library/PostgreSQL/16/bin"
@@ -29,15 +31,28 @@ func drillDB(t *testing.T) (*pgxpool.Pool, string) {
 	if _, err := os.Stat(pgBin + "/pg_dump"); err != nil {
 		t.Skip("pg_dump not installed at " + pgBin)
 	}
-	pool, err := postgres.Open(context.Background(), url)
+	pool, err := pgxpool.New(context.Background(), url)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	if err := postgres.Migrate(context.Background(), pool); err != nil {
+	migrate(t, url)
+	return pool, url
+}
+
+// migrate applies db/migrations through the same runner the apps use (GORM, config.Migrate).
+func migrate(t *testing.T, url string) {
+	t.Helper()
+	gdb, err := gorm.Open(postgres.Open(url), &gorm.Config{})
+	if err != nil {
 		t.Fatal(err)
 	}
-	return pool, url
+	if sqlDB, err := gdb.DB(); err == nil {
+		defer sqlDB.Close()
+	}
+	if err := config.Migrate(gdb); err != nil {
+		t.Fatalf("migration: %v", err)
+	}
 }
 
 func seedMoney(t *testing.T, pool *pgxpool.Pool) {
@@ -122,8 +137,23 @@ func TestBackupRestoreDrillReconcilesAndRearms(t *testing.T) {
 		t.Fatal("finished job was replayed")
 	}
 	// The app must still start on the restored schema.
-	if err := postgres.Migrate(ctx, pool); err != nil {
-		t.Fatalf("migration compatibility: %v", err)
+	migrate(t, url)
+	// The GORM variants (cmd/ops) must read the same snapshot as the pgx ones.
+	gdb, err := gorm.Open(postgres.Open(url), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if viaGorm, err := TakeSnapshotDB(ctx, gdb); err != nil || len(Diff(restored, viaGorm)) != 0 {
+		t.Fatalf("TakeSnapshotDB differs: %v %v", err, Diff(restored, viaGorm))
+	}
+	exec := func(q string) { pool.Exec(ctx, q) }
+	exec(`update outbox_jobs set status='running', locked_by='dead-worker', locked_at=now() where id='j1'`)
+	if _, err := RearmDB(ctx, gdb); err != nil {
+		t.Fatal(err)
+	}
+	pool.QueryRow(ctx, `select status, locked_by from outbox_jobs where id='j1'`).Scan(&status, &by)
+	if status != "pending" || by != nil {
+		t.Fatalf("RearmDB did not release the in-flight job: %s %v", status, by)
 	}
 }
 

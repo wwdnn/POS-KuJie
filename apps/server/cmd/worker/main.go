@@ -4,47 +4,21 @@ import (
 	"context"
 	"os"
 	"os/signal"
-	"strconv"
 	"syscall"
-	"time"
 
-	"github.com/thekujie/server/internal/ops"
-	"github.com/thekujie/server/internal/postgres"
-	"github.com/thekujie/server/internal/telemetry"
+	"github.com/thekujie/server/internal/config"
 )
 
 func main() {
-	logger := telemetry.NewLogger()
-	url := os.Getenv("DATABASE_URL")
-	if url == "" {
-		logger.Error("DATABASE_URL is required")
-		os.Exit(1)
-	}
-	pool, err := postgres.Open(context.Background(), url)
-	if err != nil {
-		logger.Error("database connection failed", "error", err)
-		os.Exit(1)
-	}
-	defer pool.Close()
-	// The server owns migrations; the worker only reads and writes outbox rows.
-	host, _ := os.Hostname()
-	concurrency, _ := strconv.Atoi(os.Getenv("WORKER_CONCURRENCY"))
-	if concurrency < 1 {
-		concurrency = 4
-	}
-	worker := &ops.Worker{
-		Outbox:       postgres.NewServices(pool, nil).Outbox,
-		Integrations: ops.NewIntegrations(os.Getenv("SHEETS_WEBHOOK_URL"), os.Getenv("TELEGRAM_BOT_URL"), os.Getenv("TELEGRAM_CHAT_ID")),
-		Logger:       logger,
-		ID:           host + "-" + strconv.Itoa(os.Getpid()),
-		Concurrency:  concurrency,
-		Lease:        2 * time.Minute,
-		Interval:     2 * time.Second,
-		Now:          time.Now,
-	}
+	viperConfig := config.NewViper()
+	log := config.NewLogger(viperConfig)
+	db := config.NewDatabase(viperConfig, log)
+	// The web process owns migrations; the worker only reads and writes outbox rows.
+	worker := config.NewOutboxWorker(db, log, config.NewValidator(viperConfig), viperConfig)
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	logger.Info("worker starting", "id", worker.ID, "concurrency", concurrency)
+	log.Infof("worker starting: id=%s concurrency=%d", worker.ID, worker.Concurrency)
 	worker.Run(ctx)
-	logger.Info("worker stopped")
+	log.Info("worker stopped")
 }

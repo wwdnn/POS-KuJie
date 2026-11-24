@@ -1030,3 +1030,12 @@ Seq Scan `payments` terjadi di lama dan baru (tak ada indeks `order_id` selain F
 - Tahap 1: `sync/push`, `sync/changes`, progress. Tahap 2: `staff/events`, `staff/history`, `admin/sessions/:id/export`, stats gauge. Semua route T106 punya padanan baru.
 - Test lama belum pindah: yang di atas (T107 / T109), alasan tercatat.
 - Tidak dicek: SSE di balik proxy produksi (buffering nginx), `Last-Event-ID` (lama tidak mendukung).
+
+## T107 (M9)
+Baru: entity/model/converter/repository/usecase `Outbox` (claim FOR UPDATE SKIP LOCKED, lease, backoff 30s-1h, maks 8, Complete/Fail hanya selama lease dipegang), `delivery/job` worker, `gateway/{sheets,telegram}`, `OperationsController` (`GET /readyz`, `GET /api/v1/admin/operations/status`, `POST /api/v1/admin/backups`), `cmd/worker`, `cmd/ops` (GORM; create-admin menyemai drawer+cafe), `internal/backup/gorm.go` (TakeSnapshotDB, RearmDB). Alerts via outbox dari `cmd/web`. Fix: label metrics method/route di-`strings.Clone` (buffer fasthttp rusak: `GETT`, `POS`).
+Pemetaan lama→baru: ops/integrations_test → gateway/{sheets,telegram}/*_test; ops/worker_test + postgres/outbox_test + application/outbox_test → test/{outbox,worker}_test.go + usecase/outbox_usecase_test.go; httpapi readyz/ops/backups → test/operations_test.go; backup/*_test tetap (diadaptasi ke GORM migrate + uji TakeSnapshotDB/RearmDB); telemetry tetap (paket belum dipindah).
+Belum: paket lama (`ops`, `httpapi`, `postgres`, `application`, `cmd/server`) belum dihapus; testnya masih jalan. Hapus di T108/T109.
+Rujukan untuk T109 (tidak diubah): skrip ops/ubuntu & systemd merujuk `cmd/server`/biner server; Makefile `run` sudah ke cmd/web.
+Drill lokal: backup→verify OK (dump 108757 B, schema 16, media tar). Restore ke DB sementara TIDAK bisa: role test tanpa CREATE DATABASE. Gantinya `TestRestoreDrill` di internal/backup (drop schema public, restore, reconcile, rearm) lulus. Detail drill nyata tetap di ops/DRILL-REPORT.md.
+Curl nyata (cmd/web :18090 + cmd/worker, tiruan HTTP :55998): readyz 200; ops/status 200; POST backups admin 501 BACKUP_UNSUPPORTED, tanpa auth 401; export sesi 202 → job `export:sx` done, tiruan menerima Idempotency-Key=sx; alert outbox_backlog → job telegram.alert done, teks diterima tiruan. Semua proses dimatikan.
+Gate: gofmt kosong, vet, build, race `./test/ ./internal/...` ok (465 PASS, 1 SKIP = Soak butuh SOAK_DURATION), `go test ./...` ok, make lint (arsitektur ok), make test ok, git diff --check ok.
