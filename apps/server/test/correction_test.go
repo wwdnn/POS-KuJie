@@ -67,6 +67,13 @@ func TestCancelRequiresMarkedNotFoundAndAReason(t *testing.T) {
 	if n := count(t, `select count(*) from orders where id='o1' and cancel_reason='tamu pergi'`); n != 1 {
 		t.Fatal("cancel reason not stored")
 	}
+	// bug lama: cancel kedua mengembalikan 200 dan menimpa alasan; sekarang 409 dan alasan pertama tetap
+	if code, _ := cancel(`{"reason":"alasan lain"}`); code != 409 {
+		t.Fatalf("second cancel = %d", code)
+	}
+	if n := count(t, `select count(*) from orders where id='o1' and cancel_reason='tamu pergi'`); n != 1 {
+		t.Fatal("second cancel overwrote the reason")
+	}
 	if code, _ := do(t, app, "POST", "/api/v1/staff/orders/ghost/cancel-not-found", cashier, `{"reason":"x"}`); code != 404 {
 		t.Fatalf("cancel ghost = %d", code)
 	}

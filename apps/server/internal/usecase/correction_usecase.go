@@ -74,7 +74,7 @@ func (c *CorrectionUseCase) Cancel(ctx context.Context, orderID, reason string, 
 		if err != nil {
 			return err
 		}
-		if order.Payment != domain.PaymentNotFound {
+		if order.Payment != domain.PaymentNotFound || order.Status == domain.OrderCancelled {
 			return model.ErrNotMarkedNotFound
 		}
 		until := now.Add(accessDuration)

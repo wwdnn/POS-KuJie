@@ -72,7 +72,7 @@ func (s *CorrectionService) Cancel(ctx context.Context, orderID, reason string, 
 		if err != nil {
 			return err
 		}
-		if order.Payment != domain.PaymentNotFound {
+		if order.Payment != domain.PaymentNotFound || order.Status == domain.OrderCancelled {
 			return ErrNotMarkedNotFound
 		}
 		version, err := s.repository.CancelOrder(ctx, orderID, reason, now.Add(AccessDuration), order.Version)
