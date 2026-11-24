@@ -182,7 +182,11 @@ Biaya: dependensi baru (fiber, gorm, logrus, viper, validator) menambah ukuran b
 - Controller/route: contract test lewat `app.Test` dengan Bootstrap penuh, termasuk body yang sama persis dengan client Android dan web.
 - `test/` berisi helper bersama dan skenario black-box; unit test kecil boleh tetap sebelah file.
 
-#### 3.1.8 Keputusan terbuka (rekomendasi dipakai bila tidak dijawab)
+#### 3.1.8 Keputusan (24 November 2026)
+
+0. Repository memakai query builder GORM penuh (`Where/Joins/Clauses(clause.Locking, clause.OnConflict)/Scan`), bukan SQL mentah. `Raw/Exec` hanya bila builder tidak bisa mengekspresikan query (CTE, window, `generate_series`, DDL), wajib diberi komentar alasan. Wajib `EXPLAIN` sama dengan baseline untuk query jalur panas. Eksekusi lewat subagent berurutan per kelompok fitur.
+
+Dipakai rekomendasi untuk:
 
 1. Gateway eksternal: folder `gateway/` per integrasi (rekomendasi) vs `gateway/messaging` meniru acuan harfiah.
 2. Migrasi: pertahankan runner checksum sendiri di `config/migrate.go` dengan SQL pindah ke `db/migrations` (rekomendasi, migrasi 0001..0016 sudah terapan dan tidak boleh diedit) vs ganti ke golang-migrate CLI (butuh rekonsiliasi tabel versi).
