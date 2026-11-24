@@ -722,3 +722,23 @@ Query: tidak ada N+1 baru. Baca admin katalog satu query agregat per tabel, `cop
 - Belum di T102 (sengaja): action open/stop/resume/close (T106), closing-check dan close (T105).
 - Penyimpangan: lockout dan idle/absolute dites lewat HTTP dengan timestamp DB digeser; test redaksi log tidak dipindah (server baru tidak menulis token ke log). Kunci cursor dari env `CURSOR_SECRET` (acak per proses bila kosong). Rate limit per-IP di memori proses.
 - Sisa: route probe `/api/v1/customer/_probe` di `test/init.go` dihapus saat route order asli ada (T104).
+
+## T103 (M9) katalog, catalogadmin, settings, branding, media, action
+
+- Alur: route (`delivery/http/route`) → controller (`catalog`, `catalogaction`, `branding`, `media`, `action`) → usecase (`catalog`, `catalogadmin`, `settings`, `branding`, `media`, `action`) → repository (`catalog`, `settings`, `media`, `branding`, `action`) → PostgreSQL. Gateway `gateway/media` memegang file foto.
+- Test lama TIDAK dihapus (aturan M9, dihapus di T109). Semua dipindah ke `test/` dengan assert sama, tanpa perubahan kode baru dan tanpa bug lama baru. Perbedaan: 413 body >limit Fiber ditolak di layer server (`app.Test` mengembalikan error "body size exceeds", helper `multipartPost` memetakannya ke 413); `TestMediaUploadServeAndQRIS` dsb. dari pekerjaan awal T103 tetap.
+- Pemetaan lama → baru (`test/`):
+  - `httpapi/handlers_media_test.go` → `media_test.go`: UploadIsAdminOnlyAndValidated, ServedPubliclyImmutableAndOnlyAsKnownVariants, CatalogCarriesDescriptionOrderAndPhotoURLs, ReplacingAPhotoOrphansTheOldOneAndCollectionHonoursRetention (orphan + retensi), ConcurrentUploadsOfOnePhotoStoreItOnce (upload paralel).
+  - `ops/media_test.go` (store) → `media_test.go`: Prepare{AcceptsJPEGPNGWebP,RejectsHostileInput,StripsMetadata}, TransparentPNG, SamePhotoGetsSameID, WriteIsAtomic, OpenAndRemoveCannotEscape, WritableFails.
+  - `httpapi/handlers_branding_test.go` → `branding_test.go`: TableQR*, TableRegenerate*, LegacyTable*, TableUpsert* (4 tes), QRISSettingAdminUploadAndFallback, QRISEnvIsFallbackOnlyWhileTableEmpty (env `QRIS_IMAGE_FILE`), ReceiptTemplate* (default, peran, validasi, konflik), ReceiptTemplateLogoLimit (batas logo 200 KiB). Bagian lama yang memesan order lewat QRIS menunggu T104 (route order).
+  - `httpapi/handlers_admin_catalog_test.go` → `catalog_admin_test.go`: AdminCatalogMastersListInactiveRowsAndVersions, AdminMastersVersionDrivesUpsertConflict.
+  - `httpapi/handlers_ticket_test.go` → `catalog_admin_test.go`: TicketTemplateBackfillAndAutoRow (backfill migrasi 0014), TicketTemplateUpdate (validasi, audit, change_log, cascade hapus grup). Sync pull menunggu T106: asersi diganti membaca `change_log` langsung.
+  - `postgres/catalog_test.go` → `CatalogSnapshotCarriesOptionGroupsAndRequiredFlag` (via HTTP). `application/catalog_test.go` (fake) tidak dipindah: lapis `application` hilang, dicakup `TestCatalogGzipOnlyOnCatalogPath` dan tes di atas.
+  - `postgres/settings_test.go` → `Settings{StartFromSeededDefaultsAndBumpRevision,ConcurrentUpdatesProduceDistinctRevisions,RejectIncoherentRoundingWithoutChange}`.
+  - `postgres/action_test.go` + `application/action_test.go` → `ActionLedger{StoresResultAndReplaysDuplicateOnce,RollsBackOnApplyError,SerializesConcurrentSameAction}` (duplikat kanonik beda spasi/urutan kunci).
+  - Sudah ada dari commit sebelumnya, tidak diduplikasi: CatalogGzip, ServiceStatusPollTakesNoLock, ActionIdempotencyVersionConflictAndRoles, TableQRRedactedInLedgerButLiveInReply, AdminCatalogListsAndRoles, MediaUploadServeAndQRIS, SettingsReceiptAndTickets.
+- EXPLAIN (ANALYZE, BUFFERS), `thekujie_test`, seed 2000 menu (200 nonaktif), 4000 link opsi, 50 grup, 400 opsi, dalam transaksi lalu rollback (DB bersih, 0 menu tersisa):
+  - Menu (query terberat): lama (`array_agg`) 4.859 ms, baru (`json_agg`) 4.603 ms. Rencana sama: Seq Scan items (filter active) → Hash Right Join links → Sort → GroupAggregate → Sort; shared hit=43.
+  - Grup opsi: lama 0.343 ms, baru 0.335 ms. Rencana sama (Hash Right Join, shared hit=5).
+  - Kategori: 20 baris, seq scan + sort, tidak berarti. Baru tidak lebih lambat, tidak ada perubahan repository. Tidak ada indeks baru (seq scan tepat untuk data sekecil ini).
+- TODO T107: alerts.

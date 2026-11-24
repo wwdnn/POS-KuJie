@@ -646,6 +646,7 @@ Aturan khusus M9: tidak ada perubahan perilaku bersama refactor; satu task satu 
 - Selesai: test katalog, branding, media, setting lulus; polling tidak memakai kunci baca (`LockSettings`).
 - Verifikasi: test paket, EXPLAIN query katalog sama dengan baseline.
 - Rollback: revert commit.
+- Status (24 Nov 2026): **Selesai.** Bukti: `apps/server/REPORT.md` bagian T103. Alerts ditunda ke T107.
 
 ### T104. Fitur order, customer order, cashsale, payment, dispatch, fulfillment
 
