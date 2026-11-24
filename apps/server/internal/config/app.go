@@ -176,7 +176,7 @@ var MediaUseCase *usecase.MediaUseCase
 
 // publicBase is the origin guests open. PUBLIC_BASE_URL wins: a QR is printed and must not
 // depend on the Host header. Unset in production -> "" (qr_url null); in development ->
-// request origin (https only when this connection is TLS; X-Forwarded-Proto is spoofable).
+// request origin (https only when this connection is TLS; ctx.Protocol/Hostname trust X-Forwarded-* by default, so they are not used).
 func publicBase(v *viper.Viper) func(*fiber.Ctx) string {
 	fixed, _ := ParsePublicBase(v.GetString("web.public_base_url"))
 	prod := v.GetString("app.env") == "production"
@@ -184,7 +184,11 @@ func publicBase(v *viper.Viper) func(*fiber.Ctx) string {
 		if fixed != "" || prod {
 			return fixed
 		}
-		base, err := ParsePublicBase(ctx.Protocol() + "://" + ctx.Hostname())
+		scheme := "http"
+		if ctx.Context().IsTLS() {
+			scheme = "https"
+		}
+		base, err := ParsePublicBase(scheme + "://" + string(ctx.Context().Host()))
 		if err != nil {
 			return ""
 		}
