@@ -62,8 +62,10 @@ func (r *PrintRepository) LatestState(tx *gorm.DB, jobID string) (state string, 
 	return state, err
 }
 
+// recorded_at uses clock_timestamp(): now() is the transaction start, so an attempt that
+// waited on the job lock could sort before one that committed first.
 func (r *PrintRepository) SaveAttempt(tx *gorm.DB, a domain.PrintAttempt) error {
-	return tx.Exec(`insert into print_attempts(id,job_id,state,error,reason,recipient,actor_id,occurred_at) values(?,?,?,?,?,?,?,?)`,
+	return tx.Exec(`insert into print_attempts(id,job_id,state,error,reason,recipient,actor_id,occurred_at,recorded_at) values(?,?,?,?,?,?,?,?,clock_timestamp())`,
 		a.ID, a.JobID, a.State, a.Error, a.Reason, a.Recipient, a.ActorID, a.OccurredAt).Error
 }
 

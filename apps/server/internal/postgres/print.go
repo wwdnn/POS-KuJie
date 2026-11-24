@@ -61,8 +61,8 @@ func (r *PrintRepository) LatestState(ctx context.Context, jobID string) (string
 }
 
 func (r *PrintRepository) SaveAttempt(ctx context.Context, a domain.PrintAttempt, actorRole string) error {
-	if _, err := r.transactions.Exec(ctx, `insert into print_attempts(id,job_id,state,error,reason,recipient,actor_id,occurred_at)
-		values($1,$2,$3,$4,$5,$6,$7,$8)`, a.ID, a.JobID, a.State, a.Error, a.Reason, a.Recipient, a.ActorID, a.OccurredAt); err != nil {
+	if _, err := r.transactions.Exec(ctx, `insert into print_attempts(id,job_id,state,error,reason,recipient,actor_id,occurred_at,recorded_at)
+		values($1,$2,$3,$4,$5,$6,$7,$8,clock_timestamp())`, a.ID, a.JobID, a.State, a.Error, a.Reason, a.Recipient, a.ActorID, a.OccurredAt); err != nil {
 		return err
 	}
 	return r.publish(ctx, a.JobID, "print.attempt", a.ActorID, actorRole)
