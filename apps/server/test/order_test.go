@@ -323,13 +323,13 @@ func TestCustomerOrderValidationMessages(t *testing.T) {
 	}
 }
 
-// markPaid stands in for verify-qris (T105): the order becomes paid, queued, with its work requirement.
-func markPaid(t *testing.T, id string, n int) {
+// markPaid pays an order through the real path: payment claim, then cashier verify-qris.
+func markPaid(t *testing.T, app *fiber.App, s custSession, id string) {
 	t.Helper()
-	exec(t, `update orders set order_status='queued',payment_status='verified',paid_rp=total_rp,remaining_due_rp=0,queue_number=? where id=?`, n, id)
-	exec(t, `insert into payments(id,order_id,method,status,amount_rp,provider_reference,claimed_at,verified_at,verified_by,version)
-		select 'pay-'||id,id,'qris','verified',total_rp,'ref-'||id,now(),now(),'cashier',1 from orders where id=?`, id)
-	exec(t, `insert into work_requirements(id,order_id,work_group_id,status,required_quantity,version) values ('wr-'||?,?,'bar','pending',1,1)`, id, id)
+	if code, b := claim(t, app, s, id); code != 200 {
+		t.Fatalf("claim %s = %d %s", id, code, b)
+	}
+	verifyQRIS(t, app, login(t, app, "cashier"), id, "ref-"+id, 0, 200)
 }
 
 // lama: TestCustomerOrderListKeysetSummaryAndReceipt
@@ -346,7 +346,7 @@ func TestCustomerOrderListKeysetSummaryAndReceipt(t *testing.T) {
 				t.Fatalf("receipt before payment: %d %s", code, b)
 			}
 		}
-		markPaid(t, id, i+1)
+		markPaid(t, app, s, id)
 		if i%2 == 1 { // same created_at for two rows: the hard case for a keyset
 			exec(t, `update orders set created_at=(select created_at from orders where id=?) where id=?`, fmt.Sprintf("l%d", i-1), id)
 		}
@@ -415,7 +415,7 @@ func TestCustomerRefundSummaryFollowsRefundState(t *testing.T) {
 	app := orderApp(t)
 	s := openT1(t, app)
 	guest(t, app, s, "POST", "/api/v1/customer/orders", "r1", basket("r1", menuPrice, 1, ""))
-	markPaid(t, "r1", 1)
+	markPaid(t, app, s, "r1")
 	exec(t, `insert into refunds(id,order_id,status,reason,amount_rp,created_by,version) values ('rf1','r1','pending_return','dobel',?,'cashier',1)`, menuPrice)
 	refund := func() (string, float64, float64) {
 		_, b := guest(t, app, s, "GET", "/api/v1/customer/orders/r1", "", "")
@@ -551,7 +551,7 @@ func TestStaffOrderReads(t *testing.T) {
 	cashier := login(t, app, "cashier")
 	s := openT1(t, app)
 	guest(t, app, s, "POST", "/api/v1/customer/orders", "q1", basket("q1", menuPrice, 1, ""))
-	markPaid(t, "q1", 7)
+	markPaid(t, app, s, "q1")
 	code, b := do(t, app, "GET", "/api/v1/staff/orders?status=queued", cashier, "")
 	items := dataOf(t, b)["items"].([]any)
 	if code != 200 || len(items) != 1 || items[0].(map[string]any)["order_id"] != "q1" {

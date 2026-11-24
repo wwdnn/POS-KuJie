@@ -796,3 +796,43 @@ sesi customer 200 -> POST /customer/orders (Idempotency-Key curl-1) 201 -> ulang
 
 ### Gate
 gofmt kosong, go vet, go build, `go test -race -count=1 -p 1 ./test/` ok, `go test -count=1 -p 1 ./...` semua ok, `make lint` ok, `git diff --check` bersih.
+
+## T104 tahap 2 (M9)
+
+### Cakupan
+| Route/aksi | Lapisan baru |
+|---|---|
+| POST /customer/orders/{id}/payment-claims | `PaymentController.Claim` -> `PaymentUseCase.ClaimPaid` (expiry di-commit, lalu dilaporkan 409 PAYMENT_WINDOW_EXPIRED) |
+| POST /staff/orders/{id}/verify-qris | `PaymentController.VerifyQRIS` -> `PaymentUseCase.VerifyQRIS` (referensi unik, expiry counter 15 menit di-commit lalu 409 CHECKOUT_EXPIRED, kelebihan -> refund, work_requirements saat verifikasi, publish order/work) |
+| order.create_qris_sale, order.record_cash_sale, payment.record_cash | `RegisterSaleActions` (registry `ActionController`) -> `CashSaleUseCase.{CreateQRISSale,RecordSale,RecordPayment}` |
+
+File baru: `model/payment_model.go`, `repository/{payment,cashsale,cash,refund}_repository.go`, `usecase/{payment,cashsale,cash,refund}_usecase.go`, `delivery/http/{payment,cashsale}_controller.go`. Diubah: `route.go`, `config/app.go`, `usecase/action_usecase.go` (`ActionInput.ActionID`, pemetaan error pembayaran).
+
+### Kait T105/T106 (signature tetap)
+- `CashRepository.{LockAccount,SaveMovement}`, `CashUseCase.RecordDrawerIn(tx,...)`; `RefundRepository.SaveRefund`, `RefundUseCase.SaveRefund(tx,...)`. T105 hanya menambah method/endpoint. Belum ada: LockAccount-based transfer/closing, AllocateRefund, LatePayment, LinkDoublePayment.
+- Reserve (T106): `PaymentRepository.{LockOrder,SaveOrder,NextQueueNumber,SaveWorkRequirements}` dan `CashSaleUseCase.RecordPayment` menerima `tx`; cabang top-up/reserve sudah ada.
+- Urutan lock sama dengan lama: baris order, lalu baris sesi (nomor antrean); sale: order id cek, sesi, settings, order_code, sesi (antrean), kas.
+- payment_id/movement_id cash = `action_id+"-payment"/"-movement"` (replay action_id sama = hasil tersimpan, tanpa gerak uang kedua).
+- Respons verify-qris memakai `domain.Order` JSON mentah (belum lewat converter view); cek bila klien butuh `table.code`.
+
+### Pemetaan test lama -> baru (`test/payment_test.go`; `markPaid` kini jalur asli claim+verify-qris, assert tetap)
+| Lama | Baru |
+|---|---|
+| TestVerifyQRISStoresPaymentAndQueuesOrderAtomically, TestPaymentRepositoryVerifyQRISCommitsAtomically | TestClaimThenVerifyQueuesOrderWithWork |
+| (claim: expiry, double tap, foreign) | TestClaimThenVerifyQueuesOrderWithWork, TestClaimAfterDeadlineExpiresAndStaysExpired |
+| TestVerifyingQRISSaleQueuesItOnceAndReferenceCannotBeReused, TestVerifyQRISRejectsReferenceOwnedByAnotherOrder, TestPaymentRepositoryVerifyQRISRollsBackReferenceConflict, TestPaymentReferenceUniqueAcrossAccounts | TestVerifyReferenceCannotBeReusedAndQueuedOrderNotVerifiedAgain |
+| TestConcurrentVerifyOfOneQRISSaleAppliesOnce, TestPaymentRepositoryAssignsDistinctQueueNumbersConcurrently | TestConcurrentVerifyAppliesOnce |
+| (referensi sama dua order bersamaan) | TestConcurrentSameReferenceOnTwoOrdersOneWinner |
+| TestQRISSaleVerifiedAfterDeadline..., ...ExactlyAtDeadlineIsAccepted, ...OverpaymentCreatesRefund... | TestQRISSaleDeadlineAndOverpayment (+ konservasi payments-refunds) |
+| TestQRISSaleWaitsForPayment..., ...IsIdempotent..., ...RejectsStalePrice..., ...RequiresLogin, TestQRISSaleCustomerLabelValidation, TestVerifyQRISRejectsOrderMarkedNotFound (via verify ulang) | TestQRISSaleCreateAndRejects |
+| TestCashSaleRoundsOnceQueuesAndMovesDrawer, ...ShortTenderRejected, TestCashSaleCustomerLabelStoredSearchedAndLegacyFallback, TestCashSale{Commits,RejectsDuplicate,AppliesRounding...} | TestCashSaleRoundsQueuesMovesDrawerAndReplays |
+| TestCashPaymentSettlesExistingCounterOrder, ...RecordsPartialSettlement, ...SecondInstallment, ...KeepsTableOrdersQRISOnly | TestPaymentRecordCash |
+| `markPaid` direct-DB (tahap 1) | `markPaid` = claim + verify-qris (TestCustomerOrderListKeyset..., TestCustomerRefundSummary..., TestStaffOrderReads) |
+
+Ditangguhkan (bukan cakupan): QRIS-sale offline ACTION_NOT_OFFLINE, flag POS_QRIS_ENABLED=false (kode `RegisterSaleActions(qrisOff)` ada; test menunggu sync T106), late-payment/allocate (T105), reserve partial (T106), TestPublishOrderCarriesSource, TestTransferTwoSides.. (T105), TestCashSaleConcurrentSalesGetDistinctQueueNumbers (dicakup antrean unik verify bersamaan; sale bersamaan: tambah di T105).
+
+### Bukti curl (cmd/web PORT=18090, DB test, sudah dimatikan)
+session 200 -> submit 201 -> payment-claims 200 `awaiting_verification` -> verify-qris 200 -> GET order `queued/verified` -> `/staff/actions` order.record_cash_sale 200 -> replay action_id sama 200; DB: payments=2, cash_in=1, o1 queued/verified, c1 queued/verified.
+
+### Gate
+gofmt kosong, `go vet`, `go build`, `make lint` (architecture boundaries ok), `go test -race -count=1 -p 1 ./test/` ok: 97 PASS, 0 SKIP, 0 FAIL; `go test -count=1 -p 1 ./...` semua ok.

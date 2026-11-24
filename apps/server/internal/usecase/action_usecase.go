@@ -17,9 +17,10 @@ import (
 
 // ActionInput is what a registered action handler receives.
 type ActionInput struct {
-	Actor   model.Auth
-	Payload json.RawMessage
-	Base    string // public origin for table QR links
+	ActionID string // idempotency id; payment/movement ids derive from it
+	Actor    model.Auth
+	Payload  json.RawMessage
+	Base     string // public origin for table QR links
 }
 
 // ActionHandler is one action type. Apply runs inside the ledger transaction and returns
@@ -71,7 +72,7 @@ func (c *ActionUseCase) Execute(ctx context.Context, actor model.Auth, req *mode
 			response = stored.Response
 			return nil
 		}
-		out, err := h.Apply(tx, ActionInput{Actor: actor, Payload: req.Payload, Base: base})
+		out, err := h.Apply(tx, ActionInput{ActionID: req.ID, Actor: actor, Payload: req.Payload, Base: base})
 		if err != nil {
 			return err
 		}
@@ -110,6 +111,8 @@ func (c *ActionUseCase) mapErr(err error, actionType string) error {
 	switch {
 	case errors.As(err, &p):
 		return p
+	case model.ProblemFromPayment(err) != nil:
+		return model.ProblemFromPayment(err)
 	case errors.Is(err, model.ErrActionIDReused):
 		return model.ProblemIdempotencyReused()
 	case errors.Is(err, model.ErrVersionConflict):

@@ -19,6 +19,7 @@ type RouteConfig struct {
 	BrandingController           *http.BrandingController
 	MediaController              *http.MediaController
 	OrderController              *http.OrderController
+	PaymentController            *http.PaymentController
 
 	StaffAuth    fiber.Handler // bearer token; sets the actor
 	AdminOnly    fiber.Handler // after StaffAuth: 403 unless admin
@@ -63,6 +64,7 @@ func (c *RouteConfig) SetupStaffRoute() {
 	c.App.Get("/api/v1/staff/orders/:code", c.StaffAuth, c.OrderController.StaffByCode)
 	c.App.Get("/api/v1/staff/paper-numbers/:code", c.StaffAuth, c.OrderController.PaperNumber)
 	c.App.Get("/api/v1/staff/transactions", c.StaffAuth, c.OrderController.Transactions)
+	c.App.Post("/api/v1/staff/orders/:id/verify-qris", c.StaffAuth, c.PaymentController.VerifyQRIS)
 }
 
 func (c *RouteConfig) SetupAdminRoute() {
@@ -83,5 +85,6 @@ func (c *RouteConfig) SetupCustomerRoute() {
 	c.App.Get("/api/v1/customer/orders", c.CustomerAuth, c.OrderController.List)
 	c.App.Get("/api/v1/customer/orders/:id", c.CustomerAuth, c.OrderController.Get)
 	c.App.Get("/api/v1/customer/orders/:id/receipt", c.CustomerAuth, c.OrderController.Receipt)
+	c.App.Post("/api/v1/customer/orders/:id/payment-claims", c.CustomerAuth, c.PaymentController.Claim)
 	c.App.Get("/api/v1/customer/submissions/:id", c.CustomerAuth, c.OrderController.Submission)
 }

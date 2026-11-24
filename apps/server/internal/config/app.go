@@ -62,6 +62,10 @@ func Bootstrap(c *BootstrapConfig) {
 	mediaRepository := repository.NewMediaRepository()
 	orderRepository := repository.NewOrderRepository()
 	orderQueryRepository := repository.NewOrderQueryRepository()
+	paymentRepository := repository.NewPaymentRepository()
+	refundRepository := repository.NewRefundRepository()
+	cashRepository := repository.NewCashRepository()
+	cashSaleRepository := repository.NewCashSaleRepository()
 	mediaFiles := media.New(c.Config.GetString("media.dir"))
 
 	// use cases
@@ -76,6 +80,10 @@ func Bootstrap(c *BootstrapConfig) {
 	brandingUseCase := usecase.NewBrandingUseCase(c.DB, c.Log, c.Validate, brandingRepository, mediaRepository, actionRepository, loadEnvQRIS())
 	orderQueryUseCase := usecase.NewOrderQueryUseCase(c.DB, c.Log, c.Validate, orderQueryRepository, brandingUseCase)
 	orderUseCase := usecase.NewOrderUseCase(c.DB, c.Log, c.Validate, orderRepository, orderQueryUseCase)
+	cashUseCase := usecase.NewCashUseCase(cashRepository)
+	refundUseCase := usecase.NewRefundUseCase(refundRepository)
+	paymentUseCase := usecase.NewPaymentUseCase(c.DB, c.Log, c.Validate, paymentRepository, refundUseCase, orderQueryUseCase)
+	cashSaleUseCase := usecase.NewCashSaleUseCase(orderRepository, paymentRepository, cashSaleRepository, settingsRepository, cashUseCase)
 	MediaUseCase = usecase.NewMediaUseCase(c.DB, c.Log, c.Validate, mediaFiles, mediaRepository)
 
 	// controllers
@@ -87,6 +95,7 @@ func Bootstrap(c *BootstrapConfig) {
 	base := publicBase(c.Config)
 	actionController := http.NewActionController(actionUseCase, base, c.Log)
 	http.RegisterCatalogActions(actionController, catalogAdminUseCase, brandingUseCase, settingsUseCase)
+	http.RegisterSaleActions(actionController, cashSaleUseCase, os.Getenv("POS_QRIS_ENABLED") == "false")
 
 	// Photos upload up to 2 MiB, the JSON API stays at 1 MiB (tech-spec 7.1).
 	c.App.Use(func(ctx *fiber.Ctx) error {
@@ -106,6 +115,7 @@ func Bootstrap(c *BootstrapConfig) {
 		BrandingController:           http.NewBrandingController(brandingUseCase, settingsUseCase),
 		MediaController:              http.NewMediaController(MediaUseCase, brandingUseCase, c.Log),
 		OrderController:              http.NewOrderController(orderUseCase, orderQueryUseCase, c.Log),
+		PaymentController:            http.NewPaymentController(paymentUseCase, c.Log),
 		RequireAdmin:                 func(detail string) fiber.Handler { return middleware.RequireRole(detail, "admin") },
 		App:                          c.App,
 		AuthController:               authController,
