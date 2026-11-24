@@ -329,3 +329,19 @@ func (c *OrderQueryUseCase) Transactions(ctx context.Context, filter model.Trans
 	}
 	return converter.TransactionsToModel(rows), next, nil
 }
+
+// Unsettled lists the orders that block closing the shift.
+func (c *OrderQueryUseCase) Unsettled(ctx context.Context, sessionID string) (out []*domain.Order, err error) {
+	err = c.read(ctx, func(tx *gorm.DB) error {
+		rows, err := c.OrderQueryRepository.Unsettled(tx, sessionID)
+		if err != nil {
+			return err
+		}
+		out, err = c.fill(tx, rows)
+		return err
+	})
+	if err != nil {
+		return nil, c.internal(err, "Penghalang closing tidak dapat dibaca.")
+	}
+	return out, nil
+}

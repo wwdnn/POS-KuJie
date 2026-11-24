@@ -115,6 +115,8 @@ func (c *ActionUseCase) mapErr(err error, actionType string) error {
 		return model.ProblemFromPayment(err)
 	case model.ProblemFromWork(err) != nil:
 		return model.ProblemFromWork(err)
+	case model.ProblemFromCash(err) != nil:
+		return model.ProblemFromCash(err)
 	case errors.Is(err, model.ErrActionIDReused):
 		return model.ProblemIdempotencyReused()
 	case errors.Is(err, model.ErrVersionConflict):

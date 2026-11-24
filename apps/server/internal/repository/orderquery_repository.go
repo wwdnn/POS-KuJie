@@ -133,3 +133,12 @@ func (r *OrderQueryRepository) PaperNumberUsed(tx *gorm.DB, code string) (bool, 
 		Limit(1).Pluck("e.id", &ids).Error
 	return len(ids) > 0, err
 }
+
+// Unsettled lists what still blocks closing: orders whose money has not settled.
+func (r *OrderQueryRepository) Unsettled(tx *gorm.DB, sessionID string) ([]entity.Order, error) {
+	out := []entity.Order{}
+	err := tx.Where(`operational_session_id = ? and (order_status in ('awaiting_verification','awaiting_kitchen')
+		or (order_status='awaiting_payment' and (checkout_deadline_at is null or checkout_deadline_at>=now()))
+		or (order_status in ('queued','reserve_paid') and payment_status='partial'))`, sessionID).Order("code").Find(&out).Error
+	return out, err
+}

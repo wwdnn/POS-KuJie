@@ -878,3 +878,50 @@ gofmt kosong, `go vet ./...`, `go build ./...`, `make lint` (architecture bounda
 - Inventaris: seluruh route/aksi T104 terpetakan: order customer + staff reads (tahap 1), claim/verify-qris/create_qris_sale/record_cash_sale/payment.record_cash (tahap 2), work.record_production/dispatch/delivery + emergency.match_note (tahap 3). Tidak ada route T104 tersisa di `internal/httpapi`.
 - Test lama T104 yang belum pindah: ACTION_NOT_OFFLINE (T106 sync offline), late-payment dan alokasi refund, TestTransferTwoSides, TestPublishOrderCarriesSource (T105), reserve partial (T106). Test unit fake-repo lama (application/fulfillment_test.go dst.) dicakup versi HTTP+DB; berkas lama dihapus saat paket lama dibuang.
 - Ketergantungan: T105 menambah method ke `CashRepository/RefundRepository/PaymentUseCase` (signature `tx` tetap); T106 memasang sync offline di atas registry `ActionController` (error work sudah baku di `model.ProblemFromWork`).
+
+## T105 tahap 1 (M9): cash, cashrecap, refund
+### Pemetaan route
+| Route / aksi | Controller | Usecase |
+|---|---|---|
+| aksi `cash.create_account` (admin) | `RegisterCashActions` | `CashUseCase.CreateAccount` (tx dari registry aksi) |
+| GET `/staff/cash-accounts`, GET/POST `/staff/cash-movements`, POST `/staff/cash-transfers`, POST `/staff/cash-counts` | `CashController` | `Accounts`, `Movements`, `RecordManualMovement`, `RecordTransfer`, `RecordCount` |
+| GET `/staff/cash-recap` | `CashController.Recap` | `CashUseCase.Recap` |
+| GET `/staff/operational-sessions/:session_id/closing-check` | `CashController.ClosingCheck` | `OrderQueryUseCase.Unsettled` |
+| POST `/staff/orders/:id/late-payment`, `/link-double-payment`, GET `/staff/orders/:id/refunds` | `RefundController` | `RefundUseCase.LatePayment`, `LinkDoublePayment`, `ForOrder` |
+| POST `/staff/refunds/:refund_id/complete`, `/allocate` | `RefundController` | `RefundUseCase.Complete`, `Allocate` |
+File baru: `model/cash_model.go`, `delivery/http/{cash,refund}_controller.go`, `test/cash_test.go`. Diubah: `repository/{cash,refund,orderquery}_repository.go`, `usecase/{cash,refund,orderquery,action}_usecase.go`, `config/app.go`, `route/route.go`. Signature T104 tidak berubah (hanya `Attach` ditambah).
+Urutan lock sama dengan lama: complete = baris refund lalu akun kas; allocate = baris refund lalu order; transfer = akun berurutan seperti lama.
+
+### Pemetaan test lama -> baru (`test/cash_test.go`)
+| Lama | Baru |
+|---|---|
+| TestTransferTwoSidesAndBalance | TestTransferTwoSidesAndBalance |
+| TestCashRepositoryTransferAndCountCommitAtomically, TestRecordCashTransferPersistsBothLedgerSides | TestTransferAndCountCommitTogether |
+| TestRecordManualCashMovementRejectsInsufficientBalance, TestCashRepositoryPreventsConcurrentOverspend | TestManualMovementOverspendRejectedAndConcurrentOneWinner |
+| TestRecordCashCountKeepsExpectedAndDifference | TestCashCountKeepsExpectedAndDifference |
+| TestCashMovementsPageNewestFirstWithoutGaps | idem |
+| TestCashRecapAndCreateAccount, TestWaveCashAccountValidationAndRecapRunningOpening | TestCashRecapAndCreateAccount |
+| TestClosingBlockedByActiveOrderThenCloses, TestWaveClosingWithQueuedOrderLeftAndBlockers, TestQAClosingBlocksNewButKeepsRunning (bagian closing-check) | TestClosingCheckBarrier |
+| TestQARefundFlowAndComplete, TestDoublePaymentLinkAndRefundComplete, TestRefundRepositoryCompletesCashRefundAtomically, TestCompleteCashRefundPersistsDisbursementAndDrawerMovement | TestDoublePaymentLinkAndRefundComplete |
+| TestCompleteCashRefundRejectsInsufficientDrawerBalance, TestCompleteQRISRefundRequiresReferenceWithoutCashMovement, TestRefundRepositoryOnlyCompletesRefundOnce | TestRefundCompleteGuardsAndOneWinner |
+| TestQRISSaleVerifiedAfterDeadlineExpiresAndLateMoneyIsRefundable | TestLatePaymentAfterExpiryBecomesRefund |
+| TestLatePaymentSecondRefundCoversNewMoneyOnly | idem |
+| TestNotFoundCancelThenLatePayment (bagian late-payment) | TestLatePaymentOnNotFoundOrderKeepsOrderCancelled |
+| TestLatePaymentRefundCanBeAllocatedToNewCounterOrder, TestAllocateRefundSpendsLatePaymentOnNewOrder | TestLatePaymentRefundCanBeAllocatedToNewCounterOrder |
+| TestPublishOrderCarriesSource | idem (via change_log payload.source) |
+| (baru) rekonsiliasi | TestMoneyReconcilesAfterSaleTransferRefund |
+Belum terpetakan dengan alasan: bagian stop_orders/close/cash-count-final di TestClosingBlockedByActiveOrderThenCloses dan TestWaveClosingWith... (siklus sesi, T106); mark-not-found/cancel-not-found di TestNotFoundCancelThenLatePayment (tahap 2: state not_found disemai lewat SQL); TestQAClosing... assert close 409 (T106); TestCorrectionAdminOnly dan TestConcurrentCorrectionsNeverRefundMoreThanPaid, TestCheaperReplacementCreatesTheRefundItOwes (correction, tahap 2); TestCustomerRefundSummaryFollowsRefundState sudah di test/order_test.go (T104). Pagination/alamat `TestQueryPairsSessionPaymentsWithRefunds`, `TestQueryKeepsUnpaidRefundOpen` (stats/report, T107).
+Beda assert: lama unit fake-repo pada refund/cash (application/*_test.go) kini lewat HTTP+DB nyata; assert angka sama (expected 100000, difference -1000, drawer cukup/kurang, satu pemenang).
+
+### Rekonsiliasi (DB test, curl cmd/web PORT=18090, sudah dimatikan)
+Alur: cash sale 52.000 -> create_account bca (cashier 403, admin 200, replay action_id 200) -> transfer drawer->cafe 40.000 (201) -> QRIS sale + verify -> link-double-payment 52.000 -> refund complete cash dari drawer (200) -> closing-check can_close=true.
+| akun | saldo API | sum ledger |
+|---|---|---|
+| drawer | 60.000 | 60.000 (100.000 + 52.000 - 40.000 - 52.000) |
+| cafe | 40.000 | 40.000 |
+| bca | 5.000 | 5.000 |
+payments 156.000 (cash 52.000 + 2 x QRIS 52.000) - refunds 52.000 = 104.000 = dua penjualan; refund_disbursements 52.000 = refund selesai.
+
+### Gate
+gofmt kosong, `go vet ./...`, `go build ./...`, `make lint` (architecture boundaries ok), `make test`, `git diff --check` bersih. `go test -race -count=1 -p 1 -v ./test/`: 120 PASS, 0 SKIP, 0 FAIL. `go test -count=1 -p 1 ./...`: semua paket ok.
+Catatan: saldo akun dihitung dari ledger (tidak ada kolom `balance_rp` di cash_accounts), jadi "saldo == sum ledger" dicek lewat API vs query ledger.

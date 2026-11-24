@@ -20,6 +20,8 @@ type RouteConfig struct {
 	MediaController              *http.MediaController
 	OrderController              *http.OrderController
 	PaymentController            *http.PaymentController
+	CashController               *http.CashController
+	RefundController             *http.RefundController
 
 	StaffAuth    fiber.Handler // bearer token; sets the actor
 	AdminOnly    fiber.Handler // after StaffAuth: 403 unless admin
@@ -65,6 +67,18 @@ func (c *RouteConfig) SetupStaffRoute() {
 	c.App.Get("/api/v1/staff/paper-numbers/:code", c.StaffAuth, c.OrderController.PaperNumber)
 	c.App.Get("/api/v1/staff/transactions", c.StaffAuth, c.OrderController.Transactions)
 	c.App.Post("/api/v1/staff/orders/:id/verify-qris", c.StaffAuth, c.PaymentController.VerifyQRIS)
+	c.App.Post("/api/v1/staff/orders/:id/late-payment", c.StaffAuth, c.RefundController.LatePayment)
+	c.App.Post("/api/v1/staff/orders/:id/link-double-payment", c.StaffAuth, c.RefundController.LinkDoublePayment)
+	c.App.Get("/api/v1/staff/orders/:id/refunds", c.StaffAuth, c.RefundController.ForOrder)
+	c.App.Post("/api/v1/staff/refunds/:refund_id/complete", c.StaffAuth, c.RefundController.Complete)
+	c.App.Post("/api/v1/staff/refunds/:refund_id/allocate", c.StaffAuth, c.RefundController.Allocate)
+	c.App.Get("/api/v1/staff/cash-accounts", c.StaffAuth, c.CashController.Accounts)
+	c.App.Get("/api/v1/staff/cash-movements", c.StaffAuth, c.CashController.Movements)
+	c.App.Post("/api/v1/staff/cash-movements", c.StaffAuth, c.CashController.CreateMovement)
+	c.App.Post("/api/v1/staff/cash-transfers", c.StaffAuth, c.CashController.CreateTransfer)
+	c.App.Post("/api/v1/staff/cash-counts", c.StaffAuth, c.CashController.CreateCount)
+	c.App.Get("/api/v1/staff/cash-recap", c.StaffAuth, c.CashController.Recap)
+	c.App.Get("/api/v1/staff/operational-sessions/:session_id/closing-check", c.StaffAuth, c.CashController.ClosingCheck)
 }
 
 func (c *RouteConfig) SetupAdminRoute() {

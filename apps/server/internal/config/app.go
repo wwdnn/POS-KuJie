@@ -81,8 +81,8 @@ func Bootstrap(c *BootstrapConfig) {
 	brandingUseCase := usecase.NewBrandingUseCase(c.DB, c.Log, c.Validate, brandingRepository, mediaRepository, actionRepository, loadEnvQRIS())
 	orderQueryUseCase := usecase.NewOrderQueryUseCase(c.DB, c.Log, c.Validate, orderQueryRepository, brandingUseCase)
 	orderUseCase := usecase.NewOrderUseCase(c.DB, c.Log, c.Validate, orderRepository, orderQueryUseCase)
-	cashUseCase := usecase.NewCashUseCase(cashRepository)
-	refundUseCase := usecase.NewRefundUseCase(refundRepository)
+	cashUseCase := usecase.NewCashUseCase(cashRepository).Attach(c.DB, c.Log, operationalSessionUseCase)
+	refundUseCase := usecase.NewRefundUseCase(refundRepository).Attach(c.DB, c.Log, paymentRepository, cashUseCase, operationalSessionUseCase)
 	paymentUseCase := usecase.NewPaymentUseCase(c.DB, c.Log, c.Validate, paymentRepository, refundUseCase, orderQueryUseCase)
 	cashSaleUseCase := usecase.NewCashSaleUseCase(orderRepository, paymentRepository, cashSaleRepository, settingsRepository, cashUseCase)
 	workUseCase := usecase.NewWorkUseCase(workRepository)
@@ -98,6 +98,7 @@ func Bootstrap(c *BootstrapConfig) {
 	actionController := http.NewActionController(actionUseCase, base, c.Log)
 	http.RegisterCatalogActions(actionController, catalogAdminUseCase, brandingUseCase, settingsUseCase)
 	http.RegisterWorkActions(actionController, workUseCase)
+	http.RegisterCashActions(actionController, cashUseCase)
 	http.RegisterSaleActions(actionController, cashSaleUseCase, os.Getenv("POS_QRIS_ENABLED") == "false")
 
 	// Photos upload up to 2 MiB, the JSON API stays at 1 MiB (tech-spec 7.1).
@@ -119,6 +120,8 @@ func Bootstrap(c *BootstrapConfig) {
 		MediaController:              http.NewMediaController(MediaUseCase, brandingUseCase, c.Log),
 		OrderController:              http.NewOrderController(orderUseCase, orderQueryUseCase, c.Log),
 		PaymentController:            http.NewPaymentController(paymentUseCase, c.Log),
+		CashController:               http.NewCashController(cashUseCase, operationalSessionUseCase, orderQueryUseCase, c.Log),
+		RefundController:             http.NewRefundController(refundUseCase, c.Log),
 		RequireAdmin:                 func(detail string) fiber.Handler { return middleware.RequireRole(detail, "admin") },
 		App:                          c.App,
 		AuthController:               authController,
