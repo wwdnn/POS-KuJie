@@ -15,6 +15,8 @@ type RouteConfig struct {
 	CustomerSessionController    *http.CustomerSessionController
 	OperationalSessionController *http.OperationalSessionController
 	ActionController             *http.ActionController
+	SyncController               *http.SyncController
+	ReserveController            *http.ReserveController
 	CatalogController            *http.CatalogController
 	BrandingController           *http.BrandingController
 	MediaController              *http.MediaController
@@ -56,6 +58,9 @@ func (c *RouteConfig) SetupStaffRoute() {
 	c.App.Get("/api/v1/staff/operational-sessions/current", c.StaffAuth, c.OperationalSessionController.Current)
 	c.App.Get("/api/v1/staff/operational-sessions", c.StaffAuth, c.OperationalSessionController.History)
 	c.App.Post("/api/v1/staff/actions", c.StaffAuth, c.ActionController.Execute)
+	c.App.Get("/api/v1/sync/changes", c.StaffAuth, c.SyncController.Changes)
+	c.App.Post("/api/v1/sync/push", c.StaffAuth, c.SyncController.Push)
+	c.App.Get("/api/v1/staff/reserves", c.StaffAuth, c.ReserveController.List)
 	c.App.Get("/api/v1/staff/tables", c.StaffAuth, c.CatalogController.Tables)
 	c.App.Get("/api/v1/staff/settings", c.StaffAuth, c.BrandingController.GetSettings)
 	c.App.Put("/api/v1/staff/settings", c.StaffAuth, c.RequireAdmin("Hanya admin dapat mengubah pengaturan."), c.BrandingController.PutSettings)
@@ -88,6 +93,7 @@ func (c *RouteConfig) SetupStaffRoute() {
 	c.App.Post("/api/v1/staff/cash-counts", c.StaffAuth, c.CashController.CreateCount)
 	c.App.Get("/api/v1/staff/cash-recap", c.StaffAuth, c.CashController.Recap)
 	c.App.Get("/api/v1/staff/operational-sessions/:session_id/closing-check", c.StaffAuth, c.CashController.ClosingCheck)
+	c.App.Post("/api/v1/staff/operational-sessions/:session_id/close", c.StaffAuth, c.CashController.Close)
 }
 
 func (c *RouteConfig) SetupAdminRoute() {

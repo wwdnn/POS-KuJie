@@ -45,6 +45,16 @@ func NewActionUseCase(db *gorm.DB, logger *logrus.Logger, validate *validator.Va
 }
 
 func (c *ActionUseCase) Execute(ctx context.Context, actor model.Auth, req *model.ActionRequest, h ActionHandler, base string) (json.RawMessage, error) {
+	out, _, err := c.Run(ctx, actor, req, h, base)
+	if err != nil {
+		return nil, c.mapErr(err, req.Type)
+	}
+	return out, nil
+}
+
+// Run is Execute without error mapping: offline sync needs the raw sentinel to pick its outcome
+// (duplicate / conflict / rejected) and whether the action id was already stored (replayed).
+func (c *ActionUseCase) Run(ctx context.Context, actor model.Auth, req *model.ActionRequest, h ActionHandler, base string) (_ json.RawMessage, replayed bool, _ error) {
 	cmd := model.ActionCommand{
 		ScopeType: "staff", ScopeID: actor.ID, ActionID: req.ID, Type: req.Type,
 		ActorID: actor.ID, ActorRole: actor.Role, Request: req.Payload,
@@ -52,7 +62,7 @@ func (c *ActionUseCase) Execute(ctx context.Context, actor model.Auth, req *mode
 	}
 	hash, canonical, err := canonicalJSONHash(cmd.Request)
 	if err != nil {
-		return nil, model.ProblemInvalidAction()
+		return nil, false, model.ErrInvalidAction
 	}
 	var response json.RawMessage
 	tx := c.DB.WithContext(ctx).Begin()
@@ -69,7 +79,7 @@ func (c *ActionUseCase) Execute(ctx context.Context, actor model.Auth, req *mode
 			if stored.RequestHash != hash {
 				return model.ErrActionIDReused
 			}
-			response = stored.Response
+			response, replayed = stored.Response, true
 			return nil
 		}
 		out, err := h.Apply(tx, ActionInput{ActionID: req.ID, Actor: actor, Payload: req.Payload, Base: base})
@@ -101,9 +111,9 @@ func (c *ActionUseCase) Execute(ctx context.Context, actor model.Auth, req *mode
 		err = tx.Commit().Error
 	}
 	if err != nil {
-		return nil, c.mapErr(err, req.Type)
+		return nil, false, err
 	}
-	return response, nil
+	return response, replayed, nil
 }
 
 func (c *ActionUseCase) mapErr(err error, actionType string) error {
@@ -121,6 +131,8 @@ func (c *ActionUseCase) mapErr(err error, actionType string) error {
 		return model.ProblemFromQuarantine(err)
 	case model.ProblemFromCash(err) != nil:
 		return model.ProblemFromCash(err)
+	case model.ProblemFromSession(err) != nil:
+		return model.ProblemFromSession(err)
 	case errors.Is(err, model.ErrActionIDReused):
 		return model.ProblemIdempotencyReused()
 	case errors.Is(err, model.ErrVersionConflict):

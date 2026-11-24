@@ -3,14 +3,15 @@ package test
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
-// lama: TestSyncQuarantineArchivesAndAdminResolves. Archiving comes from the sync push (T106);
-// the row is seeded by SQL here, list and resolve are the T105 part.
+// lama: TestSyncQuarantineArchivesAndAdminResolves. The row is archived by the real sync push.
 func TestQuarantineListAndAdminResolves(t *testing.T) {
 	app, admin, cashier := cashApp(t)
-	exec(t, `insert into sync_quarantine(action_id,action_type,actor_id,occurred_at,received_at,payload,reason)
-		values('n-future','emergency.match_note','cashier',now()+interval '2 hours',now(),'{"original_order_code":"K-1"}','CLOCK_AHEAD')`)
+	if out, _ := push(t, app, cashier, pushAction{ID: "n-future", Type: "emergency.match_note", Payload: `{"original_order_code":"K-1"}`, At: time.Now().Add(2 * time.Hour)}); out["n-future"] != "quarantined" {
+		t.Fatalf("push = %v", out)
+	}
 	resolve := func(token string, p string) (int, string) {
 		return act(t, app, token, "r-"+p[:12], "sync.resolve_quarantine", p)
 	}

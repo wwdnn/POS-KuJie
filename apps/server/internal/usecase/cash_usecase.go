@@ -108,22 +108,28 @@ func (c *CashUseCase) RecordManualMovement(ctx context.Context, req model.CashMo
 		req.MovementID = randomToken()
 	}
 	sessionID := c.currentSessionID(ctx)
-	err = c.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if req.AccountID == "" || req.AmountRp <= 0 || (req.Direction != "in" && req.Direction != "out") {
-			return model.ErrInvalidCash
-		}
-		account, err := c.CashRepository.LockAccount(tx, req.AccountID)
-		if err != nil {
-			return err
-		}
-		if req.Direction == "out" && account.BalanceRp < req.AmountRp {
-			return model.ErrInsufficientCash
-		}
-		result = domain.CashMovement{ID: req.MovementID, AccountID: req.AccountID, SessionID: sessionID, Direction: req.Direction,
-			AmountRp: req.AmountRp, Kind: "manual_" + req.Direction, Reason: req.Reason, RecordedBy: actor.ID, Role: actor.Role, OccurredAt: at, CreatedAt: at}
-		return c.CashRepository.SaveMovement(tx, result)
+	err = c.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) (e error) {
+		result, e = c.SaveManualMovement(tx, req, sessionID, actor, at)
+		return e
 	})
 	return result, c.failIf(err, "manual movement")
+}
+
+// SaveManualMovement is the in-transaction part, shared with the offline cash.record_movement action.
+func (c *CashUseCase) SaveManualMovement(tx *gorm.DB, req model.CashMovementRequest, sessionID string, actor model.Auth, at time.Time) (domain.CashMovement, error) {
+	if req.AccountID == "" || req.AmountRp <= 0 || (req.Direction != "in" && req.Direction != "out") {
+		return domain.CashMovement{}, model.ErrInvalidCash
+	}
+	account, err := c.CashRepository.LockAccount(tx, req.AccountID)
+	if err != nil {
+		return domain.CashMovement{}, err
+	}
+	if req.Direction == "out" && account.BalanceRp < req.AmountRp {
+		return domain.CashMovement{}, model.ErrInsufficientCash
+	}
+	m := domain.CashMovement{ID: req.MovementID, AccountID: req.AccountID, SessionID: sessionID, Direction: req.Direction,
+		AmountRp: req.AmountRp, Kind: "manual_" + req.Direction, Reason: req.Reason, RecordedBy: actor.ID, Role: actor.Role, OccurredAt: at, CreatedAt: at}
+	return m, c.CashRepository.SaveMovement(tx, m)
 }
 
 func (c *CashUseCase) failIf(err error, detail string) error {

@@ -208,6 +208,34 @@ func (c *PaymentUseCase) verify(tx *gorm.DB, cmd VerifyQRISCommand) (out model.V
 	return out, false, nil
 }
 
+func (c *PaymentUseCase) ReleaseReserve(tx *gorm.DB, orderID string, expectedVersion int64) (*domain.Order, error) {
+	o, err := c.PaymentRepository.LockOrder(tx, orderID)
+	if err != nil {
+		return nil, err
+	}
+	if o.ServiceType == domain.Reserve && o.Status == domain.OrderQueued {
+		return o, nil
+	}
+	if o.ServiceType != domain.Reserve || o.Status != domain.OrderReservePaid {
+		return nil, model.ErrNotReserve
+	}
+	if o.Version != expectedVersion {
+		return nil, model.ErrVersionConflict
+	}
+	o.QueueNumber, err = c.PaymentRepository.NextQueueNumber(tx, o.OperationalSessionID)
+	if err != nil {
+		return nil, err
+	}
+	o.Status, o.Version = domain.OrderQueued, o.Version+1
+	if err := c.PaymentRepository.SaveWorkRequirements(tx, workRequirements(*o)); err != nil {
+		return nil, err
+	}
+	if err := c.PaymentRepository.SaveOrder(tx, *o); err != nil {
+		return nil, err
+	}
+	return o, nil
+}
+
 func workRequirements(order domain.Order) []domain.WorkRequirement {
 	quantities := map[string]int64{}
 	for _, item := range order.Items {

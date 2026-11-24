@@ -345,3 +345,18 @@ func (c *OrderQueryUseCase) Unsettled(ctx context.Context, sessionID string) (ou
 	}
 	return out, nil
 }
+
+func (c *OrderQueryUseCase) UntakenReserves(ctx context.Context, sessionID string) (out []*domain.Order, err error) {
+	err = c.read(ctx, func(tx *gorm.DB) error {
+		rows, err := c.OrderQueryRepository.UntakenReserves(tx, sessionID)
+		if err != nil {
+			return err
+		}
+		out, err = c.fill(tx, rows)
+		return err
+	})
+	if err != nil {
+		return nil, c.internal(err, "Reserve tidak dapat dibaca.")
+	}
+	return out, nil
+}

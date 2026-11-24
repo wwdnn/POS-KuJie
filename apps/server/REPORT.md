@@ -926,6 +926,25 @@ payments 156.000 (cash 52.000 + 2 x QRIS 52.000) - refunds 52.000 = 104.000 = du
 gofmt kosong, `go vet ./...`, `go build ./...`, `make lint` (architecture boundaries ok), `make test`, `git diff --check` bersih. `go test -race -count=1 -p 1 -v ./test/`: 120 PASS, 0 SKIP, 0 FAIL. `go test -count=1 -p 1 ./...`: semua paket ok.
 Catatan: saldo akun dihitung dari ledger (tidak ada kolom `balance_rp` di cash_accounts), jadi "saldo == sum ledger" dicek lewat API vs query ledger.
 
+## T106 tahap 1 (M9)
+
+Kontrak lama tak berubah: `CURSOR_EXPIRED` 409 ada di lama (`handlers_sync.go`), parse cursor identik (epoch cocok, posisi >= 0; posisi di depan log tidak ditolak). Tidak ada bootstrap snapshot di lama maupun klien Android.
+
+| Fitur | Jalur baru | Test baru (lama) |
+|---|---|---|
+| sync pull `GET /sync/changes` | SyncController -> SyncUseCase.Since -> SyncRepository | `TestSyncPullPagesCursorAndRejectsBadCursor` (TestSyncReturnsOnlyChangesAfterTheCursor, ...RejectsCursorFromAnotherDatabase, ...CapsPageSize, TestSyncPushWorkAndPullChanges) |
+| sync push `POST /sync/push` | SyncController -> `ActionUseCase.Run` (sentinel mentah + replayed) -> outcome accepted/duplicate/conflict/rejected/blocked_dependency/quarantined | `TestSyncPushMixedOutcomes`, `TestSyncPushBatchLimitsAndAuth`, `TestSyncPushHundredActionsIdempotent` (TestWaveSyncPushHundredActionsIdempotent), `TestSyncPushClockAheadIsQuarantinedNotApplied`, `TestSyncPushCashMovementNeedsOpenShift`; `ACTION_NOT_OFFLINE` ada di Mixed |
+| aksi offline `cash.record_movement` | RegisterCashActions -> CashUseCase.SaveManualMovement | idem |
+| karantina dari push | SyncController -> QuarantineUseCase.Archive | `TestQuarantineListAndAdminResolves` (seed SQL dihapus; TestSyncQuarantineArchivesAndAdminResolves) |
+| session.open/stop/resume/close | registry -> OperationalSessionUseCase | `TestSessionOpenBooksFloatOnceAndAllowsOneShift`, `TestSessionConcurrentOpenOneWinner`, `TestSessionStopResumeGuards`, `TestSessionCloseNeedsFinalCountAndBarriers`, `TestSessionClosingQueuedDifferenceAndUntakenReserve` (+ `TestClosingCheckBarrier` T105) |
+| REST `POST /staff/operational-sessions/:id/close` | CashController.Close: FinalCountRequired 400, NoOpenSession 404, ClosingBlocked 409 `barriers`, ReserveUndecided 409 `untaken_reserves` | idem |
+| reserve.confirm/release, `GET /staff/reserves` | ReserveController -> ReserveUseCase/PaymentUseCase | `TestReserveConfirmPartialReleaseAndList` |
+
+Diperbaiki: close REST + 409 body; `UpdateStatus` (closed_at); `CancelUntakenReserve` (`item_lines` kolom text, bukan jsonb); `Raw/Exec` diberi komentar alasan.
+EXPLAIN (ANALYZE, BUFFERS), 50.000 baris change_log (rollback): `Index Scan using change_log_pkey`, limit 100, 0.034 ms (panas), 0.788 ms (dingin), 4-7 buffer. SQL identik dengan lama (`position > $1 order by position limit $2`).
+curl nyata cmd/web PORT=18090 (dimatikan): open 200, pull cursor 0 (epoch + change), `cursor=zz:1` 409 CURSOR_EXPIRED, push campuran (rejected ACTION_NOT_OFFLINE, quarantined CLOCK_AHEAD, accepted, duplicate), stop 200, close tanpa count 400, close 200.
+Tidak dicek: connectedAndroidTest; baris lama `Test*` di httpapi/postgres tetap ada sampai tahap hapus lapisan lama.
+
 ## T105 tahap 2 (M9): correction, mark/cancel-not-found, print, quarantine
 
 File baru: `model/{correction,print,quarantine}_model.go`, `usecase/{correction,print,quarantine}_usecase.go`, `repository/{correction,print}_repository.go`, `delivery/http/{correction,print,quarantine}_controller.go`, `test/{correction,print,quarantine}_test.go`. Diubah: `route/route.go`, `config/app.go`, `usecase/action_usecase.go` (map problem print/quarantine), `repository/quarantine_repository.go` (komentar), `test/helper_test.go` (truncate + 4 tabel), `test/cash_test.go` (seed SQL not-found diganti jalur asli).

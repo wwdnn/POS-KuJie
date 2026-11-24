@@ -55,6 +55,7 @@ func Bootstrap(c *BootstrapConfig) {
 	customerSessionRepository := repository.NewCustomerSessionRepository()
 	operationalSessionRepository := repository.NewOperationalSessionRepository()
 	actionRepository := repository.NewActionRepository()
+	syncRepository := repository.NewSyncRepository()
 	catalogRepository := repository.NewCatalogRepository()
 	catalogAdminRepository := repository.NewCatalogAdminRepository()
 	brandingRepository := repository.NewBrandingRepository()
@@ -63,6 +64,7 @@ func Bootstrap(c *BootstrapConfig) {
 	orderRepository := repository.NewOrderRepository()
 	orderQueryRepository := repository.NewOrderQueryRepository()
 	paymentRepository := repository.NewPaymentRepository()
+	reserveRepository := repository.NewReserveRepository(paymentRepository, orderQueryRepository)
 	refundRepository := repository.NewRefundRepository()
 	cashRepository := repository.NewCashRepository()
 	cashSaleRepository := repository.NewCashSaleRepository()
@@ -84,11 +86,13 @@ func Bootstrap(c *BootstrapConfig) {
 	cashUseCase := usecase.NewCashUseCase(cashRepository).Attach(c.DB, c.Log, operationalSessionUseCase)
 	refundUseCase := usecase.NewRefundUseCase(refundRepository).Attach(c.DB, c.Log, paymentRepository, cashUseCase, operationalSessionUseCase)
 	paymentUseCase := usecase.NewPaymentUseCase(c.DB, c.Log, c.Validate, paymentRepository, refundUseCase, orderQueryUseCase)
+	reserveUseCase := usecase.NewReserveUseCase(c.DB, reserveRepository)
 	cashSaleUseCase := usecase.NewCashSaleUseCase(orderRepository, paymentRepository, cashSaleRepository, settingsRepository, cashUseCase)
 	workUseCase := usecase.NewWorkUseCase(workRepository)
 	correctionUseCase := usecase.NewCorrectionUseCase(c.DB, c.Log, repository.NewCorrectionRepository(orderRepository), paymentRepository, refundUseCase)
 	printUseCase := usecase.NewPrintUseCase(c.DB, c.Log, repository.NewPrintRepository())
 	quarantineUseCase := usecase.NewQuarantineUseCase(c.DB, c.Log, repository.NewQuarantineRepository())
+	syncUseCase := usecase.NewSyncUseCase(c.DB, actionUseCase, syncRepository)
 	MediaUseCase = usecase.NewMediaUseCase(c.DB, c.Log, c.Validate, mediaFiles, mediaRepository)
 
 	// controllers
@@ -104,6 +108,8 @@ func Bootstrap(c *BootstrapConfig) {
 	http.RegisterCashActions(actionController, cashUseCase)
 	http.RegisterPrintActions(actionController, printUseCase, os.Getenv("PRINT_AUDIT_ENABLED") == "false")
 	http.RegisterQuarantineActions(actionController, quarantineUseCase)
+	http.RegisterSessionActions(actionController, operationalSessionUseCase)
+	http.RegisterReserveActions(actionController, reserveUseCase, paymentUseCase)
 	http.RegisterSaleActions(actionController, cashSaleUseCase, os.Getenv("POS_QRIS_ENABLED") == "false")
 
 	// Photos upload up to 2 MiB, the JSON API stays at 1 MiB (tech-spec 7.1).
@@ -120,6 +126,8 @@ func Bootstrap(c *BootstrapConfig) {
 
 	routeConfig := route.RouteConfig{
 		ActionController:             actionController,
+		SyncController:               http.NewSyncController(syncUseCase, actionController, quarantineUseCase, os.Getenv("PRINT_AUDIT_ENABLED") == "false"),
+		ReserveController:            http.NewReserveController(reserveUseCase),
 		CatalogController:            http.NewCatalogController(catalogUseCase, operationalSessionUseCase, settingsUseCase, base, c.Log),
 		BrandingController:           http.NewBrandingController(brandingUseCase, settingsUseCase),
 		MediaController:              http.NewMediaController(MediaUseCase, brandingUseCase, c.Log),

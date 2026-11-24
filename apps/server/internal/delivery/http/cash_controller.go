@@ -2,6 +2,7 @@ package http
 
 import (
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -144,6 +145,46 @@ func (c *CashController) ClosingCheck(ctx *fiber.Ctx) error {
 	})
 }
 
+// Close is the REST twin of session.close; same error table as the old API.
+func (c *CashController) Close(ctx *fiber.Ctx) error {
+	var p struct {
+		FinalCountID          string                    `json:"final_count_id"`
+		DeclaredPaperComplete bool                      `json:"declared_paper_entries_complete"`
+		ReserveDecisions      []usecase.ReserveDecision `json:"reserve_decisions"`
+	}
+	if Decode(ctx, &p) != nil {
+		return model.ProblemInvalidInput("Periksa isi closing.")
+	}
+	notFound := model.NewProblem(fiber.StatusNotFound, "NOT_FOUND", "Sesi tidak ditemukan", "Sesi aktif tidak cocok.")
+	session, err := c.Sessions.Current(ctx.UserContext())
+	if err != nil || session.ID == "" || session.ID != ctx.Params("session_id") {
+		return notFound
+	}
+	for i := range p.ReserveDecisions {
+		if p.ReserveDecisions[i].RefundID == "" {
+			p.ReserveDecisions[i].RefundID = randomToken()
+		}
+	}
+	closed, err := c.Sessions.CloseInTx(ctx.UserContext(), session.ID, session.Version, p.FinalCountID, p.ReserveDecisions, middleware.GetStaff(ctx).ID, time.Now().UTC())
+	switch {
+	case err == nil:
+		return Respond(ctx, fiber.StatusOK, closed)
+	case errors.Is(err, model.ErrClosingBlocked):
+		barriers, _ := c.Query.Unsettled(ctx.UserContext(), session.ID)
+		return Respond(ctx, fiber.StatusConflict, map[string]any{"can_close": false, "barriers": barriers})
+	case errors.Is(err, model.ErrReserveUndecided):
+		reserves, _ := c.Query.UntakenReserves(ctx.UserContext(), session.ID)
+		return Respond(ctx, fiber.StatusConflict, map[string]any{"can_close": false, "untaken_reserves": reserves})
+	case errors.Is(err, model.ErrFinalCountRequired):
+		return model.NewProblem(fiber.StatusBadRequest, "INVALID_INPUT", "Hitung fisik wajib", "Closing membutuhkan hitung fisik laci sesi ini (FR77).")
+	case errors.Is(err, model.ErrInvalidSession):
+		return model.NewProblem(fiber.StatusConflict, "CLOSING_BLOCKED", "Closing ditolak", "Masih ada penghalang closing.")
+	case errors.Is(err, model.ErrNoOpenSession):
+		return notFound
+	}
+	return model.NewProblem(fiber.StatusBadRequest, "INVALID_INPUT", "Closing gagal", "Periksa isi closing.")
+}
+
 // RegisterCashActions adds cash.create_account (admin only).
 func RegisterCashActions(c *ActionController, cash *usecase.CashUseCase) {
 	c.Register("cash.create_account", usecase.ActionHandler{Cashier: false, Apply: func(tx usecase.Tx, in usecase.ActionInput) (json.RawMessage, error) {
@@ -152,5 +193,24 @@ func RegisterCashActions(c *ActionController, cash *usecase.CashUseCase) {
 			return nil, err
 		}
 		return result(cash.CreateAccount(tx, p, in.Actor, time.Now().UTC()))
+	}})
+	// Offline-only in the old API (sync push); needs an open shift.
+	c.Register("cash.record_movement", usecase.ActionHandler{Cashier: true, Apply: func(tx usecase.Tx, in usecase.ActionInput) (json.RawMessage, error) {
+		var p struct {
+			model.CashMovementRequest
+			OccurredAt time.Time `json:"occurred_at"`
+		}
+		if err := json.Unmarshal(in.Payload, &p); err != nil {
+			return nil, err
+		}
+		session, err := cash.Sessions.OperationalSessionRepository.FindOpen(tx)
+		if err != nil {
+			return nil, err
+		}
+		if session == nil {
+			return nil, model.ErrNoOpenSession
+		}
+		p.MovementID = in.ActionID
+		return result(cash.SaveManualMovement(tx, p.CashMovementRequest, session.ID, in.Actor, p.OccurredAt))
 	}})
 }

@@ -142,3 +142,10 @@ func (r *OrderQueryRepository) Unsettled(tx *gorm.DB, sessionID string) ([]entit
 		or (order_status in ('queued','reserve_paid') and payment_status='partial'))`, sessionID).Order("code").Find(&out).Error
 	return out, err
 }
+
+// UntakenReserves lists paid reserves that closing must decide on.
+func (r *OrderQueryRepository) UntakenReserves(tx *gorm.DB, sessionID string) ([]entity.Order, error) {
+	out := []entity.Order{}
+	err := tx.Where("operational_session_id = ? and order_status='reserve_paid'", sessionID).Order("code").Find(&out).Error
+	return out, err
+}
