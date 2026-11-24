@@ -160,12 +160,15 @@ func (c *OrderQueryUseCase) customerView(ctx context.Context, orderID, customerS
 		if err != nil {
 			return err
 		}
-		if v, err = c.view(tx, order); err != nil {
-			return err
-		}
-		return c.withPayment(ctx, v)
+		v, err = c.view(tx, order)
+		return err
 	})
-	return v, err
+	if err != nil {
+		return nil, err
+	}
+	// Outside the transaction: ActiveQRIS takes its own pool connection, and holding one
+	// while waiting for a second deadlocks the pool when every connection is busy.
+	return v, c.withPayment(ctx, v)
 }
 
 // Submission lets a guest whose reply was lost ask "did my order go through?".
@@ -208,13 +211,18 @@ func (c *OrderQueryUseCase) CustomerOrders(ctx context.Context, customerSessionI
 			if err != nil {
 				return err
 			}
-			if err := c.withPayment(ctx, v); err != nil {
-				return err
-			}
 			out = append(out, v)
 		}
 		return nil
 	})
+	if err == nil {
+		// Outside the transaction, same reason as customerView.
+		for _, v := range out {
+			if err = c.withPayment(ctx, v); err != nil {
+				break
+			}
+		}
+	}
 	if err != nil {
 		return nil, nil, c.internal(err, "Pesanan tidak dapat dibaca.")
 	}

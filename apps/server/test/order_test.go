@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 )
@@ -582,5 +583,36 @@ func TestStaffOrderReads(t *testing.T) {
 		if code, _ := do(t, app, "GET", p, "", ""); code != 401 {
 			t.Fatalf("%s no token = %d", p, code)
 		}
+	}
+}
+
+// Pool penuh: submit dan baca order tidak boleh menahan satu koneksi sambil meminta koneksi kedua.
+// Ditemukan lewat uji beban staging (pool 20 habis, semua transaksi saling menunggu).
+func TestOrderReadsNeverNeedASecondPoolConnection(t *testing.T) {
+	app := orderApp(t)
+	s := openT1(t, app)
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB.SetMaxOpenConns(1)
+	t.Cleanup(func() { sqlDB.SetMaxOpenConns(20) })
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if code, b := guest(t, app, s, "POST", "/api/v1/customer/orders", "p1", basket("p1", menuPrice, 1, "")); code != 201 {
+			t.Errorf("submit: %d %s", code, b)
+		}
+		if code, b := guest(t, app, s, "GET", "/api/v1/customer/orders/p1", "", ""); code != 200 {
+			t.Errorf("get: %d %s", code, b)
+		}
+		if code, b := guest(t, app, s, "GET", "/api/v1/customer/orders", "", ""); code != 200 {
+			t.Errorf("list: %d %s", code, b)
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(15 * time.Second):
+		t.Fatal("deadlock: order read holds a pool connection while waiting for another")
 	}
 }
