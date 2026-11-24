@@ -36,6 +36,27 @@ class ArchitectureCheckTest(unittest.TestCase):
         )
         self.assertTrue(any("Android domain" in item for item in found))
 
+    def test_rejects_new_server_layer_violations(self) -> None:
+        cases = {
+            "apps/server/internal/entity/x_entity.go": 'package entity\nimport "github.com/thekujie/server/internal/usecase"\n',
+            "apps/server/internal/model/x_model.go": 'package model\nimport "github.com/gofiber/fiber/v2"\n',
+            "apps/server/internal/usecase/x_usecase.go": 'package usecase\nimport "github.com/gofiber/fiber/v2"\n',
+            "apps/server/internal/delivery/http/x_controller.go": 'package http\nimport "gorm.io/gorm"\n',
+            "apps/server/internal/repository/x_repository.go": 'package repository\nfunc f(db any){ db.Begin() }\n',
+        }
+        for path, source in cases.items():
+            with self.subTest(path=path):
+                self.assertTrue(self.check(path, source), path)
+
+    def test_accepts_new_server_layers(self) -> None:
+        for path, source in {
+            "apps/server/internal/usecase/x_usecase.go": 'package usecase\nimport "gorm.io/gorm"\n',
+            "apps/server/internal/delivery/http/x_controller.go": 'package http\nimport "github.com/gofiber/fiber/v2"\n',
+            "apps/server/internal/repository/x_repository.go": 'package repository\nimport "gorm.io/gorm"\n',
+        }.items():
+            with self.subTest(path=path):
+                self.assertEqual(self.check(path, source), [])
+
     def test_accepts_valid_boundaries(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

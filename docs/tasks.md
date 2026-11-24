@@ -627,6 +627,7 @@ Aturan khusus M9: tidak ada perubahan perilaku bersama refactor; satu task satu 
 - Selesai: contoh pelanggaran gagal, struktur sah lulus.
 - Verifikasi: `make lint`, self-test.
 - Rollback: kembalikan skrip lama.
+- Status (24 Nov 2026): **Selesai.** Aturan baru di `scripts/architecture_check.py` + self-test (6 test); `make lint` hijau.
 
 ### T102. Fitur access, useradmin, customersession, operationalsession
 

@@ -14,6 +14,36 @@ def violations(root: Path) -> list[str]:
             "server domain imports an outer layer",
         ),
         (
+            root / "apps/server/internal/entity",
+            "*.go",
+            (r'/internal/(usecase|delivery|repository|gateway|config)', r'"github.com/gofiber/'),
+            "server entity imports an outer layer",
+        ),
+        (
+            root / "apps/server/internal/model",
+            "*.go",
+            (r'/internal/(usecase|delivery|repository|gateway|config)', r'"github.com/gofiber/'),
+            "server model imports an outer layer",
+        ),
+        (
+            root / "apps/server/internal/usecase",
+            "*.go",
+            (r'"github.com/gofiber/', r'/internal/delivery'),
+            "server usecase imports fiber or delivery",
+        ),
+        (
+            root / "apps/server/internal/delivery",
+            "*.go",
+            (r'"gorm.io/', r'/internal/repository"'),
+            "server delivery accesses gorm or repository",
+        ),
+        (
+            root / "apps/server/internal/repository",
+            "*.go",
+            (r'\.Begin\(', r'\.Transaction\(', r'/internal/(usecase|delivery)'),
+            "server repository opens a transaction or imports an outer layer",
+        ),
+        (
             root / "apps/web/src/components",
             "*.tsx",
             (r"import\s*\{[^}]*\bapi\b[^}]*\}\s*from\s*['\"]@/lib/api['\"]", r"\bfetch\s*\(", r"\bsessionStorage\b"),
