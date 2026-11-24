@@ -1039,3 +1039,18 @@ Rujukan untuk T109 (tidak diubah): skrip ops/ubuntu & systemd merujuk `cmd/serve
 Drill lokal: backup→verify OK (dump 108757 B, schema 16, media tar). Restore ke DB sementara TIDAK bisa: role test tanpa CREATE DATABASE. Gantinya `TestRestoreDrill` di internal/backup (drop schema public, restore, reconcile, rearm) lulus. Detail drill nyata tetap di ops/DRILL-REPORT.md.
 Curl nyata (cmd/web :18090 + cmd/worker, tiruan HTTP :55998): readyz 200; ops/status 200; POST backups admin 501 BACKUP_UNSUPPORTED, tanpa auth 401; export sesi 202 → job `export:sx` done, tiruan menerima Idempotency-Key=sx; alert outbox_backlog → job telegram.alert done, teks diterima tiruan. Semua proses dimatikan.
 Gate: gofmt kosong, vet, build, race `./test/ ./internal/...` ok (465 PASS, 1 SKIP = Soak butuh SOAK_DURATION), `go test ./...` ok, make lint (arsitektur ok), make test ok, git diff --check ok.
+
+## T108/T110. Ukur lama vs baru di staging (2 vCPU, dipakai bersama, via Cloudflare ~50 ms RTT)
+Alat: k6 `loadtest/load.js` (catalog 50%, pull 25%, tracking 15%, submit 10%), `loadtest/ladder.sh`, 60 s per langkah, arrival rate tetap. Data uji dihapus (`cleanup.sql`), staging dikembalikan ke `v0.9.0-stg5`.
+
+| target/s | lama RPS, submit p95, catalog p95 | baru (idle=20 + fix) RPS, submit p95, catalog p95 |
+|---|---|---|
+| 150 | 194, 127, 133 ms | 195, 128, 129 ms |
+| 300 | 386, 158, 147 ms | 385, 152, 150 ms |
+| 450 | 577, 363, 186 ms, CPU 100% | 577, 208 (loadnew2) / 225 (loadnew3), 176 / 172 ms |
+| 600 | 718, 2316, 1577 ms | 308 + 2,3% error (loadnew2), 760, 843, 524 ms (loadnew3) |
+
+Temuan dari uji (bug nyata, diperbaiki, test regresi `TestOrderReadsNeverNeedASecondPoolConnection`):
+1. Pool GORM `MaxIdleConns(2)`: koneksi dibuka ulang terus, CPU host 100% pada 150/s (lama 43%). Sekarang idle = max = 20.
+2. `customerView` dan `CustomerOrders` memegang koneksi transaksi lalu meminta koneksi kedua (`ActiveQRIS`). Pada 600/s pool 20 habis dan semua macet (login 524). Pembacaan QRIS dipindah ke luar transaksi.
+Kesimpulan: kapasitas baru setara lama (jenuh sekitar 450 sampai 600/s pada 2 vCPU, tanpa error sampai 450). Baru lebih baik di 450 (submit p95 208 vs 363 ms) dan tahan beban lebih (600/s tanpa error, lama tidak). Soak 10 menit pada 70% (T110) belum dijalankan.
