@@ -689,6 +689,14 @@ Aturan khusus M9: tidak ada perubahan perilaku bersama refactor; satu task satu 
 - Verifikasi: `make test`, `make lint`, `go test -race -timeout 30m -p 1 ./...`, angka sebelum dan sesudah di REPORT.
 - Rollback: tahan merge.
 
+### T110. Uji beban k6 di staging (batas throughput dan latency)
+
+- Dependensi: T108. Dikerjakan sebelum T109 (cutover).
+- Pekerjaan: skrip k6 di `apps/server/loadtest/` (JS, tanpa dependensi lain). Skenario baca + tulis: katalog publik, tracking order customer, submit order customer (Idempotency-Key unik per iterasi), sync pull staf. Profil `ramping-arrival-rate` naik bertahap sampai ambang gagal (p95 > 500 ms atau error > 1 persen), lalu soak 10 menit di 70 persen beban puncak. Target dan kredensial dari env (`BASE_URL`, akun staf uji dari vault, bukan di repo). Data uji ditandai (label customer berawalan `LOADTEST`) dan dibersihkan lewat skrip setelah uji. Metrik: RPS tercapai, p50/p95/p99 per endpoint, error rate, plus CPU, memori, koneksi DB server (pg_stat_activity) saat uji.
+- Selesai: laporan di REPORT dengan RPS maksimum yang lolos ambang, latency per endpoint, titik jenuh (CPU, pool DB, atau lock), dan perbandingan dengan backend lama bila bisa dijalankan di staging yang sama.
+- Verifikasi: jalan di staging dengan izin Wildan, data uji bersih setelahnya, `make lint` hijau.
+- Rollback: hapus folder `loadtest`.
+
 ### T109. Cutover dan pembersihan
 
 - Dependensi: T108 dan persetujuan Wildan.
