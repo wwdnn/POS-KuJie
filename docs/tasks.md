@@ -673,6 +673,7 @@ Aturan khusus M9: tidak ada perubahan perilaku bersama refactor; satu task satu 
 - Selesai: test sync, cursor ditolak server, conflict lulus; kontrak Android tidak berubah.
 - Verifikasi: test paket, `LiveServerTest` hanya di emulator, bukan HP.
 - Rollback: revert commit.
+- Status (24 Nov 2026): **Selesai** (tahap 1 dan 2). Bukti: `apps/server/REPORT.md` bagian T106. Sisa ke T107: outbox, worker, readyz, ops/status, backups. `LiveServerTest` Android belum dijalankan (emulator saja, belum dilakukan).
 
 ### T107. Gateway ops, worker, backup, telemetry, CLI ops
 
