@@ -301,3 +301,34 @@ func TestSettingsReceiptAndTickets(t *testing.T) {
 		t.Fatalf("ticket stale = %d", code)
 	}
 }
+
+// lama: TestCatalogQueryReturnsRepositorySnapshot
+func TestCatalogReturnsSnapshotAndEmptyCollectionsAreArrays(t *testing.T) {
+	app := newApp(t)
+	_, b := do(t, app, "GET", "/api/v1/customer/catalog", "", "")
+	for _, key := range []string{`"categories":[]`, `"items":[]`, `"option_groups":[]`} {
+		if !strings.Contains(b, key) {
+			t.Fatalf("empty catalog lacks %s: %s", key, b)
+		}
+	}
+
+	seedCatalog(t)
+	_, b = do(t, app, "GET", "/api/v1/customer/catalog", "", "")
+	var out struct {
+		Data struct {
+			Items []struct {
+				ID        string `json:"menu_id"`
+				Name      string `json:"name"`
+				Active    bool   `json:"active"`
+				Available bool   `json:"available"`
+			} `json:"items"`
+			OptionGroups []any `json:"option_groups"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(b), &out); err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Data.Items) != 1 || out.Data.Items[0].ID != "m1" || out.Data.Items[0].Name != "Latte" || !out.Data.Items[0].Active || !out.Data.Items[0].Available || out.Data.OptionGroups == nil {
+		t.Fatalf("snapshot = %s", b)
+	}
+}

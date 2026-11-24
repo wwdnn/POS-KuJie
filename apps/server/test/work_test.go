@@ -325,3 +325,39 @@ func TestCashSaleConcurrent(t *testing.T) {
 		t.Fatal("double money")
 	}
 }
+
+// lama: TestRecordProductionUpdatesRequirementAtomically
+func TestWorkProductionUpdatesRequirementAndRecordTogether(t *testing.T) {
+	app := orderApp(t)
+	cashier := login(t, app, "cashier")
+	cashSale(t, app, cashier, "c1")
+
+	code, b := work(t, app, cashier, "p1", "work.record_production", `{"order_id":"c1","group_id":"bar","quantity_delta":2,"expected_version":1}`)
+	data := dataOf(t, b)
+	if code != 200 || data["completed_quantity"] != float64(2) || data["status"] != "completed" || data["version"] != float64(2) {
+		t.Fatalf("production = %d %s", code, b)
+	}
+	if n := count(t, `select count(*) from fulfillment_records where kind='production' and quantity=2 and work_requirement_id='c1/bar'`); n != 1 {
+		t.Fatalf("production records = %d", n)
+	}
+	if n := count(t, `select count(*) from work_requirements where id='c1/bar' and completed_quantity=2 and version=2`); n != 1 {
+		t.Fatal("requirement row not updated with the record")
+	}
+}
+
+// lama: TestRecordProductionRejectsOverproduction
+func TestWorkProductionRejectsOverproductionAfterPartial(t *testing.T) {
+	app := orderApp(t)
+	cashier := login(t, app, "cashier")
+	cashSale(t, app, cashier, "c1")
+	if code, b := work(t, app, cashier, "p1", "work.record_production", `{"order_id":"c1","group_id":"bar","quantity_delta":1,"expected_version":1}`); code != 200 {
+		t.Fatalf("p1 = %d %s", code, b)
+	}
+
+	if code, _ := work(t, app, cashier, "p2", "work.record_production", `{"order_id":"c1","group_id":"bar","quantity_delta":2,"expected_version":2}`); code != 409 {
+		t.Fatalf("overproduction = %d", code)
+	}
+	if n := count(t, `select count(*) from fulfillment_records`); n != 1 {
+		t.Fatalf("invalid production persisted: %d records", n)
+	}
+}

@@ -560,3 +560,42 @@ func TestMoneyReconcilesAfterSaleTransferRefund(t *testing.T) {
 		t.Fatalf("paid %d refunded %d", paid, refunded)
 	}
 }
+
+// lama: TestCompleteCashRefundPersistsDisbursementAndDrawerMovement
+func TestCashRefundCompletePersistsDisbursementAndDrawerOut(t *testing.T) {
+	app, _, cashier := cashApp(t)
+	act(t, app, cashier, "a1", "order.create_qris_sale", qrisSale("p1", qrisSaleTotal, "A"))
+	verifyQRIS(t, app, cashier, "p1", "P-1", 0, 200)
+	do(t, app, "POST", "/api/v1/staff/orders/p1/link-double-payment", cashier, fmt.Sprintf(`{"provider_reference":"P-2","amount_rp":%d}`, qrisSaleTotal))
+	rid := refundIDOf(t, "p1")
+	amount := count(t, `select amount_rp from refunds where id=?`, rid)
+
+	code, b := do(t, app, "POST", "/api/v1/staff/refunds/"+rid+"/complete", cashier, `{"method":"cash","cash_account_id":"drawer"}`)
+	if data := dataOf(t, b); code != 200 || data["status"] != "done" || data["marked_done"] != true {
+		t.Fatalf("complete = %d %s", code, b)
+	}
+	if n := count(t, `select count(*) from refund_disbursements where refund_id=? and amount_rp=?`, rid, amount); n != 1 {
+		t.Fatalf("disbursement of %d = %d", amount, n)
+	}
+	if n := count(t, `select count(*) from cash_ledger_entries e join refund_disbursements d on d.id=e.refund_disbursement_id
+		where d.refund_id=? and e.direction='out' and e.kind='refund_cash' and e.cash_account_id='drawer' and e.amount_rp=?`, rid, amount); n != 1 {
+		t.Fatalf("drawer out entries = %d", n)
+	}
+}
+
+// lama: TestRecordCashTransferPersistsBothLedgerSides
+func TestCashTransferReturnsIDAndWritesOutAndInSides(t *testing.T) {
+	app, _, cashier := cashApp(t)
+	code, b := do(t, app, "POST", "/api/v1/staff/cash-transfers", cashier, `{"transfer_id":"transfer-1","source_account_id":"drawer","destination_account_id":"cafe","amount_rp":20000,"reason":"setor kas"}`)
+	if code != 201 || dataOf(t, b)["transfer_id"] != "transfer-1" {
+		t.Fatalf("transfer = %d %s", code, b)
+	}
+	for _, side := range []struct{ account, direction string }{{"drawer", "out"}, {"cafe", "in"}} {
+		if n := count(t, `select count(*) from cash_ledger_entries where transfer_id='transfer-1' and cash_account_id=? and direction=? and amount_rp=20000`, side.account, side.direction); n != 1 {
+			t.Fatalf("%s %s entries = %d", side.account, side.direction, n)
+		}
+	}
+	if n := count(t, `select count(*) from cash_ledger_entries where transfer_id='transfer-1'`); n != 2 {
+		t.Fatalf("sides = %d", n)
+	}
+}

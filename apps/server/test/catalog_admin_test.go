@@ -400,3 +400,19 @@ func TestTicketTemplateUpdate(t *testing.T) {
 		t.Fatalf("cascade left %d rows", n)
 	}
 }
+
+// lama: TestActionExecuteRejectsReusedIDWithDifferentPayload
+func TestActionLedgerRejectsReusedIDWithDifferentPayloadWithoutApplying(t *testing.T) {
+	app, admin, _ := qaApp(t)
+	if code, b := act(t, app, admin, "reuse-1", "catalog.upsert_category", `{"category_id":"C9","name":"Teh","active":true,"version":0}`); code != 200 {
+		t.Fatalf("first = %d %s", code, b)
+	}
+
+	code, b := act(t, app, admin, "reuse-1", "catalog.upsert_category", `{"category_id":"C9","name":"Kopi","active":true,"version":0}`)
+	if code != 409 || !strings.Contains(b, "IDEMPOTENCY_KEY_REUSED") {
+		t.Fatalf("reused = %d %s", code, b)
+	}
+	if n := count(t, `select count(*) from menu_categories where id='C9' and name='Teh'`); n != 1 {
+		t.Fatal("reused action id was applied")
+	}
+}
