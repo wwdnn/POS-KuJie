@@ -23,10 +23,6 @@ func work(t *testing.T, app *fiber.App, cashier, id, typ, payload string) (int, 
 	return act(t, app, cashier, id, typ, payload)
 }
 
-func reqVersion(t *testing.T, order, group string) int {
-	return count(t, `select version from work_requirements where order_id=? and work_group_id=?`, order, group)
-}
-
 // lama: TestRecordProduction*, TestRecordDeliveryCompletesOrderAfterLastGroup,
 // TestFulfillmentRepositoryCompletesOrderAfterAllGroupsDelivered, TestFulfillmentWritesArePublishedToChangeFeed,
 // TestDispatchRecordsHandoverForQueuedOrder, TestDispatchKeepsEveryReprint

@@ -185,20 +185,5 @@ func entityTypeOf(actionType string) string {
 	return "staff"
 }
 
-// decodeAction parses an action payload; a bad payload is the 400 of the action envelope.
-func decodeAction(payload json.RawMessage, v any) error {
-	if err := json.Unmarshal(payload, v); err != nil {
-		return model.ErrInvalidAction
-	}
-	return nil
-}
-
-func marshalResult[T any](value T, err error) (json.RawMessage, error) {
-	if err != nil {
-		return nil, err
-	}
-	return json.Marshal(value)
-}
-
 // Tx is the ledger transaction handed to action handlers; delivery never imports gorm.
 type Tx = *gorm.DB

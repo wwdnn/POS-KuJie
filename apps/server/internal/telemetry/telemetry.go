@@ -5,7 +5,6 @@ package telemetry
 import (
 	"log/slog"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -99,11 +98,6 @@ func (t *Telemetry) Middleware(next http.Handler) http.Handler {
 }
 
 var secretKeys = map[string]bool{"password": true, "token": true, "authorization": true, "cookie": true, "secret": true, "csrf": true, "pin": true}
-
-// NewLogger writes JSON and masks secret-looking attribute keys.
-func NewLogger() *slog.Logger {
-	return slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{ReplaceAttr: Redact}))
-}
 
 func Redact(_ []string, a slog.Attr) slog.Attr {
 	if secretKeys[strings.ToLower(a.Key)] {

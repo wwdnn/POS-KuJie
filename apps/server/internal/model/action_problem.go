@@ -18,5 +18,3 @@ func ProblemInvalidAction() *Problem { return ProblemInvalidInput("Periksa isi a
 func ProblemActionFormat() *Problem { return ProblemInvalidInput("Format aksi tidak valid.") }
 
 func ProblemActionAdminOnly() *Problem { return ProblemForbidden("Aksi ini hanya untuk admin.") }
-
-func ProblemInvalidCatalog() *Problem { return ProblemInvalidAction() }

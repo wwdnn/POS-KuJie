@@ -28,14 +28,6 @@ type OperationalSessionView struct {
 	OpenedAt         time.Time     `json:"opened_at"`
 	Version          int64         `json:"version"`
 }
-type StaffUserView struct {
-	ID           string `json:"user_id"`
-	Username     string `json:"username"`
-	Name         string `json:"name"`
-	Role         Role   `json:"role"`
-	PasswordHash string `json:"-"`
-	Active       bool   `json:"active"`
-}
 type MenuCategory struct {
 	ID           string `json:"category_id"`
 	Name         string `json:"name"`

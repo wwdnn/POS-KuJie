@@ -99,10 +99,6 @@ func (c *CashUseCase) Movements(ctx context.Context, accountID string, after *mo
 	return rows, next, nil
 }
 
-func (c *CashUseCase) MovementsForSession(ctx context.Context, sessionID string) ([]entity.CashMovement, error) {
-	return c.CashRepository.MovementsForSession(c.DB.WithContext(ctx), sessionID)
-}
-
 func (c *CashUseCase) RecordManualMovement(ctx context.Context, req model.CashMovementRequest, actor model.Auth, at time.Time) (result entity.CashMovement, err error) {
 	if req.MovementID == "" {
 		req.MovementID = randomToken()

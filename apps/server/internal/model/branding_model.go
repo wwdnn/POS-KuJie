@@ -137,10 +137,6 @@ func ProblemMediaNotFound() *Problem {
 	return NewProblem(http.StatusConflict, "MEDIA_NOT_FOUND", "Gambar tidak ditemukan", "Gambar yang diunggah sudah dihapus. Unggah ulang.")
 }
 
-func ProblemQRISUnavailable() *Problem {
-	return NewProblem(http.StatusNotFound, "NOT_FOUND", "QRIS belum tersedia", "Hubungi kasir untuk pembayaran.")
-}
-
 func ProblemInvalidSettings() *Problem { return ProblemInvalidInput("Periksa isi pengaturan.") }
 
 var (
