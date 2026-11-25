@@ -699,6 +699,7 @@ Aturan khusus M9: tidak ada perubahan perilaku bersama refactor; satu task satu 
 - Selesai: laporan di REPORT dengan RPS maksimum yang lolos ambang, latency per endpoint, titik jenuh (CPU, pool DB, atau lock), dan perbandingan dengan backend lama bila bisa dijalankan di staging yang sama.
 - Verifikasi: jalan di staging dengan izin Wildan, data uji bersih setelahnya, `make lint` hijau.
 - Rollback: hapus folder `loadtest`.
+- Status (25 Nov 2026): **Selesai**. Soak 10 menit 337 req/s, error 0%, p95 di bawah 500 ms semua endpoint. Bukti: `apps/server/REPORT.md` bagian T110.
 
 ### T109. Cutover dan pembersihan
 

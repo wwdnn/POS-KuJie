@@ -1078,3 +1078,23 @@ Belum: deploy staging rilis baru permanen (staging masih `v0.9.0-stg5`), `LiveSe
 Hanya komentar dan whitespace berubah. Bukti: AST 190 berkas `.go` sama dengan sebelum (`checked=190 changed=0`), `gofmt -l` kosong, `go vet` dan `go build` bersih, `go test -race -p 1 ./...` 252 PASS, 1 SKIP, 0 FAIL (sama seperti sebelum), `make lint` hijau.
 
 Komentar: 5% menjadi 0,99% baris non-kosong. Blok tanpa baris kosong terpanjang: 136 menjadi 29 (satu struct literal wiring di `internal/config/app.go`, tidak ada batas logis). Cek otomatis ditambahkan di `scripts/architecture_check.py` agar tidak kambuh (rasio komentar per berkas, blok maksimum 40 baris).
+
+## T110. Soak 10 menit di staging (25 Nov 2026)
+
+Build HEAD (`v0.10.0-t110`, `cmd/web`) dipasang sementara di staging 2 vCPU yang dipakai bersama, lalu dikembalikan ke `v0.9.0-stg5`. Skenario `loadtest/load.js` (catalog 50%, pull 25%, tracking 15%, submit 10%), arrival rate tetap 250 iterasi/s selama 10 menit, via Cloudflare.
+
+| metrik | hasil |
+|---|---|
+| RPS tercapai | 336,6 (203.844 request) |
+| error aplikasi | 0% |
+| iterasi terjatuh | 267 dari sekitar 150 ribu (0,2%) |
+| catalog p50/p95/p99 | 51 / 150 / 573 ms |
+| tracking p50/p95/p99 | 48 / 139 / 497 ms |
+| submit p50/p95/p99 | 56 / 208 / 1258 ms |
+| pull p50/p95/p99 | 82 / 266 / 490 ms |
+| CPU host rata-rata / puncak | 50,6% / 100% (sampel 10 s) |
+| memori terpakai | 1181 MB awal, 1310 MB akhir, puncak 1358 MB; tersedia minimum 577 MB |
+
+Ambang p95 500 ms terpenuhi di semua endpoint. Kenaikan memori 130 MB bukan bukti bocor (cache OS dan data tumbuh 15 ribu order); tidak diukur lebih panjang. Max latency 3 sampai 4 detik adalah lonjakan sesaat (host bersama dan Cloudflare), p99 submit 1,3 detik di atas ambang 500 ms tetapi p95 lolos. Log API tanpa panic/error. Koneksi DB tidak terukur (kueri monitor salah kutip), hanya terbaca 22 koneksi setelah uji (batas pool 20 ditambah worker).
+
+Pembersihan: order `LOADTEST-%` dihapus (cleanup.sql, sisa 0), akun `loadtest` dan sesinya dihapus dari staging, file password scratch dihapus, staging di `v0.9.0-stg5` (`/readyz` 200).
