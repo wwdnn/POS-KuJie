@@ -17,7 +17,7 @@ Dokumen ini menetapkan target teknis untuk penyelarasan web dan Android terhadap
 ### 1.1 Kondisi kode aktual
 
 - Server berupa modular monolith Go dengan layer `entity`, `model`, `usecase`, `repository`, `delivery`, dan `gateway` (arsitektur acuan Fiber/GORM, §3.1).
-- Runtime server masih memakai beberapa store memori serta persistensi ulang seluruh bundle JSON melalui `STATE_FILE`. PostgreSQL yang sudah diputuskan belum menjadi runtime.
+- Runtime server memakai PostgreSQL lewat GORM (migrasi `db/migrations`). Store memori dan `STATE_FILE` sudah dihapus di T109.
 - Web memakai Preact, TypeScript, Vite, CSS tunggal, dan adapter API manual.
 - Android memakai Kotlin/XML, Room 2.6.1, `HttpURLConnection`, JSON manual, serta beberapa Activity terpisah.
 - Fungsi inti pesanan meja, klaim/verifikasi QRIS, POS tunai, antrean, sync, kas, closing, persistence, backup, dan integrasi sebagian sudah ada.
@@ -543,7 +543,7 @@ Enum klien memiliki fallback `Unknown(raw)` agar server dapat berkembang tanpa c
 
 ### 5.1 Database target
 
-PostgreSQL adalah database pusat sesuai keputusan system design. JSON `STATE_FILE` hanya jembatan development dan sumber migrasi awal, bukan target produksi.
+PostgreSQL adalah database pusat sesuai keputusan system design dan sudah menjadi satu-satunya runtime (T109).
 
 Kelompok tabel:
 
