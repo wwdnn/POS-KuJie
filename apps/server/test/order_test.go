@@ -12,7 +12,6 @@ import (
 	"github.com/gofiber/fiber/v2"
 )
 
-// orderApp: open shift, table T1, menu m1 (25000, option group "size" optional max 1 with "large" +3000).
 func orderApp(t *testing.T) *fiber.App {
 	t.Helper()
 	app := customerApp(t)
@@ -30,7 +29,6 @@ func basket(id string, total int64, qty int, extra string) string {
 	return fmt.Sprintf(`{"order_id":%q,"service_type":"dine_in","accepted_total_rp":%d,"items":[{"item_id":"x-%s","menu_id":"m1","quantity":%d%s}]}`, id, total, id, qty, extra)
 }
 
-// guest sends one request with cookie, CSRF token and optional Idempotency-Key.
 func guest(t *testing.T, app *fiber.App, s custSession, method, path, key, body string) (int, string) {
 	t.Helper()
 	res := request(t, app, method, path, "", body, withCookie(s, func(r *http.Request) {
@@ -63,7 +61,6 @@ func dataOf(t *testing.T, body string) map[string]any {
 	return env.Data
 }
 
-// lama: TestCustomerIdempotencyKey
 func TestCustomerIdempotencyKey(t *testing.T) {
 	app := orderApp(t)
 	s := openT1(t, app)
@@ -76,7 +73,6 @@ func TestCustomerIdempotencyKey(t *testing.T) {
 	}
 }
 
-// lama: TestCustomerRetryAndSubmissionLookup
 func TestCustomerRetryAndSubmissionLookup(t *testing.T) {
 	app := orderApp(t)
 	s := openT1(t, app)
@@ -90,6 +86,7 @@ func TestCustomerRetryAndSubmissionLookup(t *testing.T) {
 	if code, b := guest(t, app, s, "GET", "/api/v1/customer/submissions/s1", "", ""); code != 200 || !strings.Contains(b, `"state":"created"`) {
 		t.Fatalf("after send: %d %s", code, b)
 	}
+
 	again := strings.ReplaceAll(body, "x-s1", "other-line-id")
 	if code, b := guest(t, app, s, "POST", "/api/v1/customer/orders", "s1", again); code != 200 {
 		t.Fatalf("retry: %d %s", code, b)
@@ -103,7 +100,6 @@ func TestCustomerRetryAndSubmissionLookup(t *testing.T) {
 	}
 }
 
-// lama: TestCustomerConcurrentSameKeyMakesOneOrder + TestOrderRepositorySerializesUnpaidOrderPerCustomerSession
 func TestCustomerConcurrentSameKeyMakesOneOrder(t *testing.T) {
 	app := orderApp(t)
 	s := openT1(t, app)
@@ -119,6 +115,7 @@ func TestCustomerConcurrentSameKeyMakesOneOrder(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+
 	close(codes)
 	created := 0
 	for c := range codes {
@@ -135,7 +132,6 @@ func TestCustomerConcurrentSameKeyMakesOneOrder(t *testing.T) {
 	}
 }
 
-// lama: TestOrderRepositorySerializesUnpaidOrderPerCustomerSession: two different keys, one guest, one winner.
 func TestConcurrentDifferentKeysOneUnpaidOrderWins(t *testing.T) {
 	app := orderApp(t)
 	s := openT1(t, app)
@@ -151,6 +147,7 @@ func TestConcurrentDifferentKeysOneUnpaidOrderWins(t *testing.T) {
 	}
 	wg.Wait()
 	close(codes)
+
 	ok, blocked := 0, 0
 	for c := range codes {
 		switch c {
@@ -167,7 +164,6 @@ func TestConcurrentDifferentKeysOneUnpaidOrderWins(t *testing.T) {
 	}
 }
 
-// lama: TestOrderRepositoryCreatesPricedSnapshot + TestCreateOrderPricesAndSnapshotsCatalog
 func TestOrderPricesAndSnapshotsCatalog(t *testing.T) {
 	app := orderApp(t)
 	s := openT1(t, app)
@@ -180,6 +176,7 @@ func TestOrderPricesAndSnapshotsCatalog(t *testing.T) {
 	if !strings.HasPrefix(fmt.Sprint(d["order_code"]), "P-") || d["total_due_rp"].(float64) != float64(total) {
 		t.Fatalf("order = %v", d)
 	}
+
 	var name, opt string
 	var unit, line int64
 	if err := db.Raw(`select i.menu_name_snapshot,i.unit_price_rp,i.total_rp,o.option_name_snapshot from order_items i join order_item_options o on o.order_item_id=i.id where i.order_id='p1'`).
@@ -194,7 +191,6 @@ func TestOrderPricesAndSnapshotsCatalog(t *testing.T) {
 	}
 }
 
-// lama: TestCreateOrderRequiresAcceptedServerTotal / TestRepriceAndClosed (kait reprice + tutup)
 func TestRepriceAndOrderingClosed(t *testing.T) {
 	app := orderApp(t)
 	s := openT1(t, app)
@@ -214,7 +210,6 @@ func TestRepriceAndOrderingClosed(t *testing.T) {
 	}
 }
 
-// lama: TestOrderUsesLiveTakeawayFee
 func TestOrderUsesLiveTakeawayFee(t *testing.T) {
 	app := orderApp(t)
 	exec(t, `update cash_settings set takeaway_fee_rp=3500 where id=true`)
@@ -227,7 +222,6 @@ func TestOrderUsesLiveTakeawayFee(t *testing.T) {
 	}
 }
 
-// lama: TestCreateOrderRejectsNonTableServiceType (reserve/kosong/asing ditolak untuk sesi meja)
 func TestOrderRejectsServiceTypeMismatch(t *testing.T) {
 	app := orderApp(t)
 	s := openT1(t, app)
@@ -239,7 +233,6 @@ func TestOrderRejectsServiceTypeMismatch(t *testing.T) {
 	}
 }
 
-// lama: TestOrderRejectsQuantityAndNotesOverLimit
 func TestOrderRejectsQuantityAndNotesOverLimit(t *testing.T) {
 	app := orderApp(t)
 	s := openT1(t, app)
@@ -255,7 +248,6 @@ func TestOrderRejectsQuantityAndNotesOverLimit(t *testing.T) {
 	}
 }
 
-// lama: TestCustomerOrderContractParity
 func TestCustomerOrderContractParity(t *testing.T) {
 	app := orderApp(t)
 	s := openT1(t, app)
@@ -271,6 +263,7 @@ func TestCustomerOrderContractParity(t *testing.T) {
 	if table == nil || table["name"] != "T1" || table["table_id"] != "T1" {
 		t.Fatalf("201 table incomplete: %v", c["table"])
 	}
+
 	items, _ := r["items"].([]any)
 	started, _ := r["checkout"].(map[string]any)["started_at"].(string)
 	if len(items) != 1 || r["operational_session_id"] == "" || strings.HasPrefix(started, "0001") {
@@ -285,13 +278,13 @@ func TestCustomerOrderContractParity(t *testing.T) {
 	}
 }
 
-// lama: TestCustomerOrderValidationMessages
 func TestCustomerOrderValidationMessages(t *testing.T) {
 	app := orderApp(t)
 	s := openT1(t, app)
 	line := func(extra string) string {
 		return fmt.Sprintf(`{"service_type":"dine_in","accepted_total_rp":%d,"items":[{"menu_id":"m1","quantity":1%s}]}`, menuPrice, extra)
 	}
+
 	for i, tc := range []struct {
 		name, body string
 		code       int
@@ -308,6 +301,7 @@ func TestCustomerOrderValidationMessages(t *testing.T) {
 		{"unavailable menu", strings.Replace(line(""), "m1", "NO-SUCH-MENU", 1), 404, "habis atau tidak aktif", "items[0].menu_id", "ITEM_UNAVAILABLE"},
 	} {
 		code, out := guest(t, app, s, "POST", "/api/v1/customer/orders", fmt.Sprintf("v%d", i), tc.body)
+
 		if code != tc.code || !strings.Contains(out, tc.want) {
 			t.Errorf("%s: %d %s", tc.name, code, out)
 		}
@@ -324,7 +318,6 @@ func TestCustomerOrderValidationMessages(t *testing.T) {
 	}
 }
 
-// markPaid pays an order through the real path: payment claim, then cashier verify-qris.
 func markPaid(t *testing.T, app *fiber.App, s custSession, id string) {
 	t.Helper()
 	if code, b := claim(t, app, s, id); code != 200 {
@@ -333,7 +326,6 @@ func markPaid(t *testing.T, app *fiber.App, s custSession, id string) {
 	verifyQRIS(t, app, login(t, app, "cashier"), id, "ref-"+id, 0, 200)
 }
 
-// lama: TestCustomerOrderListKeysetSummaryAndReceipt
 func TestCustomerOrderListKeysetSummaryAndReceipt(t *testing.T) {
 	app := orderApp(t)
 	s := openT1(t, app)
@@ -354,6 +346,7 @@ func TestCustomerOrderListKeysetSummaryAndReceipt(t *testing.T) {
 	}
 	var seen []string
 	cursor := ""
+
 	for pages := 0; pages < 10; pages++ {
 		path := "/api/v1/customer/orders?limit=2"
 		if cursor != "" {
@@ -373,6 +366,7 @@ func TestCustomerOrderListKeysetSummaryAndReceipt(t *testing.T) {
 				Next *string `json:"next_cursor"`
 			}
 		}
+
 		if err := json.Unmarshal([]byte(b), &out); err != nil || code != 200 {
 			t.Fatalf("page: %d %s", code, b)
 		}
@@ -387,6 +381,7 @@ func TestCustomerOrderListKeysetSummaryAndReceipt(t *testing.T) {
 		}
 		cursor = *out.Data.Next
 	}
+
 	uniq := map[string]bool{}
 	for _, id := range seen {
 		uniq[id] = true
@@ -397,6 +392,7 @@ func TestCustomerOrderListKeysetSummaryAndReceipt(t *testing.T) {
 	if code, _ := guest(t, app, s, "GET", "/api/v1/customer/orders?cursor=forged", "", ""); code != 400 {
 		t.Fatalf("forged cursor: %d", code)
 	}
+
 	if code, _ := guest(t, app, s, "GET", "/api/v1/customer/orders?limit=101", "", ""); code != 400 {
 		t.Fatalf("limit 101: %d", code)
 	}
@@ -411,7 +407,6 @@ func TestCustomerOrderListKeysetSummaryAndReceipt(t *testing.T) {
 	}
 }
 
-// lama: TestCustomerRefundSummaryFollowsRefundState (refund dibuat langsung di DB; T105 menulis lewat aksi)
 func TestCustomerRefundSummaryFollowsRefundState(t *testing.T) {
 	app := orderApp(t)
 	s := openT1(t, app)
@@ -432,7 +427,6 @@ func TestCustomerRefundSummaryFollowsRefundState(t *testing.T) {
 	}
 }
 
-// lama: TestCustomerReadsCarryCheckoutDeadline
 func TestCustomerReadsCarryCheckoutDeadline(t *testing.T) {
 	app := orderApp(t)
 	s := openT1(t, app)
@@ -447,7 +441,6 @@ func TestCustomerReadsCarryCheckoutDeadline(t *testing.T) {
 	}
 }
 
-// lama: TestQueryHidesOrderAfterAccessWindowCloses + TestQueryReportsMissingOrderDistinctly + TestQueryLoadsCancelReason/ItemOptions
 func TestCustomerOrderAccessWindowAndReadback(t *testing.T) {
 	app := orderApp(t)
 	s := openT1(t, app)
@@ -461,6 +454,7 @@ func TestCustomerOrderAccessWindowAndReadback(t *testing.T) {
 		t.Fatalf("missing order: %d", code)
 	}
 	exec(t, `update orders set order_status='cancelled', cancel_reason='Menu habis' where id='w1'`)
+
 	_, b = guest(t, app, s, "GET", "/api/v1/customer/orders/w1", "", "")
 	if dataOf(t, b)["cancel_reason"] != "Menu habis" {
 		t.Fatalf("cancel_reason: %s", b)
@@ -484,7 +478,6 @@ func orderCode(t *testing.T, id string) string {
 	return code
 }
 
-// lama: TestQuerySeparatesOrdersPerCustomerSession
 func TestCustomerOrderListSeparatesSessions(t *testing.T) {
 	app := orderApp(t)
 	a, b := openT1(t, app), openT1(t, app)
@@ -498,7 +491,6 @@ func TestCustomerOrderListSeparatesSessions(t *testing.T) {
 	}
 }
 
-// lama: TestStaffTransactionsListPagesAndFilters (dua penjualan tunai diganti dua order terbayar; kolom method/total tetap diperiksa)
 func TestStaffTransactionsListPagesAndFilters(t *testing.T) {
 	app := orderApp(t)
 	cashier := login(t, app, "cashier")
@@ -525,6 +517,7 @@ func TestStaffTransactionsListPagesAndFilters(t *testing.T) {
 		t.Fatalf("page 1 = %v", data)
 	}
 	_, b = do(t, app, "GET", "/api/v1/staff/transactions?limit=1&cursor="+cursor, cashier, "")
+
 	if d := dataOf(t, b); len(d["items"].([]any)) != 1 || d["next_cursor"] != nil {
 		t.Fatalf("page 2 = %v", d)
 	}
@@ -546,7 +539,6 @@ func TestStaffTransactionsListPagesAndFilters(t *testing.T) {
 	}
 }
 
-// Staff reads: status filter (default awaiting_verification, queue order), by code, paper numbers, progress.
 func TestStaffOrderReads(t *testing.T) {
 	app := orderApp(t)
 	cashier := login(t, app, "cashier")
@@ -567,6 +559,7 @@ func TestStaffOrderReads(t *testing.T) {
 	if code, _ = do(t, app, "GET", "/api/v1/staff/orders/P-99999", cashier, ""); code != 404 {
 		t.Fatalf("unknown code: %d", code)
 	}
+
 	if code, b = do(t, app, "GET", "/api/v1/staff/orders/q1/progress", cashier, ""); code != 200 || !strings.Contains(b, `"required_qty":1`) {
 		t.Fatalf("progress: %d %s", code, b)
 	}
@@ -598,6 +591,7 @@ func TestOrderReadsNeverNeedASecondPoolConnection(t *testing.T) {
 	sqlDB.SetMaxOpenConns(1)
 	t.Cleanup(func() { sqlDB.SetMaxOpenConns(20) })
 	done := make(chan struct{})
+
 	go func() {
 		defer close(done)
 		if code, b := guest(t, app, s, "POST", "/api/v1/customer/orders", "p1", basket("p1", menuPrice, 1, "")); code != 201 {

@@ -6,19 +6,16 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// SessionReportRepository: reads behind the shift history screen and the export. All in the caller's transaction.
 type SessionReportRepository struct{}
 
 func NewSessionReportRepository() *SessionReportRepository { return &SessionReportRepository{} }
 
-// Session reads one shift (open or closed). It keeps the row lock of the old SessionByID.
 func (r *SessionReportRepository) Session(tx *gorm.DB, id string) (*entity.OperationalSession, error) {
 	var s entity.OperationalSession
 	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", id).Take(&s).Error
 	return &s, err
 }
 
-// Payments lists the verified payments of a shift's orders, oldest first.
 func (r *SessionReportRepository) Payments(tx *gorm.DB, sessionID string) ([]entity.SessionPaymentRow, error) {
 	rows := make([]entity.SessionPaymentRow, 0, 8)
 	err := tx.Table("payments p").
@@ -32,7 +29,7 @@ func (r *SessionReportRepository) Payments(tx *gorm.DB, sessionID string) ([]ent
 	return rows, err
 }
 
-// Refunds lists the refunds of a shift's orders with who paid them out; the promise lives in refunds, the payout in refund_disbursements.
+// The promise lives in refunds, the payout in refund_disbursements.
 func (r *SessionReportRepository) Refunds(tx *gorm.DB, sessionID string) ([]entity.SessionRefundRow, error) {
 	rows := make([]entity.SessionRefundRow, 0, 4)
 	err := tx.Table("refunds r").
@@ -45,7 +42,6 @@ func (r *SessionReportRepository) Refunds(tx *gorm.DB, sessionID string) ([]enti
 	return rows, err
 }
 
-// EnqueueExport is idempotent by job id: asking twice queues once.
 func (r *SessionReportRepository) EnqueueExport(tx *gorm.DB, job *entity.OutboxJob) error {
 	return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(job).Error
 }

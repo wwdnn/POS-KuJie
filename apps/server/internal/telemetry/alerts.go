@@ -6,15 +6,12 @@ import (
 	"time"
 )
 
-// Condition is one alert's current state.
 type Condition struct {
 	Name   string
 	Firing bool
 	Detail string
 }
 
-// Conditions maps a snapshot to the alert rules: outbox >100 or oldest >5 min,
-// and readiness (critical dependency) failing.
 func Conditions(st Stats, ready bool) []Condition {
 	return []Condition{
 		{Name: "outbox_backlog", Firing: st.OutboxPending > 100 || st.OutboxOldest > 300, Detail: fmt.Sprintf("pending=%d oldest=%.0fs", st.OutboxPending, st.OutboxOldest)},
@@ -22,9 +19,7 @@ func Conditions(st Stats, ready bool) []Condition {
 	}
 }
 
-// Alerts turns condition samples into transitions: one notice when a condition
-// starts firing, one when it recovers, nothing in between (dedup). A failed
-// notify keeps the old state, so the next sample retries instead of losing it.
+// Notify once per transition; a failed notify keeps old state so the next sample retries.
 type Alerts struct {
 	state  map[string]bool
 	Notify func(ctx context.Context, name string, firing bool, detail string) error
@@ -45,10 +40,10 @@ func (a *Alerts) Evaluate(ctx context.Context, conditions []Condition) {
 	}
 }
 
-// Run samples every interval until ctx ends. A sample error is skipped, never fatal.
 func (a *Alerts) Run(ctx context.Context, interval time.Duration, sample func(context.Context) []Condition) {
 	tick := time.NewTicker(interval)
 	defer tick.Stop()
+
 	for {
 		a.Evaluate(ctx, sample(ctx))
 		select {

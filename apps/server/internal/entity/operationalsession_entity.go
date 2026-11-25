@@ -2,7 +2,6 @@ package entity
 
 import "time"
 
-// OperationalSession maps operational_sessions (one cafe shift).
 type OperationalSession struct {
 	ID               string     `gorm:"column:id;primaryKey"`
 	Status           string     `gorm:"column:status"`

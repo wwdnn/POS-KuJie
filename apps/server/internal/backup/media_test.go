@@ -16,6 +16,7 @@ func TestMediaArchiveRoundTripAndGuards(t *testing.T) {
 	}
 	m := Manifest{File: "thekujie-x.dump"}
 	m, err := Media(dir, m, media)
+
 	if err != nil || m.Media == "" || m.MediaSHA == "" {
 		t.Fatalf("media archive: %+v %v", m, err)
 	}
@@ -27,6 +28,7 @@ func TestMediaArchiveRoundTripAndGuards(t *testing.T) {
 			t.Fatalf("%s = %q", name, got)
 		}
 	}
+
 	if err := RestoreMedia(dir, m, restored); err == nil {
 		t.Fatal("restore over non-empty media dir accepted")
 	}
@@ -35,7 +37,6 @@ func TestMediaArchiveRoundTripAndGuards(t *testing.T) {
 	if err := RestoreMedia(dir, m, filepath.Join(t.TempDir(), "x")); err == nil {
 		t.Fatal("corrupt archive accepted")
 	}
-	// No media dir: manifest unchanged.
 	none, err := Media(dir, Manifest{File: "a.dump"}, filepath.Join(dir, "missing"))
 	if err != nil || none.Media != "" {
 		t.Fatalf("missing dir: %+v %v", none, err)
@@ -54,6 +55,7 @@ func TestPruneRemovesMediaArchiveAndSurvivesNone(t *testing.T) {
 		}
 		os.WriteFile(filepath.Join(dir, name+".manifest.json"), []byte(`{"file":"`+name+`","media_file":"`+media+`","created_at":"`+at.Format(time.RFC3339)+`"}`), 0o600)
 	}
+
 	if _, err := Prune(dir, 30, now); err != nil {
 		t.Fatal(err)
 	}

@@ -2,7 +2,6 @@ package test
 
 import "testing"
 
-// lama: TestPaymentReferenceUniqueAcrossAccounts (FR33: same reference rejected even on another receiving account)
 func TestPaymentReferenceUniqueAcrossAccounts(t *testing.T) {
 	app := orderApp(t)
 	cashier := login(t, app, "cashier")
@@ -19,7 +18,6 @@ func TestPaymentReferenceUniqueAcrossAccounts(t *testing.T) {
 	}
 }
 
-// lama: TestVerifyQRISRejectsOrderMarkedNotFound
 func TestVerifyRejectsOrderMarkedNotFound(t *testing.T) {
 	app, _, cashier := cashApp(t)
 	s := openT1(t, app)

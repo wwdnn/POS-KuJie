@@ -5,9 +5,6 @@ import (
 	"github.com/thekujie/server/internal/delivery/http"
 )
 
-// RouteConfig lists every controller and guard. Feature tasks append fields and
-// register their routes in Setup. Guards are applied per route, so unknown
-// paths stay 404 instead of turning into 401.
 type RouteConfig struct {
 	App                          *fiber.App
 	AuthController               *http.AuthController
@@ -19,22 +16,22 @@ type RouteConfig struct {
 	ReserveController            *http.ReserveController
 	CatalogController            *http.CatalogController
 	BrandingController           *http.BrandingController
-	MediaController              *http.MediaController
-	OrderController              *http.OrderController
-	PaymentController            *http.PaymentController
-	CashController               *http.CashController
-	RefundController             *http.RefundController
-	CorrectionController         *http.CorrectionController
-	PrintController              *http.PrintController
-	QuarantineController         *http.QuarantineController
-	EventController              *http.EventController
-	SessionReportController      *http.SessionReportController
-	OperationsController         *http.OperationsController
 
-	StaffAuth    fiber.Handler // bearer token; sets the actor
-	AdminOnly    fiber.Handler // after StaffAuth: 403 unless admin
-	CustomerAuth fiber.Handler // customer cookie + CSRF on mutations
-	// RequireAdmin builds an admin gate with a route specific 403 message.
+	MediaController         *http.MediaController
+	OrderController         *http.OrderController
+	PaymentController       *http.PaymentController
+	CashController          *http.CashController
+	RefundController        *http.RefundController
+	CorrectionController    *http.CorrectionController
+	PrintController         *http.PrintController
+	QuarantineController    *http.QuarantineController
+	EventController         *http.EventController
+	SessionReportController *http.SessionReportController
+	OperationsController    *http.OperationsController
+
+	StaffAuth    fiber.Handler
+	AdminOnly    fiber.Handler
+	CustomerAuth fiber.Handler
 	RequireAdmin func(detail string) fiber.Handler
 }
 
@@ -67,6 +64,7 @@ func (c *RouteConfig) SetupStaffRoute() {
 	c.App.Get("/api/v1/staff/reserves", c.StaffAuth, c.ReserveController.List)
 	c.App.Get("/api/v1/staff/tables", c.StaffAuth, c.CatalogController.Tables)
 	c.App.Get("/api/v1/staff/settings", c.StaffAuth, c.BrandingController.GetSettings)
+
 	c.App.Put("/api/v1/staff/settings", c.StaffAuth, c.RequireAdmin("Hanya admin dapat mengubah pengaturan."), c.BrandingController.PutSettings)
 	c.App.Get("/api/v1/staff/settings/qris", c.StaffAuth, c.BrandingController.GetQRIS)
 	c.App.Post("/api/v1/staff/settings/qris", c.StaffAuth, c.RequireAdmin("Hanya admin dapat mengganti gambar QRIS."), c.MediaController.PostQRIS)
@@ -79,6 +77,7 @@ func (c *RouteConfig) SetupStaffRoute() {
 	c.App.Get("/api/v1/staff/orders", c.StaffAuth, c.OrderController.StaffList)
 	c.App.Get("/api/v1/staff/orders/:id/progress", c.StaffAuth, c.OrderController.Progress)
 	c.App.Get("/api/v1/staff/orders/:code", c.StaffAuth, c.OrderController.StaffByCode)
+
 	c.App.Get("/api/v1/staff/paper-numbers/:code", c.StaffAuth, c.OrderController.PaperNumber)
 	c.App.Get("/api/v1/staff/transactions", c.StaffAuth, c.OrderController.Transactions)
 	c.App.Post("/api/v1/staff/orders/:id/verify-qris", c.StaffAuth, c.PaymentController.VerifyQRIS)
@@ -90,6 +89,7 @@ func (c *RouteConfig) SetupStaffRoute() {
 	c.App.Post("/api/v1/staff/orders/:id/mark-not-found", c.StaffAuth, c.CorrectionController.MarkNotFound)
 	c.App.Post("/api/v1/staff/orders/:id/cancel-not-found", c.StaffAuth, c.CorrectionController.CancelNotFound)
 	c.App.Post("/api/v1/staff/orders/:id/corrections", c.StaffAuth, c.RequireAdmin("Hanya admin dapat membuat koreksi."), c.CorrectionController.Add)
+
 	c.App.Get("/api/v1/staff/orders/:id/corrections", c.StaffAuth, c.CorrectionController.List)
 	c.App.Get("/api/v1/staff/orders/:id/print-jobs", c.StaffAuth, c.PrintController.ForOrder)
 	c.App.Get("/api/v1/staff/sync/quarantine", c.StaffAuth, c.RequireAdmin("Hanya admin."), c.QuarantineController.List)

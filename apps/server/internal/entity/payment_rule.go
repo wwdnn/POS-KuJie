@@ -19,6 +19,7 @@ func (o *OrderView) ApplyVerifiedPayment(amountRp, queueNumber int64, now time.T
 	if amountRp <= 0 {
 		return 0, ErrInvalidPaymentAmount
 	}
+
 	o.PaidRp += amountRp
 	o.Version++
 	if o.PaidRp < o.TotalRp {
@@ -35,6 +36,7 @@ func (o *OrderView) ApplyVerifiedPayment(amountRp, queueNumber int64, now time.T
 			o.Status, o.QueueNumber = OrderReservePaid, 0
 		}
 	}
+
 	o.AccessUntil = now.Add(5 * time.Hour)
 	return o.PaidRp - o.TotalRp, nil
 }

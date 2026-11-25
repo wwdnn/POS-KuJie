@@ -10,7 +10,6 @@ import (
 	"github.com/thekujie/server/internal/usecase"
 )
 
-// PaymentController: POST customer/orders/:id/payment-claims and staff/orders/:id/verify-qris.
 type PaymentController struct {
 	Log     *logrus.Logger
 	Payment *usecase.PaymentUseCase
@@ -25,6 +24,7 @@ func (c *PaymentController) Claim(ctx *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
+
 	return Respond(ctx, fiber.StatusOK, order)
 }
 
@@ -33,9 +33,11 @@ func (c *PaymentController) VerifyQRIS(ctx *fiber.Ctx) error {
 	if err := Decode(ctx, req); err != nil {
 		return model.ProblemVerifyInput()
 	}
+
 	res, err := c.Payment.VerifyQRIS(ctx.UserContext(), ctx.Params("id"), req, middleware.GetStaff(ctx).ID, time.Now().UTC())
 	if err != nil {
 		return err
 	}
+
 	return Respond(ctx, fiber.StatusOK, res)
 }

@@ -7,10 +7,9 @@ import (
 	"time"
 )
 
-// FR123 (QRIS image) and FR124 (receipt template): admin-managed single-row settings.
 const (
-	MaxReceiptLineRunes   = 40 // 80 mm paper
-	MaxReceipt58LineRunes = 32 // 58 mm paper
+	MaxReceiptLineRunes   = 40
+	MaxReceipt58LineRunes = 32
 	MaxReceiptAddressRows = 4
 	MaxReceiptFooterRunes = 200
 	MaxReceiptLogoBytes   = 200 << 10
@@ -27,17 +26,15 @@ type QRISSetting struct {
 	UpdatedAt    time.Time `json:"updated_at"`
 }
 
-// EnvQRIS is the static QRIS read from QRIS_MERCHANT_NAME / QRIS_IMAGE_FILE at startup.
 type EnvQRIS struct {
 	Merchant string
 	Image    []byte
 	Mime     string
 }
 
-// QRISView is what the staff settings endpoints answer.
 type QRISView struct {
 	Configured   bool       `json:"configured"`
-	Source       string     `json:"source"` // db | env | none
+	Source       string     `json:"source"`
 	MerchantName string     `json:"merchant_name"`
 	ImageURL     *string    `json:"image_url"`
 	MediaID      *string    `json:"media_id"`
@@ -48,7 +45,7 @@ type QRISView struct {
 
 const QRISImagePath = "/api/v1/customer/qris-image"
 
-// ReceiptTemplate is the printable layout. Revision 0 = built-in default (no row).
+// Revision 0 = built-in default (no row).
 type ReceiptTemplate struct {
 	ShowLogo        bool   `json:"show_logo"`
 	LogoMediaID     string `json:"logo_media_id"`
@@ -74,7 +71,6 @@ func (t *ReceiptTemplate) WithLogoURL() {
 	}
 }
 
-// ReceiptConfigJSON is the validated payload stored in receipt_template.config (no logo, no revision).
 func (t ReceiptTemplate) ReceiptConfigJSON() []byte {
 	b, _ := json.Marshal(struct {
 		ShowLogo        bool   `json:"show_logo"`
@@ -110,7 +106,7 @@ type UpdateReceiptRequest struct {
 	ActorRole        string `json:"-"`
 }
 
-// TicketTemplate is the per work group kitchen/bar ticket layout. Revision 0 = group without a row.
+// Revision 0 = group without a row.
 type TicketTemplate struct {
 	GroupID   string    `json:"group_id"`
 	GroupName string    `json:"group_name,omitempty"`

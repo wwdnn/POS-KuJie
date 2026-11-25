@@ -11,7 +11,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// CatalogUseCase: the guest catalog, the admin lists and table lookups. Reads only, never locks.
 type CatalogUseCase struct {
 	DB                *gorm.DB
 	Log               *logrus.Logger
@@ -87,7 +86,6 @@ func (c *CatalogUseCase) AdminOptionGroups(ctx context.Context) ([]entity.Option
 	return out, nil
 }
 
-// TableByToken: an inactive or unknown table is reported missing, so a retired QR stops at once.
 func (c *CatalogUseCase) TableByToken(ctx context.Context, token string) (*entity.Table, error) {
 	if token == "" {
 		return nil, model.ProblemTableNotFound()

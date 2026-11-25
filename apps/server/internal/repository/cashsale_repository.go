@@ -9,7 +9,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// CashSaleRepository writes counter orders (cash sale and QRIS sale).
 type CashSaleRepository struct{}
 
 func NewCashSaleRepository() *CashSaleRepository { return &CashSaleRepository{} }
@@ -20,7 +19,6 @@ func (r *CashSaleRepository) ExistingOrderByID(tx *gorm.DB, id string) (bool, er
 	return len(ids) > 0, err
 }
 
-// Table: nil, nil when the table does not exist.
 func (r *CashSaleRepository) Table(tx *gorm.DB, id string) (*entity.Table, error) {
 	var t entity.Table
 	err := tx.Raw(`select id,name,active from cafe_tables where id=?`, id).Row().Scan(&t.ID, &t.Name, &t.Active)
@@ -33,7 +31,6 @@ func (r *CashSaleRepository) Table(tx *gorm.DB, id string) (*entity.Table, error
 	return &t, nil
 }
 
-// SaveCounterOrder inserts the order, its lines and options. The caller publishes the change.
 func (r *CashSaleRepository) SaveCounterOrder(tx *gorm.DB, o entity.OrderView) error {
 	tableID, tableName := "", ""
 	if o.Table != nil {
@@ -71,6 +68,7 @@ func (r *CashSaleRepository) SaveCounterOrder(tx *gorm.DB, o entity.OrderView) e
 			}
 		}
 	}
+
 	return nil
 }
 

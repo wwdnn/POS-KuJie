@@ -722,6 +722,7 @@ Aturan khusus M9: tidak ada perubahan perilaku bersama refactor; satu task satu 
 - Selesai: `gofmt -l` kosong, rasio komentar kode produksi di bawah 1 persen, tidak ada blok lebih dari 40 baris tanpa baris kosong, diff hanya komentar dan whitespace (cek: AST kedua versi sama, misal `go vet` plus `go build` plus tes penuh hijau dan `git diff -w --stat` hanya menunjukkan baris komentar dan pembungkus).
 - Verifikasi: `make test`, `make lint`, `go test -race -p 1 ./test ./internal/...` jumlah PASS sama dengan sebelum, tinjau sampel tiap paket oleh Wildan.
 - Rollback: revert commit T111 (hanya format dan komentar).
+- Status (25 Nov 2026): **Selesai**. Bukti: `apps/server/REPORT.md` bagian T111. Komentar 5% menjadi 0,99%, AST sama, 252 PASS.
 
 ## 11. Dependency paralel
 

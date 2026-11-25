@@ -24,8 +24,6 @@ func NewFiber(_ *viper.Viper) *fiber.App {
 	})
 }
 
-// NewErrorHandler renders every error as application/problem+json (tech-spec 7.1).
-// Use cases return *model.Problem; framework errors (404, 413) get a generic code.
 func NewErrorHandler() fiber.ErrorHandler {
 	return func(c *fiber.Ctx, err error) error {
 		var p *model.Problem

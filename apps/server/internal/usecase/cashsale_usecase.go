@@ -9,11 +9,8 @@ import (
 	"gorm.io/gorm"
 )
 
-// checkoutWindow is how long a POS QRIS code stays payable.
 const checkoutWindow = 15 * time.Minute
 
-// CashSaleUseCase writes counter sales. Methods take the action transaction (tx) so the
-// order, payment, drawer movement and queue number commit together or not at all.
 type CashSaleUseCase struct {
 	Orders   *repository.OrderRepository
 	Payments *repository.PaymentRepository
@@ -57,7 +54,6 @@ type CashSaleResult struct {
 	Movement entity.CashMovement `json:"movement"`
 }
 
-// openSession locks the accepting shift; ErrOrderingClosed when none.
 func (c *CashSaleUseCase) openSession(tx *gorm.DB) (*entity.OperationalSession, error) {
 	s, err := c.Orders.LockOpenSession(tx)
 	if err != nil {
@@ -69,7 +65,6 @@ func (c *CashSaleUseCase) openSession(tx *gorm.DB) (*entity.OperationalSession, 
 	return s, nil
 }
 
-// RecordSale creates a counter order and settles it with cash in one commit.
 func (c *CashSaleUseCase) RecordSale(tx *gorm.DB, cmd CashSaleCommand) (CashSaleResult, error) {
 	if cmd.OrderID == "" || cmd.PaymentID == "" || cmd.MovementID == "" || len(cmd.Items) == 0 || cmd.CashTenderedRp < 0 {
 		return CashSaleResult{}, model.ErrInvalidOrder
@@ -90,6 +85,7 @@ func (c *CashSaleUseCase) RecordSale(tx *gorm.DB, cmd CashSaleCommand) (CashSale
 	if cmd.PolicyRevision != 0 && cmd.PolicyRevision != settings.Revision {
 		return CashSaleResult{}, model.ErrStaleCashPolicy
 	}
+
 	order := entity.OrderView{ID: cmd.OrderID, OperationalSessionID: session.ID, ServiceType: cmd.ServiceType,
 		Status: entity.OrderAwaitingPayment, Payment: entity.PaymentUnpaid, Source: "counter", Version: 1, CustomerLabel: cmd.CustomerLabel}
 	if cmd.TableID != "" {
@@ -109,6 +105,7 @@ func (c *CashSaleUseCase) RecordSale(tx *gorm.DB, cmd CashSaleCommand) (CashSale
 	if err != nil {
 		return CashSaleResult{}, err
 	}
+
 	if cmd.AcceptedTotalRp != total {
 		return CashSaleResult{}, model.ErrRepriceRequired
 	}
@@ -129,6 +126,7 @@ func (c *CashSaleUseCase) RecordSale(tx *gorm.DB, cmd CashSaleCommand) (CashSale
 	if err := c.Sales.SaveCounterOrder(tx, order); err != nil {
 		return CashSaleResult{}, err
 	}
+
 	if err := c.Orders.Publish(tx, order.ID); err != nil {
 		return CashSaleResult{}, err
 	}
@@ -148,7 +146,6 @@ func (c *CashSaleUseCase) RecordSale(tx *gorm.DB, cmd CashSaleCommand) (CashSale
 	return CashSaleResult{Order: order, Payment: payment, Movement: m}, nil
 }
 
-// RecordPayment settles an existing counter order with cash, fully or partly.
 func (c *CashSaleUseCase) RecordPayment(tx *gorm.DB, cmd CashPaymentCommand) (CashSaleResult, error) {
 	if cmd.CashTenderedRp <= 0 || cmd.PaymentID == "" || cmd.MovementID == "" {
 		return CashSaleResult{}, model.ErrInvalidOrder
@@ -157,7 +154,8 @@ func (c *CashSaleUseCase) RecordPayment(tx *gorm.DB, cmd CashPaymentCommand) (Ca
 	if err != nil {
 		return CashSaleResult{}, err
 	}
-	topUp := (order.Status == entity.OrderQueued || order.Status == entity.OrderReservePaid) && order.Payment == entity.PaymentPartial // selisih koreksi (FR52)
+	topUp := (order.Status == entity.OrderQueued || order.Status == entity.OrderReservePaid) && order.Payment == entity.PaymentPartial
+
 	if order.Status != entity.OrderAwaitingPayment && order.Status != entity.OrderAwaitingVerification && !topUp {
 		return CashSaleResult{}, model.ErrInvalidOrder
 	}
@@ -170,6 +168,7 @@ func (c *CashSaleUseCase) RecordPayment(tx *gorm.DB, cmd CashPaymentCommand) (Ca
 	if order.CashRounding != nil {
 		amountDue = order.CashRounding.AfterRp - order.PaidRp
 	}
+
 	payment := entity.PaymentView{ID: cmd.PaymentID, OrderID: order.ID, Method: "cash", AmountRp: cmd.CashTenderedRp,
 		CashTenderedRp: cmd.CashTenderedRp, ReceivedAt: now, VerifiedByID: cmd.ActorID, VerifiedAt: now}
 	var settled int64
@@ -178,6 +177,7 @@ func (c *CashSaleUseCase) RecordPayment(tx *gorm.DB, cmd CashPaymentCommand) (Ca
 		order.PaidRp += amountDue
 		payment.AmountRp, payment.CashChangeRp, settled = amountDue, cmd.CashTenderedRp-amountDue, amountDue
 		order.Payment, order.RemainingDueRp, order.AccessUntil = entity.PaymentVerified, 0, now.Add(accessDuration)
+
 		if !topUp {
 			order.Status = entity.OrderQueued
 			if order.QueueNumber, err = c.Payments.NextQueueNumber(tx, order.OperationalSessionID); err != nil {
@@ -192,6 +192,7 @@ func (c *CashSaleUseCase) RecordPayment(tx *gorm.DB, cmd CashPaymentCommand) (Ca
 		order.RemainingDueRp = amountDue - cmd.CashTenderedRp
 		settled = cmd.CashTenderedRp
 	}
+
 	order.Version++
 	if err := c.Payments.SavePayment(tx, payment); err != nil {
 		return CashSaleResult{}, err
@@ -204,6 +205,7 @@ func (c *CashSaleUseCase) RecordPayment(tx *gorm.DB, cmd CashPaymentCommand) (Ca
 			return CashSaleResult{}, err
 		}
 	}
+
 	if topUp && order.Payment == entity.PaymentVerified {
 		done, err := c.Payments.CompleteIfDelivered(tx, order.ID, now, now.Add(accessDuration))
 		if err != nil {
@@ -229,8 +231,7 @@ type QRISSaleCommand struct {
 	Now             time.Time
 }
 
-// CreateQRISSale opens a counter order that waits for a QRIS payment: no table, no queue
-// number until a cashier verifies the money. Repeating an order id returns the stored order.
+// Queue number waits for cashier verification; a repeated order id returns the stored order.
 func (c *CashSaleUseCase) CreateQRISSale(tx *gorm.DB, cmd QRISSaleCommand) (*entity.OrderView, error) {
 	if cmd.OrderID == "" || len(cmd.Items) == 0 {
 		return nil, model.ErrInvalidOrder
@@ -240,6 +241,7 @@ func (c *CashSaleUseCase) CreateQRISSale(tx *gorm.DB, cmd QRISSaleCommand) (*ent
 	} else if exists {
 		return c.Payments.LockOrder(tx, cmd.OrderID)
 	}
+
 	session, err := c.openSession(tx)
 	if err != nil {
 		return nil, err
@@ -253,6 +255,7 @@ func (c *CashSaleUseCase) CreateQRISSale(tx *gorm.DB, cmd QRISSaleCommand) (*ent
 	if cmd.ServiceType == entity.Takeaway {
 		order.TakeawayFeeRp = settings.TakeawayFeeRp
 	}
+
 	total, err := c.priceItems(tx, &order, cmd.Items)
 	if err != nil {
 		return nil, err
@@ -264,6 +267,7 @@ func (c *CashSaleUseCase) CreateQRISSale(tx *gorm.DB, cmd QRISSaleCommand) (*ent
 	order.TotalRp, order.RemainingDueRp = total, total
 	order.Checkout = entity.Checkout{Activated: true, StartedAt: now, DeadlineAt: now.Add(checkoutWindow)}
 	order.AccessUntil = now.Add(accessDuration)
+
 	if order.Code, err = c.Orders.NextCode(tx); err != nil {
 		return nil, err
 	}
@@ -276,8 +280,6 @@ func (c *CashSaleUseCase) CreateQRISSale(tx *gorm.DB, cmd QRISSaleCommand) (*ent
 	return &order, nil
 }
 
-// priceItems snapshots every requested item from the live catalog onto the order and
-// returns the total including the takeaway fee already on it.
 func (c *CashSaleUseCase) priceItems(tx *gorm.DB, order *entity.OrderView, requested []CashSaleItem) (int64, error) {
 	total := order.TakeawayFeeRp
 	for _, want := range requested {
@@ -291,6 +293,7 @@ func (c *CashSaleUseCase) priceItems(tx *gorm.DB, order *entity.OrderView, reque
 		if want.ItemID == "" || want.Quantity <= 0 || len(want.Notes) > 500 {
 			return 0, model.ErrInvalidOrder
 		}
+
 		item := entity.OrderItemView{ItemID: want.ItemID, MenuID: menu.ID, Name: menu.Name, WorkGroupID: menu.WorkGroupID,
 			Quantity: want.Quantity, Notes: want.Notes, UnitPriceRp: menu.PriceRp, Options: []entity.OrderOption{}}
 		for _, optionID := range want.OptionIDs {

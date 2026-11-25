@@ -23,15 +23,12 @@ func work(t *testing.T, app *fiber.App, cashier, id, typ, payload string) (int, 
 	return act(t, app, cashier, id, typ, payload)
 }
 
-// lama: TestRecordProduction*, TestRecordDeliveryCompletesOrderAfterLastGroup,
-// TestFulfillmentRepositoryCompletesOrderAfterAllGroupsDelivered, TestFulfillmentWritesArePublishedToChangeFeed,
-// TestDispatchRecordsHandoverForQueuedOrder, TestDispatchKeepsEveryReprint
 func TestWorkProductionDispatchDeliveryCompletesOrder(t *testing.T) {
 	app := orderApp(t)
 	cashier := login(t, app, "cashier")
+
 	cashSale(t, app, cashier, "c1")
 	exec(t, `delete from change_log`)
-	// dispatch: printed twice (reprint is kept), manual once
 	for i, m := range []string{"printed", "printed", "manual"} {
 		if code, b := work(t, app, cashier, fmt.Sprintf("d%d", i), "work.record_dispatch", fmt.Sprintf(`{"order_id":"c1","group_id":"bar","method":%q}`, m)); code != 200 {
 			t.Fatalf("dispatch %d %s", code, b)
@@ -40,7 +37,7 @@ func TestWorkProductionDispatchDeliveryCompletesOrder(t *testing.T) {
 	if count(t, `select count(*) from work_dispatches where order_id='c1' and actor_id='cashier'`) != 3 {
 		t.Fatal("dispatch trail wrong")
 	}
-	// overproduction and stale version: rejected, nothing persisted
+
 	for _, p := range []string{`{"order_id":"c1","group_id":"bar","quantity_delta":3,"expected_version":1}`, `{"order_id":"c1","group_id":"bar","quantity_delta":1,"expected_version":9}`, `{"order_id":"c1","group_id":"bar","quantity_delta":0,"expected_version":1}`} {
 		if code, _ := work(t, app, cashier, "bad", "work.record_production", p); code != 409 {
 			t.Fatalf("bad production %s = %d", p, code)
@@ -52,10 +49,10 @@ func TestWorkProductionDispatchDeliveryCompletesOrder(t *testing.T) {
 	if code, b := work(t, app, cashier, "p1", "work.record_production", `{"order_id":"c1","group_id":"bar","quantity_delta":1,"expected_version":1}`); code != 200 {
 		t.Fatalf("p1 %d %s", code, b)
 	}
+
 	if code, _ := work(t, app, cashier, "p1b", "work.record_production", `{"order_id":"c1","group_id":"bar","quantity_delta":1,"expected_version":1}`); code != 409 {
 		t.Fatal("stale version accepted")
 	}
-	// delivery before completion: conflict
 	if code, _ := work(t, app, cashier, "e0", "work.record_delivery", `{"order_id":"c1","group_id":"bar","expected_version":2}`); code != 409 {
 		t.Fatal("delivery before production complete accepted")
 	}
@@ -63,6 +60,7 @@ func TestWorkProductionDispatchDeliveryCompletesOrder(t *testing.T) {
 		t.Fatalf("p2 %d %s", code, b)
 	}
 	code, b := work(t, app, cashier, "e1", "work.record_delivery", `{"order_id":"c1","group_id":"bar","expected_version":3}`)
+
 	if code != 200 || !strings.Contains(b, `"delivered"`) || !strings.Contains(b, `"completed"`) {
 		t.Fatalf("delivery %d %s", code, b)
 	}
@@ -72,17 +70,16 @@ func TestWorkProductionDispatchDeliveryCompletesOrder(t *testing.T) {
 	if count(t, `select count(*) from fulfillment_records where work_requirement_id like 'c1/%'`) != 3 {
 		t.Fatal("records")
 	}
+
 	if count(t, `select count(*) from orders where id='c1' and access_until > now()+interval '4 hours'`) != 1 { // FR100
 		t.Fatal("access window not extended on completion")
 	}
-	// change feed: gapless positions, work.progress per write, order change on completion
 	if count(t, `select count(*) from change_log where entity_type='work' and operation='work.progress'`) != 3 || count(t, `select count(*) from change_log where entity_type='order' and entity_id='c1'`) < 1 {
 		t.Fatal("change_log missing work/order publish")
 	}
 	if count(t, `select count(*) from change_log`) != count(t, `select max(position)-min(position)+1 from change_log`) {
 		t.Fatal("change_log positions have gaps")
 	}
-	// replay same action id: stored result, no extra record
 	if code, _ := work(t, app, cashier, "e1", "work.record_delivery", `{"order_id":"c1","group_id":"bar","expected_version":3}`); code != 200 {
 		t.Fatalf("replay = %d", code)
 	}
@@ -91,12 +88,12 @@ func TestWorkProductionDispatchDeliveryCompletesOrder(t *testing.T) {
 	}
 }
 
-// lama: TestDispatchRejectsUnknownGroupMethodAndOrder, TestDispatchRefusesOrderThatIsNotQueued, auth guard
 func TestWorkDispatchRejects(t *testing.T) {
 	app := orderApp(t)
 	cashier := login(t, app, "cashier")
 	cashSale(t, app, cashier, "c1")
 	act(t, app, cashier, "q", "order.create_qris_sale", qrisSale("q1", qrisSaleTotal, "Budi"))
+
 	for name, p := range map[string]string{
 		"wrong group":  `{"order_id":"c1","group_id":"dapur","method":"manual"}`,
 		"wrong method": `{"order_id":"c1","group_id":"bar","method":"telepati"}`,
@@ -116,7 +113,6 @@ func TestWorkDispatchRejects(t *testing.T) {
 	}
 }
 
-// lama: TestFulfillmentRepositorySerializesExpectedVersion
 func TestWorkConcurrentProductionOneWinner(t *testing.T) {
 	app := orderApp(t)
 	cashier := login(t, app, "cashier")
@@ -125,6 +121,7 @@ func TestWorkConcurrentProductionOneWinner(t *testing.T) {
 	var wg sync.WaitGroup
 	for _, id := range []string{"pa", "pb"} {
 		wg.Add(1)
+
 		go func() {
 			defer wg.Done()
 			c, _ := work(t, app, cashier, id, "work.record_production", `{"order_id":"c1","group_id":"bar","quantity_delta":1,"expected_version":1}`)
@@ -134,6 +131,7 @@ func TestWorkConcurrentProductionOneWinner(t *testing.T) {
 	wg.Wait()
 	close(codes)
 	ok, conflict := 0, 0
+
 	for c := range codes {
 		switch c {
 		case 200:
@@ -147,7 +145,6 @@ func TestWorkConcurrentProductionOneWinner(t *testing.T) {
 	}
 }
 
-// lama: TestFulfillmentRepositoryCompletesOrderWhenFinalGroupsDeliveredConcurrently + one winner per same delivery
 func TestWorkConcurrentDeliveries(t *testing.T) {
 	app := orderApp(t)
 	cashier := login(t, app, "cashier")
@@ -155,9 +152,9 @@ func TestWorkConcurrentDeliveries(t *testing.T) {
 	exec(t, `insert into work_groups(id,name,active,version) values ('kitchen','Dapur',true,1)`)
 	exec(t, `insert into work_requirements(id,order_id,work_group_id,status,required_quantity,completed_quantity,version) values ('c1/kitchen','c1','kitchen','completed',1,1,2)`)
 	exec(t, `update work_requirements set status='completed',completed_quantity=required_quantity,version=2 where id='c1/bar'`)
-	// two groups at once: both succeed, order completes exactly once
 	var wg sync.WaitGroup
 	codes := make(chan int, 4)
+
 	for _, g := range []string{"bar", "kitchen"} {
 		wg.Add(1)
 		go func() {
@@ -167,6 +164,7 @@ func TestWorkConcurrentDeliveries(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+
 	for i := 0; i < 2; i++ {
 		if c := <-codes; c != 200 {
 			t.Fatalf("delivery = %d", c)
@@ -175,11 +173,11 @@ func TestWorkConcurrentDeliveries(t *testing.T) {
 	if status, _, _ := orderRow(t, "c1"); status != "completed" || count(t, `select version from orders where id='c1'`) != 2 {
 		t.Fatalf("status %s", status)
 	}
-	// same delivery twice (different action ids) on a second order: one winner
 	cashSale(t, app, cashier, "c2")
 	exec(t, `update work_requirements set status='completed',completed_quantity=required_quantity,version=2 where order_id='c2'`)
 	for _, id := range []string{"w1", "w2"} {
 		wg.Add(1)
+
 		go func() {
 			defer wg.Done()
 			c, _ := work(t, app, cashier, id, "work.record_delivery", `{"order_id":"c2","group_id":"bar","expected_version":2}`)
@@ -193,10 +191,10 @@ func TestWorkConcurrentDeliveries(t *testing.T) {
 	}
 }
 
-// lama: TestPaperNumberUnique (action half), TestEmergencyNoteIsIdempotentOnResend, TestEmergencyNoteRejectsEmptyContent
 func TestEmergencyMatchNote(t *testing.T) {
 	app := orderApp(t)
 	cashier := login(t, app, "cashier")
+
 	note := func(id, code, items string) (int, string) {
 		return act(t, app, cashier, id, "emergency.match_note", fmt.Sprintf(`{"original_order_code":%q,"items":%q}`, code, items))
 	}
@@ -206,10 +204,10 @@ func TestEmergencyMatchNote(t *testing.T) {
 	if code, b := note("n2", " k-7 ", "b"); code != 409 || !strings.Contains(b, "PAPER_NUMBER_USED") {
 		t.Fatalf("dup %d %s", code, b)
 	}
-	if code, _ := note("n1", "K-7", "a"); code != 200 { // resend of the same note
+
+	if code, _ := note("n1", "K-7", "a"); code != 200 {
 		t.Fatal("resend")
 	}
-	// same id, different body: refused by the idempotency guard, stored note untouched
 	if code, b := act(t, app, cashier, "n1", "emergency.match_note", `{"original_order_code":"K-7","items":"changed"}`); code != 409 || count(t, `select count(*) from emergency_notes where items='a'`) != 1 {
 		t.Fatalf("resend overwrote %d %s", code, b)
 	}
@@ -219,8 +217,8 @@ func TestEmergencyMatchNote(t *testing.T) {
 	if count(t, `select count(*) from emergency_notes`) != 1 {
 		t.Fatal("notes")
 	}
-	// concurrent same paper number: one winner
 	var wg sync.WaitGroup
+
 	codes := make(chan int, 2)
 	for _, id := range []string{"m1", "m2"} {
 		wg.Add(1)
@@ -233,6 +231,7 @@ func TestEmergencyMatchNote(t *testing.T) {
 	}
 	for path, want := range map[string]bool{"K-7": true, "k-8": false} {
 		_, body := do(t, app, "GET", "/api/v1/staff/paper-numbers/"+path, cashier, "")
+
 		var r struct{ Data struct{ Used bool } }
 		if json.Unmarshal([]byte(body), &r) != nil || r.Data.Used != want {
 			t.Fatalf("%s used: %s", path, body)
@@ -243,12 +242,12 @@ func TestEmergencyMatchNote(t *testing.T) {
 	}
 }
 
-// lama verify-qris returned domain.Order raw. Key fields must stay: status/payment, no table for a counter order.
 func TestVerifyQRISResponseShape(t *testing.T) {
 	app := orderApp(t)
 	cashier := login(t, app, "cashier")
 	act(t, app, cashier, "a1", "order.create_qris_sale", qrisSale("q1", qrisSaleTotal, "Budi"))
 	res := verifyQRIS(t, app, cashier, "q1", "REF-1", 0, 200)
+
 	var r struct {
 		Data struct {
 			Order   map[string]any `json:"order"`
@@ -259,6 +258,7 @@ func TestVerifyQRISResponseShape(t *testing.T) {
 		t.Fatal(err, res)
 	}
 	o := r.Data.Order
+
 	if o["order_id"] != "q1" || o["order_status"] != "queued" || o["payment_status"] != "verified" || o["customer_label"] != "Budi" {
 		t.Fatalf("order = %v", o)
 	}
@@ -273,7 +273,6 @@ func TestVerifyQRISResponseShape(t *testing.T) {
 	}
 }
 
-// lama: TestQRISSaleCapabilityFlagStopsNewSalesButKeepsExistingOnes (cash stays open)
 func TestQRISFlagOffRejectsNewQRISSaleKeepsCash(t *testing.T) {
 	t.Setenv("POS_QRIS_ENABLED", "false")
 	app := orderApp(t)
@@ -290,7 +289,6 @@ func TestQRISFlagOffRejectsNewQRISSaleKeepsCash(t *testing.T) {
 	}
 }
 
-// lama: TestCashSaleConcurrentSalesGetDistinctQueueNumbers + same order id twice: one winner, one payment
 func TestCashSaleConcurrent(t *testing.T) {
 	app := orderApp(t)
 	cashier := login(t, app, "cashier")
@@ -304,6 +302,7 @@ func TestCashSaleConcurrent(t *testing.T) {
 		t.Fatal("queue numbers not distinct")
 	}
 	codes := make(chan int, 2)
+
 	for _, id := range []string{"s1", "s2"} {
 		wg.Add(1)
 		go func() {
@@ -322,7 +321,6 @@ func TestCashSaleConcurrent(t *testing.T) {
 	}
 }
 
-// lama: TestRecordProductionUpdatesRequirementAtomically
 func TestWorkProductionUpdatesRequirementAndRecordTogether(t *testing.T) {
 	app := orderApp(t)
 	cashier := login(t, app, "cashier")
@@ -341,7 +339,6 @@ func TestWorkProductionUpdatesRequirementAndRecordTogether(t *testing.T) {
 	}
 }
 
-// lama: TestRecordProductionRejectsOverproduction
 func TestWorkProductionRejectsOverproductionAfterPartial(t *testing.T) {
 	app := orderApp(t)
 	cashier := login(t, app, "cashier")

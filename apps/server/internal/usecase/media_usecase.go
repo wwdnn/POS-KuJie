@@ -27,9 +27,7 @@ func NewMediaUseCase(db *gorm.DB, logger *logrus.Logger, validate *validator.Val
 	return &MediaUseCase{DB: db, Log: logger, Validate: validate, Files: files, MediaRepository: r}
 }
 
-// Upload decodes outside the transaction (CPU heavy), then writes the row and the
-// files together: a failed write rolls the row back; a concurrent collection of the
-// same hash is serialised by the row lock.
+// Decode outside the tx (CPU heavy); row lock serialises concurrent collection of one hash.
 func (c *MediaUseCase) Upload(ctx context.Context, r io.Reader) (*model.UploadMediaResponse, error) {
 	prepared, err := c.Files.Prepare(r)
 	if err != nil {
@@ -41,7 +39,6 @@ func (c *MediaUseCase) Upload(ctx context.Context, r io.Reader) (*model.UploadMe
 	return c.response(prepared.Object), nil
 }
 
-// saveWithFiles writes the media row and its files in one transaction.
 func (c *MediaUseCase) saveWithFiles(ctx context.Context, p model.PreparedMedia) error {
 	tx := c.DB.WithContext(ctx).Begin()
 	defer tx.Rollback()
@@ -76,8 +73,6 @@ func (c *MediaUseCase) Open(id, variant string) (io.ReadSeekCloser, error) {
 
 func (c *MediaUseCase) Writable() error { return c.Files.Writable() }
 
-// Collect removes detached and abandoned photos past retention. Files go inside the
-// transaction that deletes the rows, so a failure leaves both.
 func (c *MediaUseCase) Collect(ctx context.Context, now time.Time) (int, error) {
 	tx := c.DB.WithContext(ctx).Begin()
 	defer tx.Rollback()

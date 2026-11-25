@@ -7,7 +7,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Snapshot is what reconciliation compares: row counts, money totals, schema.
 type Snapshot struct {
 	Counts        map[string]int64 `json:"counts"`
 	PaymentsRp    int64            `json:"payments_rp"`
@@ -41,7 +40,6 @@ func TakeSnapshot(ctx context.Context, pool *pgxpool.Pool) (Snapshot, error) {
 	return s, err
 }
 
-// Diff lists every difference; empty means the restore is faithful.
 func Diff(source, restored Snapshot) []string {
 	var d []string
 	for _, table := range counted {
@@ -49,6 +47,7 @@ func Diff(source, restored Snapshot) []string {
 			d = append(d, fmt.Sprintf("%s: %d != %d", table, source.Counts[table], restored.Counts[table]))
 		}
 	}
+
 	for _, c := range []struct {
 		name string
 		a, b int64

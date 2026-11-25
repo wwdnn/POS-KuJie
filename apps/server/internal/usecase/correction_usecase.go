@@ -12,8 +12,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// CorrectionUseCase: mark/cancel not-found and post-payment corrections. Each method is its
-// own transaction; lock order is the order row first, then refunds (as before).
 type CorrectionUseCase struct {
 	DB          *gorm.DB
 	Log         *logrus.Logger
@@ -37,9 +35,7 @@ func (c *CorrectionUseCase) fail(err error, title string) error {
 	return model.ProblemFromCorrection(err, title)
 }
 
-// MarkPaymentNotFound is what a cashier does when the guest claims to have paid but no
-// transfer is visible. It does not cancel: the money may still land, so the guest keeps an
-// access window to show proof.
+// Does not cancel: the money may still land, so the guest keeps an access window.
 func (c *CorrectionUseCase) MarkPaymentNotFound(ctx context.Context, orderID string, now time.Time) (result entity.OrderView, err error) {
 	err = c.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		order, err := c.Payments.LockOrder(tx, orderID)
@@ -49,12 +45,14 @@ func (c *CorrectionUseCase) MarkPaymentNotFound(ctx context.Context, orderID str
 		if order.Status != entity.OrderAwaitingVerification {
 			return entity.ErrOrderNotAwaitingVerification
 		}
+
 		until := now.Add(accessDuration)
 		version, err := c.Corrections.UpdatePaymentStatus(tx, orderID, entity.PaymentNotFound, until, order.Version)
 		if err != nil {
 			return err
 		}
 		order.Payment, order.AccessUntil, order.Version = entity.PaymentNotFound, until, version
+
 		result = *order
 		return nil
 	})
@@ -64,11 +62,11 @@ func (c *CorrectionUseCase) MarkPaymentNotFound(ctx context.Context, orderID str
 	return result, nil
 }
 
-// Cancel only applies to an order already marked not-found.
 func (c *CorrectionUseCase) Cancel(ctx context.Context, orderID, reason string, now time.Time) (result entity.OrderView, err error) {
 	if reason == "" {
 		return result, model.ProblemInvalidInput("Alasan pembatalan wajib diisi.")
 	}
+
 	err = c.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		order, err := c.Payments.LockOrder(tx, orderID)
 		if err != nil {
@@ -77,12 +75,14 @@ func (c *CorrectionUseCase) Cancel(ctx context.Context, orderID, reason string, 
 		if order.Payment != entity.PaymentNotFound || order.Status == entity.OrderCancelled {
 			return model.ErrNotMarkedNotFound
 		}
+
 		until := now.Add(accessDuration)
 		version, err := c.Corrections.CancelOrder(tx, orderID, reason, until, order.Version)
 		if err != nil {
 			return err
 		}
 		order.Status, order.CancelReason, order.AccessUntil, order.Version = entity.OrderCancelled, reason, until, version
+
 		result = *order
 		return nil
 	})
@@ -99,13 +99,11 @@ type CorrectionCommand struct {
 	At                                       time.Time
 }
 
-// Add records a change made after payment. A cheaper replacement creates the refund in the
-// same transaction: a correction that admits the guest overpaid without owing the
-// difference is just a note.
 func (c *CorrectionUseCase) Add(ctx context.Context, cmd CorrectionCommand) (result entity.Correction, err error) {
 	if cmd.CorrectionID == "" || cmd.OrderID == "" || cmd.ActorID == "" || cmd.Reason == "" {
 		return result, c.fail(model.ErrInvalidCorrection, "Koreksi tidak dapat dibuat")
 	}
+
 	switch cmd.Kind {
 	case "item_replacement_equal", "note":
 		if cmd.AmountRp != 0 {
@@ -126,9 +124,10 @@ func (c *CorrectionUseCase) Add(ctx context.Context, cmd CorrectionCommand) (res
 		if order.Payment != entity.PaymentVerified || order.Status == entity.OrderCancelled {
 			return model.ErrOrderNotPaid
 		}
+
 		refundID := ""
+
 		if cmd.Kind == "item_replacement_pricier" {
-			// The difference becomes a bill on the same order; the queue number stays.
 			if order.Status != entity.OrderQueued && order.Status != entity.OrderReservePaid {
 				return model.ErrOrderNotPaid
 			}
@@ -136,9 +135,9 @@ func (c *CorrectionUseCase) Add(ctx context.Context, cmd CorrectionCommand) (res
 				return err
 			}
 		}
+
 		if cmd.Kind == "item_replacement_cheaper" {
-			// Order row is locked, so concurrent corrections queue here and each sees the
-			// refunds booked before it.
+			// Order row is locked, so concurrent corrections queue here and see prior refunds.
 			refunded, err := c.Corrections.RefundedTotal(tx, cmd.OrderID)
 			if err != nil {
 				return err
@@ -152,11 +151,13 @@ func (c *CorrectionUseCase) Add(ctx context.Context, cmd CorrectionCommand) (res
 				return err
 			}
 		}
+
 		correction := entity.Correction{ID: cmd.CorrectionID, OrderID: cmd.OrderID, CreatedBy: cmd.ActorID, Kind: cmd.Kind,
 			Reason: cmd.Reason, AmountRp: cmd.AmountRp, ItemLines: cmd.ItemLines, CreatedAt: cmd.At.UTC()}
 		if err := c.Corrections.SaveCorrection(tx, correction, refundID); err != nil {
 			return err
 		}
+
 		result = correction
 		return nil
 	})

@@ -17,6 +17,7 @@ func RegisterSessionActions(c *ActionController, sessions *usecase.OperationalSe
 	reg := func(t string, f func(usecase.Tx, usecase.ActionInput) (json.RawMessage, error)) {
 		c.Register(t, usecase.ActionHandler{Cashier: true, Apply: f})
 	}
+
 	reg("session.open", func(tx usecase.Tx, in usecase.ActionInput) (json.RawMessage, error) {
 		var p struct {
 			SessionID        string `json:"session_id"`
@@ -29,6 +30,7 @@ func RegisterSessionActions(c *ActionController, sessions *usecase.OperationalSe
 		}
 		return result(sessions.Open(tx, usecase.OpenSessionCommand{SessionID: p.SessionID, MovementID: p.SessionID + "-opening", CashAccountID: p.CashAccountID, PhysicalAmountRp: p.PhysicalAmountRp, DifferenceReason: p.DifferenceReason, ActorID: in.Actor.ID, ActorRole: in.Actor.Role, At: time.Now().UTC()}))
 	})
+
 	transition := func(from, to string) func(usecase.Tx, usecase.ActionInput) (json.RawMessage, error) {
 		return func(tx usecase.Tx, in usecase.ActionInput) (json.RawMessage, error) {
 			var p struct {
@@ -41,6 +43,7 @@ func RegisterSessionActions(c *ActionController, sessions *usecase.OperationalSe
 			return result(sessions.Transition(tx, p.SessionID, from, to, p.ExpectedVersion, time.Now().UTC()))
 		}
 	}
+
 	reg("session.stop_orders", transition(string(entity.ActiveAccepting), string(entity.StoppedAccepting)))
 	reg("session.resume_orders", transition(string(entity.StoppedAccepting), string(entity.ActiveAccepting)))
 	reg("session.close", func(tx usecase.Tx, in usecase.ActionInput) (json.RawMessage, error) {

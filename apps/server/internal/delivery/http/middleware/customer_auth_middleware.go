@@ -10,16 +10,12 @@ import (
 )
 
 const (
-	// CustomerCookie is the HttpOnly cookie that carries the raw session token.
 	CustomerCookie  = "customer_session"
 	customerKey     = "customer_session"
 	csrfHeader      = "X-CSRF-Token"
 	fetchSiteHeader = "Sec-Fetch-Site"
 )
 
-// NewCustomerAuth resolves the customer cookie to a live session and, for any
-// mutating method, requires the session's CSRF token (X-CSRF-Token) and
-// refuses requests the browser labels cross-site. Reads pass without a token.
 func NewCustomerAuth(customerSessionUseCase *usecase.CustomerSessionUseCase) fiber.Handler {
 	return func(ctx *fiber.Ctx) error {
 		cookie := ctx.Cookies(CustomerCookie)
@@ -30,6 +26,7 @@ func NewCustomerAuth(customerSessionUseCase *usecase.CustomerSessionUseCase) fib
 		if err != nil {
 			return model.ProblemUnauthorized("Sesi pelanggan tidak valid.")
 		}
+
 		switch ctx.Method() {
 		case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
 			switch ctx.Get(fetchSiteHeader) {
@@ -46,7 +43,6 @@ func NewCustomerAuth(customerSessionUseCase *usecase.CustomerSessionUseCase) fib
 	}
 }
 
-// GetCustomerSession returns the session (only valid after NewCustomerAuth).
 func GetCustomerSession(ctx *fiber.Ctx) *model.CustomerSessionResponse {
 	return ctx.Locals(customerKey).(*model.CustomerSessionResponse)
 }

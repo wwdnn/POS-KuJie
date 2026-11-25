@@ -11,8 +11,6 @@ import (
 	"github.com/thekujie/server/internal/entity"
 )
 
-// Business errors of the payment and counter-sale features. Usecases return them
-// unchanged so the action envelope and the future offline sync (T106) can classify them.
 var (
 	ErrOrderNotFound          = errors.New("order not found")
 	ErrNotAwaitingClaim       = errors.New("order is not awaiting payment")
@@ -31,7 +29,6 @@ var (
 	ErrInvalidCustomerLabel   = errors.New("customer label must be 1 to 60 characters")
 )
 
-// VerifyQRISRequest is the cashier's confirmation that money arrived.
 type VerifyQRISRequest struct {
 	ProviderReference   string    `json:"provider_reference"`
 	ReceivingAccountKey string    `json:"receiving_account_key"`
@@ -44,8 +41,6 @@ type VerifyQRISResponse struct {
 	Refunds []entity.RefundView `json:"refunds"`
 }
 
-// CustomerLabel trims and checks the FR122 identity of a counter order.
-// nil is an offline order queued before the field existed: "" when allowMissing.
 func CustomerLabel(raw *string, allowMissing bool) (string, error) {
 	if raw == nil {
 		if allowMissing {
@@ -80,8 +75,6 @@ func ProblemClaimInvalid() *Problem {
 	return NewProblem(http.StatusConflict, "CLAIM_INVALID", "Klaim tidak dapat diproses", "Status pesanan tidak mengizinkan klaim pembayaran.")
 }
 
-// ProblemFromPayment maps what a staff action may return; nil means "not mine".
-// Unlisted errors (drawer short, duplicate sale...) stay 500, as the previous API answered.
 func ProblemFromPayment(err error) *Problem {
 	switch {
 	case errors.Is(err, ErrInvalidOrder):

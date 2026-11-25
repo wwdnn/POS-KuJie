@@ -11,6 +11,7 @@ import (
 	"image"
 	"image/color"
 	"image/jpeg"
+
 	"image/png"
 	"io"
 	"mime/multipart"
@@ -29,7 +30,6 @@ import (
 	"github.com/thekujie/server/internal/model"
 )
 
-// Smallest WebP cwebp produced for an 8x6 red image.
 const tinyWebP = "UklGRjgAAABXRUJQVlA4ICwAAACQAQCdASoIAAYAAgA0JaACdLoAA5gA/vBsr/c1FbFvQ/9pZ/9Sz/6ln+KgAA=="
 
 var actionSeq atomic.Int64
@@ -49,7 +49,6 @@ func photo(t *testing.T, w, h int, c color.Color) []byte {
 	return b.Bytes()
 }
 
-// pngClaiming builds a few-dozen-byte PNG whose header claims a huge canvas.
 func pngClaiming(w, h uint32) []byte {
 	var b bytes.Buffer
 	b.WriteString("\x89PNG\r\n\x1a\n")
@@ -64,7 +63,6 @@ func pngClaiming(w, h uint32) []byte {
 	return b.Bytes()
 }
 
-// multipartPost sends text fields first, then the file part named field (skipped when file is nil).
 func multipartPost(t *testing.T, app *fiber.App, path, token string, fields [][2]string, field string, file []byte) (int, string) {
 	t.Helper()
 	var buf bytes.Buffer
@@ -79,6 +77,7 @@ func multipartPost(t *testing.T, app *fiber.App, path, token string, fields [][2
 	mw.Close()
 	r := httptest.NewRequest("POST", path, &buf)
 	r.Header.Set("Content-Type", mw.FormDataContentType())
+
 	if token != "" {
 		r.Header.Set("Authorization", "Bearer "+token)
 	}
@@ -139,7 +138,6 @@ func catalogItems(t *testing.T, app *fiber.App) []map[string]any {
 	return out.Data.Items
 }
 
-// act1 sends a staff action with a fresh action id; payload is any JSON value.
 func act1(t *testing.T, app *fiber.App, token, typ string, payload any) (int, string) {
 	t.Helper()
 	raw, err := json.Marshal(payload)
@@ -149,7 +147,6 @@ func act1(t *testing.T, app *fiber.App, token, typ string, payload any) (int, st
 	return act(t, app, token, "auto-"+strings.ReplaceAll(typ, ".", "-")+"-"+time.Now().Format("150405.000000")+"-"+string(rune('a'+actionSeq.Add(1)%26)), typ, string(raw))
 }
 
-// seedQA mirrors the old qaFixture seed through real actions: table T1 (TOKEN1), C1, WG1, M1.
 func seedQA(t *testing.T, app *fiber.App, admin string) {
 	t.Helper()
 	for _, a := range []struct {
@@ -187,6 +184,7 @@ func TestMediaUploadIsAdminOnlyAndValidated(t *testing.T) {
 	if code, _ := uploadMedia(t, app, admin, "other", good); code != 400 {
 		t.Errorf("wrong field name = %d", code)
 	}
+
 	if code, _ := uploadMedia(t, app, admin, "file", []byte("<script>alert(1)</script>")); code != 415 {
 		t.Errorf("html upload = %d", code)
 	}
@@ -215,6 +213,7 @@ func TestMediaIsServedPubliclyImmutableAndOnlyAsKnownVariants(t *testing.T) {
 			t.Fatalf("%s is not an image: %v", variant, err)
 		}
 	}
+
 	for _, path := range []string{
 		"/media/" + id + "/original.jpg", "/media/" + id + "/card", "/media/" + id + "/card.png",
 		"/media/" + strings.Repeat("0", 64) + "/card.jpg", "/media/..%2f..%2fetc/card.jpg", "/media/x/card.jpg",
@@ -238,6 +237,7 @@ func TestCatalogCarriesDescriptionOrderAndPhotoURLs(t *testing.T) {
 	for _, item := range catalogItems(t, app) {
 		byID[item["menu_id"].(string)] = item
 	}
+
 	m2 := byID["M2"]
 	if m2["description"] != "Susu segar" || m2["image_url"] != "/media/"+id+"/card.jpg" || m2["thumb_url"] != "/media/"+id+"/thumb.jpg" {
 		t.Fatalf("M2 = %v", m2)
@@ -267,6 +267,7 @@ func TestReplacingAPhotoOrphansTheOldOneAndCollectionHonoursRetention(t *testing
 			t.Fatalf("%s = %d", id, code)
 		}
 	}
+
 	if n, _ := collector.Collect(context.Background(), time.Now()); n != 0 {
 		t.Fatalf("collected %d inside retention", n)
 	}
@@ -304,6 +305,7 @@ func TestConcurrentUploadsOfOnePhotoStoreItOnce(t *testing.T) {
 			ids[i] = mediaID(t, code, body)
 		}()
 	}
+
 	wg.Wait()
 	for _, id := range ids {
 		if id != ids[0] {
@@ -318,8 +320,6 @@ func TestConcurrentUploadsOfOnePhotoStoreItOnce(t *testing.T) {
 	}
 }
 
-// --- gateway/media store (was internal/ops/media_test.go) ---
-
 var mediaSides = map[string]int{model.MediaThumb: 160, model.MediaCard: 640}
 
 func pngOf(t *testing.T, w, h int, c color.Color) []byte { return photo(t, w, h, c) }
@@ -329,6 +329,7 @@ func TestPrepareAcceptsJPEGPNGWebPAndSizesVariants(t *testing.T) {
 	var jp bytes.Buffer
 	jpeg.Encode(&jp, image.NewRGBA(image.Rect(0, 0, 1200, 800)), nil)
 	webp, _ := base64.StdEncoding.DecodeString(tinyWebP)
+
 	for name, tc := range map[string]struct {
 		data         []byte
 		mime         string
@@ -342,6 +343,7 @@ func TestPrepareAcceptsJPEGPNGWebPAndSizesVariants(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
+
 		if p.Object.Mime != tc.mime || p.Object.Width != tc.cardW || p.Object.Height != tc.cardH {
 			t.Fatalf("%s: %+v", name, p.Object)
 		}
@@ -360,6 +362,7 @@ func TestPrepareAcceptsJPEGPNGWebPAndSizesVariants(t *testing.T) {
 func TestPrepareRejectsHostileInput(t *testing.T) {
 	s := media.New(t.TempDir())
 	big := bytes.Repeat([]byte("x"), model.MaxMediaBytes+1)
+
 	for name, tc := range map[string]struct {
 		data []byte
 		want error
@@ -390,6 +393,7 @@ func TestPrepareStripsMetadataAndTrailingPayload(t *testing.T) {
 	if !bytes.Contains(withMeta, []byte("GPS-LAT-SECRET")) {
 		t.Fatal("fixture lost its metadata")
 	}
+
 	p, err := media.New(t.TempDir()).Prepare(bytes.NewReader(withMeta))
 	if err != nil {
 		t.Fatal(err)
@@ -433,6 +437,7 @@ func TestWriteIsAtomicAndLeavesNoTempFiles(t *testing.T) {
 		}
 	}
 	var names []string
+
 	filepath.WalkDir(dir, func(path string, d os.DirEntry, _ error) error {
 		if !d.IsDir() {
 			names = append(names, d.Name())

@@ -2,8 +2,6 @@ package model
 
 import "time"
 
-// CreateCustomerSessionRequest: a table QR names its table; the general reserve
-// link (Entry "reserve") names none and never gets one (FR84).
 type CreateCustomerSessionRequest struct {
 	TableID string    `json:"table_id"`
 	Entry   string    `json:"entry"`

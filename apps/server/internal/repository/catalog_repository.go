@@ -20,8 +20,10 @@ func (r *CatalogRepository) Categories(tx *gorm.DB, all bool) ([]entity.MenuCate
 	if err != nil {
 		return nil, err
 	}
+
 	defer rows.Close()
 	out := []entity.MenuCategory{}
+
 	for rows.Next() {
 		var c entity.MenuCategory
 		if err := rows.Scan(&c.ID, &c.Name, &c.DisplayOrder, &c.Active, &c.Version); err != nil {
@@ -37,8 +39,10 @@ func (r *CatalogRepository) WorkGroups(tx *gorm.DB) ([]entity.WorkGroup, error) 
 	if err != nil {
 		return nil, err
 	}
+
 	defer rows.Close()
 	out := []entity.WorkGroup{}
+
 	for rows.Next() {
 		var g entity.WorkGroup
 		if err := rows.Scan(&g.ID, &g.Name, &g.Active, &g.Version); err != nil {
@@ -49,7 +53,6 @@ func (r *CatalogRepository) WorkGroups(tx *gorm.DB) ([]entity.WorkGroup, error) 
 	return out, rows.Err()
 }
 
-// MenuItems: one query, option group links aggregated per menu.
 func (r *CatalogRepository) MenuItems(tx *gorm.DB, all bool) ([]entity.MenuItemView, error) {
 	rows, err := tx.Raw(`select m.id,m.category_id,m.work_group_id,m.name,m.description,m.display_order,coalesce(m.media_id,''),m.price_rp,m.active,m.available,m.version,
 		coalesce(json_agg(l.group_id order by l.display_order,l.group_id) filter (where l.group_id is not null),'[]')
@@ -58,8 +61,10 @@ func (r *CatalogRepository) MenuItems(tx *gorm.DB, all bool) ([]entity.MenuItemV
 	if err != nil {
 		return nil, err
 	}
+
 	defer rows.Close()
 	out := []entity.MenuItemView{}
+
 	for rows.Next() {
 		var m entity.MenuItemView
 		var links []byte
@@ -81,9 +86,11 @@ func (r *CatalogRepository) OptionGroups(tx *gorm.DB, all bool) ([]entity.Option
 	if err != nil {
 		return nil, err
 	}
+
 	defer rows.Close()
 	out := []entity.OptionGroup{}
 	index := map[string]int{}
+
 	for rows.Next() {
 		var id, name string
 		var min, max int
@@ -95,6 +102,7 @@ func (r *CatalogRepository) OptionGroups(tx *gorm.DB, all bool) ([]entity.Option
 		if err := rows.Scan(&id, &name, &min, &max, &version, &active, &oid, &oname, &oprice, &oactive); err != nil {
 			return nil, err
 		}
+
 		i, ok := index[id]
 		if !ok {
 			i = len(out)
@@ -105,10 +113,10 @@ func (r *CatalogRepository) OptionGroups(tx *gorm.DB, all bool) ([]entity.Option
 			out[i].Options = append(out[i].Options, entity.Option{ID: *oid, Name: *oname, PriceRp: *oprice, Active: *oactive})
 		}
 	}
+
 	return out, rows.Err()
 }
 
-// TableByToken matches by fingerprint; nil when unknown.
 func (r *CatalogRepository) TableByToken(tx *gorm.DB, hash []byte) (*entity.Table, error) {
 	var t entity.Table
 	err := tx.Raw(`select id,name,active,version from cafe_tables where qr_token_hash=?`, hash).Row().Scan(&t.ID, &t.Name, &t.Active, &t.Version)
@@ -118,14 +126,16 @@ func (r *CatalogRepository) TableByToken(tx *gorm.DB, hash []byte) (*entity.Tabl
 	return &t, err
 }
 
-// Tables lists every table with its readable QR token (empty for legacy rows). Tens of rows.
 func (r *CatalogRepository) Tables(tx *gorm.DB) ([]entity.Table, error) {
 	rows, err := tx.Raw(`select id,name,coalesce(qr_token,''),active,version from cafe_tables order by name`).Rows()
 	if err != nil {
 		return nil, err
 	}
+
 	defer rows.Close()
+
 	out := []entity.Table{}
+
 	for rows.Next() {
 		var t entity.Table
 		if err := rows.Scan(&t.ID, &t.Name, &t.Code, &t.Active, &t.Version); err != nil {

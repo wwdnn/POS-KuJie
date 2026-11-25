@@ -31,6 +31,7 @@ func (c *ReserveUseCase) Confirm(tx *gorm.DB, cmd ConfirmReserveCommand) (*entit
 	if cmd.OrderID == "" || cmd.ActorID == "" {
 		return nil, model.ErrInvalidAction
 	}
+
 	o, err := c.Repo.Payments.LockOrder(tx, cmd.OrderID)
 	if err != nil {
 		return nil, err
@@ -44,6 +45,7 @@ func (c *ReserveUseCase) Confirm(tx *gorm.DB, cmd ConfirmReserveCommand) (*entit
 	if o.Version != cmd.ExpectedVersion {
 		return nil, model.ErrVersionConflict
 	}
+
 	gone := map[string]bool{}
 	for _, id := range cmd.UnavailableItemIDs {
 		if gone[id] {
@@ -51,6 +53,7 @@ func (c *ReserveUseCase) Confirm(tx *gorm.DB, cmd ConfirmReserveCommand) (*entit
 		}
 		gone[id] = true
 	}
+
 	var kept, removed []entity.OrderItemView
 	for _, item := range o.Items {
 		if gone[item.ItemID] {
@@ -63,12 +66,14 @@ func (c *ReserveUseCase) Confirm(tx *gorm.DB, cmd ConfirmReserveCommand) (*entit
 	if len(gone) > 0 {
 		return nil, model.ErrInvalidAction
 	}
+
 	o.Items, o.TotalRp = kept, 0
 	for _, item := range kept {
 		o.TotalRp += item.LineTotalRp
 	}
 	o.RemainingDueRp = o.TotalRp
 	at := cmd.At.UTC()
+
 	if len(kept) == 0 {
 		o.Status, o.CancelReason = entity.OrderCancelled, "Item reserve tidak tersedia"
 	} else {
@@ -76,11 +81,14 @@ func (c *ReserveUseCase) Confirm(tx *gorm.DB, cmd ConfirmReserveCommand) (*entit
 		o.Checkout = entity.Checkout{Activated: true, StartedAt: at, DeadlineAt: at.Add(15 * time.Minute)}
 	}
 	o.Version++
+
 	if err := c.Repo.SaveDecision(tx, *o, removed, cmd.ActorID, at); err != nil {
 		return nil, err
 	}
+
 	return o, nil
 }
+
 func (c *ReserveUseCase) List(ctx context.Context, search string, after *model.Cursor, limit int) ([]*entity.OrderView, *model.Cursor, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 50

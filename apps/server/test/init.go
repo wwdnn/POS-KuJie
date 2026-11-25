@@ -1,17 +1,4 @@
-// Package test holds the black-box tests: every test drives the real Fiber app
-// (built by config.Bootstrap) over a real PostgreSQL, through HTTP only.
-//
-// Shared helpers (helper_test.go), for T103-T107 tests:
-//
-//	newApp(t)                  fresh app (fresh in-memory rate limiter), DB migrated,
-//	                           all data tables truncated, admin + cashier + 2 cash accounts seeded
-//	do(t, app, method, path, token, body)   JSON request; token "" = anonymous
-//	login(t, app, username)    bearer token through the real login endpoint
-//	seedUser / seedTable / count(t, sql, args...)   direct SQL for fixtures and assertions
-//	testPassword               password of every seeded account
-//
-// Tests skip when DATABASE_URL is not set (scripts/dev-db.sh test-url prints it).
-// New features add their tables to truncateSQL in helper_test.go.
+// Package test holds the black-box HTTP tests that drive the real Fiber app over PostgreSQL.
 package test
 
 import (
@@ -34,7 +21,7 @@ func init() {
 	if os.Getenv("DATABASE_URL") == "" {
 		return
 	}
-	viperConfig = config.NewViper() // finds ../config.json from apps/server/test
+	viperConfig = config.NewViper()
 	log = config.NewLogger(viperConfig)
 	viperConfig.Set("media.dir", os.TempDir()+"/thekujie-test-media")
 	db = config.NewDatabase(viperConfig, log)
@@ -43,7 +30,6 @@ func init() {
 	}
 }
 
-// buildApp wires a new app over the shared DB.
 func buildApp() *fiber.App {
 	validate := config.NewValidator(viperConfig)
 	app := config.NewFiber(viperConfig)

@@ -7,8 +7,7 @@ import (
 	"github.com/spf13/viper"
 )
 
-// envKeys maps config keys to the environment names the deployment already
-// uses. Secrets (database.url) come from the environment, never config.json.
+// Secrets (database.url) come from the environment, never config.json.
 var envKeys = map[string]string{
 	"app.env":                       "APP_ENV",
 	"web.port":                      "PORT",

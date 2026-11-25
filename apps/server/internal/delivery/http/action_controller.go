@@ -10,13 +10,10 @@ import (
 	"github.com/thekujie/server/internal/usecase"
 )
 
-// ActionController is POST /staff/actions: one envelope, many action types. Each feature
-// registers its types (type -> handler + role gate), so adding an action never edits
-// another feature's file. Unregistered types behave as before: cashier 403, admin 400.
 type ActionController struct {
 	Log      *logrus.Logger
 	UseCase  *usecase.ActionUseCase
-	Base     func(*fiber.Ctx) string // public origin for QR links
+	Base     func(*fiber.Ctx) string
 	handlers map[string]usecase.ActionHandler
 }
 

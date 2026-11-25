@@ -10,7 +10,6 @@ import (
 	"github.com/gofiber/fiber/v2"
 )
 
-// verifyQRIS calls POST /staff/orders/{id}/verify-qris. amount 0 = the order total.
 func verifyQRIS(t *testing.T, app *fiber.App, cashier, id, ref string, amount int64, want int) string {
 	t.Helper()
 	if amount == 0 {
@@ -47,10 +46,8 @@ func qrisSale(id string, total int64, label string) string {
 	return fmt.Sprintf(`{"order_id":%q,"service_type":"takeaway","customer_label":%q,"accepted_total_rp":%d,"items":[{"menu_id":"m1","quantity":2}]}`, id, label, total)
 }
 
-// 2 x 25000 + 2000 takeaway fee.
 const qrisSaleTotal = 52000
 
-// lama: ClaimPaid / handlers_customer (claim) + TestVerifyQRISStoresPaymentAndQueuesOrderAtomically
 func TestClaimThenVerifyQueuesOrderWithWork(t *testing.T) {
 	app := orderApp(t)
 	cashier := login(t, app, "cashier")
@@ -59,7 +56,7 @@ func TestClaimThenVerifyQueuesOrderWithWork(t *testing.T) {
 	if code, b := claim(t, app, s, "o1"); code != 200 || !strings.Contains(b, "awaiting_verification") {
 		t.Fatalf("claim = %d %s", code, b)
 	}
-	if code, _ := claim(t, app, s, "o1"); code != 200 { // double tap is not an error
+	if code, _ := claim(t, app, s, "o1"); code != 200 {
 		t.Fatalf("second claim = %d", code)
 	}
 	verifyQRIS(t, app, cashier, "o1", "BANK-1", 0, 200)
@@ -70,6 +67,7 @@ func TestClaimThenVerifyQueuesOrderWithWork(t *testing.T) {
 	if n := count(t, `select count(*) from work_requirements where order_id='o1'`); n != 1 {
 		t.Fatalf("work requirements = %d", n)
 	}
+
 	if n := count(t, `select count(*) from payments where order_id='o1' and provider_reference='BANK-1'`); n != 1 {
 		t.Fatalf("payments = %d", n)
 	}
@@ -79,14 +77,12 @@ func TestClaimThenVerifyQueuesOrderWithWork(t *testing.T) {
 	if code, b := claim(t, app, s, "o1"); code != 409 {
 		t.Fatalf("claim on queued order = %d %s", code, b)
 	}
-	// another guest cannot see the order
 	other := openT1(t, app)
 	if code, _ := claim(t, app, other, "o1"); code != 404 {
 		t.Fatalf("foreign claim = %d", code)
 	}
 }
 
-// ClaimPaid after the deadline: the expiry is committed, then reported.
 func TestClaimAfterDeadlineExpiresAndStaysExpired(t *testing.T) {
 	app := orderApp(t)
 	s := openT1(t, app)
@@ -101,7 +97,6 @@ func TestClaimAfterDeadlineExpiresAndStaysExpired(t *testing.T) {
 	}
 }
 
-// lama: TestVerifyingQRISSaleQueuesItOnceAndReferenceCannotBeReused
 func TestVerifyReferenceCannotBeReusedAndQueuedOrderNotVerifiedAgain(t *testing.T) {
 	app := orderApp(t)
 	cashier := login(t, app, "cashier")
@@ -119,12 +114,12 @@ func TestVerifyReferenceCannotBeReusedAndQueuedOrderNotVerifiedAgain(t *testing.
 	if n := count(t, `select count(*) from payments where order_id='o1'`); n != 1 {
 		t.Fatalf("payments = %d", n)
 	}
+
 	if code, _ := do(t, app, "POST", "/api/v1/staff/orders/o1/verify-qris", cashier, `{"provider_reference":"","amount_rp":0}`); code != 400 {
 		t.Fatalf("empty body = %d", code)
 	}
 }
 
-// lama: TestConcurrentVerifyOfOneQRISSaleAppliesOnce
 func TestConcurrentVerifyAppliesOnce(t *testing.T) {
 	app := orderApp(t)
 	cashier := login(t, app, "cashier")
@@ -142,6 +137,7 @@ func TestConcurrentVerifyAppliesOnce(t *testing.T) {
 	}
 	wg.Wait()
 	ok := 0
+
 	for _, c := range codes {
 		if c == 200 {
 			ok++
@@ -152,7 +148,6 @@ func TestConcurrentVerifyAppliesOnce(t *testing.T) {
 	}
 }
 
-// lama: concurrent same bank reference on two orders: one winner.
 func TestConcurrentSameReferenceOnTwoOrdersOneWinner(t *testing.T) {
 	app := orderApp(t)
 	cashier := login(t, app, "cashier")
@@ -170,12 +165,12 @@ func TestConcurrentSameReferenceOnTwoOrdersOneWinner(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+
 	if !(codes[0] == 200 && codes[1] == 409 || codes[0] == 409 && codes[1] == 200) || count(t, `select count(*) from payments where provider_reference='SAME'`) != 1 {
 		t.Fatalf("codes %v", codes)
 	}
 }
 
-// lama: TestQRISSaleVerifiedAfterDeadlineExpires... + AtDeadline + Overpayment
 func TestQRISSaleDeadlineAndOverpayment(t *testing.T) {
 	app := orderApp(t)
 	cashier := login(t, app, "cashier")
@@ -196,18 +191,17 @@ func TestQRISSaleDeadlineAndOverpayment(t *testing.T) {
 	if _, p, q := orderRow(t, "q3"); p != "partial" || q != nil {
 		t.Fatalf("partial %s %v", p, q)
 	}
+
 	verifyQRIS(t, app, cashier, "q3", "B-2", 26000, 200)
 	if n := count(t, `select count(*) from refunds where order_id='q3' and amount_rp=4000`); n != 1 {
 		t.Fatal("overpayment refund missing")
 	}
-	// conservation: payments - refunds == order total for q3
 	if n := count(t, `select (select sum(amount_rp) from payments where order_id='q3')-(select sum(amount_rp) from refunds where order_id='q3')`); n != qrisSaleTotal {
 		t.Fatalf("net money %d", n)
 	}
 	_ = time.Now
 }
 
-// lama: TestQRISSaleWaitsForPaymentWithoutTableOrQueue, Idempotent, Rejects*, CapabilityFlag, LabelValidation
 func TestQRISSaleCreateAndRejects(t *testing.T) {
 	app := orderApp(t)
 	cashier := login(t, app, "cashier")
@@ -222,12 +216,12 @@ func TestQRISSaleCreateAndRejects(t *testing.T) {
 		count(t, `select count(*) from payments`) != 0 || count(t, `select count(*) from work_requirements`) != 0 {
 		t.Fatal("unpaid sale state wrong")
 	}
-	// retry with another action id returns the stored order
 	var wg sync.WaitGroup
 	for i := 0; i < 6; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+
 			if code, b := act(t, app, cashier, fmt.Sprintf("r%d", i), "order.create_qris_sale", qrisSale("q-retry", qrisSaleTotal, "Budi")); code != 200 {
 				t.Errorf("retry %d = %d %s", i, code, b)
 			}
@@ -237,6 +231,7 @@ func TestQRISSaleCreateAndRejects(t *testing.T) {
 	if count(t, `select count(*) from orders where id='q-retry'`) != 1 || count(t, `select count(*) from order_items where order_id='q-retry'`) != 1 {
 		t.Fatal("retry made duplicates")
 	}
+
 	for i, tc := range []struct {
 		payload string
 		want    int
@@ -255,16 +250,17 @@ func TestQRISSaleCreateAndRejects(t *testing.T) {
 			t.Errorf("case %d = %d %s want %d", i, code, b, tc.want)
 		}
 	}
+
 	if code, _ := do(t, app, "POST", "/api/v1/staff/actions", "", `{"action_id":"z","type":"order.create_qris_sale","payload":{}}`); code != 401 {
 		t.Errorf("anonymous = %d", code)
 	}
 	exec(t, `update operational_sessions set status='stopped_accepting'`)
+
 	if code, _ := act(t, app, cashier, "closed", "order.create_qris_sale", qrisSale("q-i", qrisSaleTotal, "Budi")); code != 409 {
 		t.Errorf("closed shift = %d", code)
 	}
 }
 
-// lama: TestCashSaleRoundsOnceQueuesAndMovesDrawer, ShortTender, CustomerLabel stored/legacy, replay action_id
 func TestCashSaleRoundsQueuesMovesDrawerAndReplays(t *testing.T) {
 	app := orderApp(t)
 	cashier := login(t, app, "cashier")
@@ -276,34 +272,36 @@ func TestCashSaleRoundsQueuesMovesDrawerAndReplays(t *testing.T) {
 	if code, b := act(t, app, cashier, "cs1", "order.record_cash_sale", payload("c1", lbl, 55000)); code != 200 {
 		t.Fatalf("%d %s", code, b)
 	}
+
 	status, pay, q := orderRow(t, "c1")
 	if status != "queued" || pay != "verified" || q == nil || *q != 1 {
 		t.Fatalf("%s %s %v", status, pay, q)
 	}
+
 	if count(t, `select total_rp from orders where id='c1'`) != 55000 || count(t, `select rounding_delta_rp from orders where id='c1'`) != 3000 ||
 		count(t, `select amount_rp from cash_ledger_entries where kind='payment_cash'`) != 55000 || count(t, `select count(*) from work_requirements where order_id='c1'`) != 1 {
 		t.Fatal("rounding / drawer / work wrong")
 	}
-	// replay same action id: stored result, no second movement
+
 	if code, _ := act(t, app, cashier, "cs1", "order.record_cash_sale", payload("c1", lbl, 55000)); code != 200 {
 		t.Fatalf("replay = %d", code)
 	}
 	if count(t, `select count(*) from cash_ledger_entries where kind='payment_cash'`) != 1 || count(t, `select count(*) from payments`) != 1 {
 		t.Fatal("replay moved money twice")
 	}
-	// same order id, new action id: duplicate sale refused
 	if code, _ := act(t, app, cashier, "cs1b", "order.record_cash_sale", payload("c1", lbl, 55000)); code == 200 {
 		t.Fatal("duplicate order id accepted")
 	}
 	if code, _ := act(t, app, cashier, "cs2", "order.record_cash_sale", payload("c2", lbl, 10000)); code == 200 {
 		t.Fatal("short tender accepted")
 	}
-	if code, _ := act(t, app, cashier, "cs3", "order.record_cash_sale", payload("c3", "", 55000)); code != 200 { // legacy: no label
+	if code, _ := act(t, app, cashier, "cs3", "order.record_cash_sale", payload("c3", "", 55000)); code != 200 {
 		t.Fatalf("legacy = %d", code)
 	}
 	if code, _ := act(t, app, cashier, "cs4", "order.record_cash_sale", payload("c4", `"customer_label":"`+strings.Repeat("x", 61)+`",`, 55000)); code != 400 {
 		t.Fatalf("61 chars = %d", code)
 	}
+
 	if count(t, `select count(*) from orders where id in ('c2','c4')`) != 0 {
 		t.Fatal("rejected sale left rows")
 	}
@@ -312,7 +310,6 @@ func TestCashSaleRoundsQueuesMovesDrawerAndReplays(t *testing.T) {
 	}
 }
 
-// lama: TestCashPaymentSettlesExistingCounterOrder, Partial, SecondInstallment, TableOrdersQRISOnly
 func TestPaymentRecordCash(t *testing.T) {
 	app := orderApp(t)
 	cashier := login(t, app, "cashier")
@@ -333,13 +330,13 @@ func TestPaymentRecordCash(t *testing.T) {
 	if s, p, q := orderRow(t, "q1"); s != "queued" || p != "verified" || q == nil {
 		t.Fatalf("settled %s %s %v", s, p, q)
 	}
+
 	if count(t, `select coalesce(sum(amount_rp),0) from cash_ledger_entries where kind='payment_cash'`) != qrisSaleTotal || count(t, `select sum(amount_rp) from payments where order_id='q1'`) != qrisSaleTotal {
 		t.Fatal("money not conserved")
 	}
 	if cash("p2", "q1", 40000) != 200 || count(t, `select count(*) from payments where order_id='q1'`) != 2 {
 		t.Fatal("replay")
 	}
-	// table orders stay QRIS only
 	s := openT1(t, app)
 	submit(t, app, s, "t1o")
 	if cash("p3", "t1o", 30000) == 200 {

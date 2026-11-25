@@ -8,12 +8,11 @@ import (
 	"github.com/thekujie/server/internal/usecase"
 )
 
-// RegisterWorkActions adds work.record_production, work.record_dispatch,
-// work.record_delivery and emergency.match_note (cashier and admin).
 func RegisterWorkActions(c *ActionController, work *usecase.WorkUseCase) {
 	reg := func(t string, f func(tx usecase.Tx, in usecase.ActionInput) (json.RawMessage, error)) {
 		c.Register(t, usecase.ActionHandler{Cashier: true, Apply: f})
 	}
+
 	reg("work.record_production", func(tx usecase.Tx, in usecase.ActionInput) (json.RawMessage, error) {
 		var p struct {
 			OrderID         string `json:"order_id"`
@@ -27,6 +26,7 @@ func RegisterWorkActions(c *ActionController, work *usecase.WorkUseCase) {
 		return result(work.RecordProduction(tx, usecase.RecordProductionCommand{RecordID: in.ActionID, OrderID: p.OrderID, GroupID: p.GroupID,
 			ActorID: in.Actor.ID, Quantity: p.QuantityDelta, ExpectedVersion: p.ExpectedVersion, At: time.Now().UTC()}))
 	})
+
 	reg("work.record_dispatch", func(tx usecase.Tx, in usecase.ActionInput) (json.RawMessage, error) {
 		var p struct {
 			OrderID string `json:"order_id"`
@@ -39,6 +39,7 @@ func RegisterWorkActions(c *ActionController, work *usecase.WorkUseCase) {
 		return result(work.RecordDispatch(tx, usecase.DispatchCommand{DispatchID: in.ActionID, OrderID: p.OrderID, GroupID: p.GroupID,
 			Method: p.Method, ActorID: in.Actor.ID, At: time.Now().UTC()}))
 	})
+
 	reg("work.record_delivery", func(tx usecase.Tx, in usecase.ActionInput) (json.RawMessage, error) {
 		var p struct {
 			OrderID         string `json:"order_id"`
@@ -51,6 +52,7 @@ func RegisterWorkActions(c *ActionController, work *usecase.WorkUseCase) {
 		return result(work.RecordDelivery(tx, usecase.RecordDeliveryCommand{RecordID: in.ActionID, OrderID: p.OrderID, GroupID: p.GroupID,
 			ActorID: in.Actor.ID, ExpectedVersion: p.ExpectedVersion, At: time.Now().UTC()}))
 	})
+
 	reg("emergency.match_note", func(tx usecase.Tx, in usecase.ActionInput) (json.RawMessage, error) {
 		var p entity.EmergencyNoteView
 		if err := decodePayload(in.Payload, &p); err != nil {

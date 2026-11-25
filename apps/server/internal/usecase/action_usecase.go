@@ -15,24 +15,18 @@ import (
 	"gorm.io/gorm"
 )
 
-// ActionInput is what a registered action handler receives.
 type ActionInput struct {
-	ActionID string // idempotency id; payment/movement ids derive from it
+	ActionID string
 	Actor    model.Auth
 	Payload  json.RawMessage
-	Base     string // public origin for table QR links
+	Base     string
 }
 
-// ActionHandler is one action type. Apply runs inside the ledger transaction and returns
-// the JSON the client sees; the same bytes (redacted) are stored for replays.
-// Cashier: true lets a cashier send it; false = admin only.
 type ActionHandler struct {
 	Cashier bool
 	Apply   func(tx *gorm.DB, in ActionInput) (json.RawMessage, error)
 }
 
-// ActionUseCase runs every staff action through one idempotent envelope: a tablet that
-// resends after a dropped reply gets the first answer back instead of applying it twice.
 type ActionUseCase struct {
 	DB               *gorm.DB
 	Log              *logrus.Logger
@@ -52,8 +46,6 @@ func (c *ActionUseCase) Execute(ctx context.Context, actor model.Auth, req *mode
 	return out, nil
 }
 
-// Run is Execute without error mapping: offline sync needs the raw sentinel to pick its outcome
-// (duplicate / conflict / rejected) and whether the action id was already stored (replayed).
 func (c *ActionUseCase) Run(ctx context.Context, actor model.Auth, req *model.ActionRequest, h ActionHandler, base string) (_ json.RawMessage, replayed bool, _ error) {
 	cmd := model.ActionCommand{
 		ScopeType: "staff", ScopeID: actor.ID, ActionID: req.ID, Type: req.Type,
@@ -65,6 +57,7 @@ func (c *ActionUseCase) Run(ctx context.Context, actor model.Auth, req *model.Ac
 		return nil, false, model.ErrInvalidAction
 	}
 	var response json.RawMessage
+
 	tx := c.DB.WithContext(ctx).Begin()
 	defer tx.Rollback()
 	err = func() error {
@@ -72,6 +65,7 @@ func (c *ActionUseCase) Run(ctx context.Context, actor model.Auth, req *model.Ac
 			return err
 		}
 		stored, err := c.ActionRepository.Find(tx, cmd.ScopeType, cmd.ScopeID, cmd.ActionID)
+
 		if err != nil {
 			return err
 		}
@@ -83,6 +77,7 @@ func (c *ActionUseCase) Run(ctx context.Context, actor model.Auth, req *model.Ac
 			return nil
 		}
 		out, err := h.Apply(tx, ActionInput{ActionID: req.ID, Actor: actor, Payload: req.Payload, Base: base})
+
 		if err != nil {
 			return err
 		}
@@ -94,6 +89,7 @@ func (c *ActionUseCase) Run(ctx context.Context, actor model.Auth, req *model.Ac
 			persisted, auditRequest = cmd.Redact(out), cmd.Redact(auditRequest)
 		}
 		position, err := c.ActionRepository.SaveChange(tx, cmd.EntityType, cmd.EntityID, cmd.Type, persisted)
+
 		if err != nil {
 			return err
 		}
@@ -105,6 +101,7 @@ func (c *ActionUseCase) Run(ctx context.Context, actor model.Auth, req *model.Ac
 			return err
 		}
 		response = out
+
 		return nil
 	}()
 	if err == nil {
@@ -118,6 +115,7 @@ func (c *ActionUseCase) Run(ctx context.Context, actor model.Auth, req *model.Ac
 
 func (c *ActionUseCase) mapErr(err error, actionType string) error {
 	var p *model.Problem
+
 	switch {
 	case errors.As(err, &p):
 		return p
@@ -133,6 +131,7 @@ func (c *ActionUseCase) mapErr(err error, actionType string) error {
 		return model.ProblemFromCash(err)
 	case model.ProblemFromSession(err) != nil:
 		return model.ProblemFromSession(err)
+
 	case errors.Is(err, model.ErrActionIDReused):
 		return model.ProblemIdempotencyReused()
 	case errors.Is(err, model.ErrVersionConflict):
@@ -140,7 +139,9 @@ func (c *ActionUseCase) mapErr(err error, actionType string) error {
 	case errors.Is(err, model.ErrInvalidAction), errors.Is(err, model.ErrInvalidCatalog), errors.Is(err, repository.ErrInvalidReference):
 		return model.ProblemInvalidAction()
 	}
+
 	c.Log.WithError(err).WithField("type", actionType).Error("staff action failed")
+
 	return model.ProblemInternal("Kesalahan server", "Aksi tidak dapat diproses.")
 }
 
@@ -157,8 +158,6 @@ func canonicalJSONHash(raw json.RawMessage) (string, []byte, error) {
 	return hex.EncodeToString(sum[:]), canonical, nil
 }
 
-// redactorFor drops table QR secrets ("code", "qr_url") from what is stored for replay,
-// change_log and audit; the live reply to the admin still carries them.
 func redactorFor(actionType string) func(json.RawMessage) json.RawMessage {
 	if !strings.HasPrefix(actionType, "table.") {
 		return nil
@@ -185,5 +184,4 @@ func entityTypeOf(actionType string) string {
 	return "staff"
 }
 
-// Tx is the ledger transaction handed to action handlers; delivery never imports gorm.
 type Tx = *gorm.DB

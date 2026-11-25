@@ -10,7 +10,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// ErrInvalidReference is a broken foreign key, CHECK or unique constraint: bad input, not a server fault.
 var ErrInvalidReference = errors.New("invalid reference")
 
 type CatalogAdminRepository struct{}
@@ -32,7 +31,6 @@ func mapConstraint(err error, codes ...string) error {
 	return err
 }
 
-// CurrentVersion locks the row and answers 0 when it does not exist.
 func (r *CatalogAdminRepository) CurrentVersion(tx *gorm.DB, table, id string) (int64, error) {
 	if !versionTables[table] {
 		return 0, ErrInvalidReference
@@ -56,7 +54,6 @@ func (r *CatalogAdminRepository) UpsertWorkGroup(tx *gorm.DB, g entity.WorkGroup
 		on conflict(id) do update set name=excluded.name, active=excluded.active, version=excluded.version`, g.ID, g.Name, g.Active, g.Version).Error; err != nil {
 		return err
 	}
-	// New group gets its ticket layout row in the same transaction (title = group name).
 	return tx.Exec(`insert into ticket_template(group_id,title,footer,revision,updated_by) values(?,?,'',1,'system') on conflict(group_id) do nothing`, g.ID, g.Name).Error
 }
 
@@ -71,11 +68,13 @@ func (r *CatalogAdminRepository) UpsertMenuItem(tx *gorm.DB, item entity.MenuIte
 		item.Available, item.Active, item.MediaID, item.Version).Error; err != nil {
 		return mapConstraint(err, "23503", "23514")
 	}
+
 	if item.MediaID != "" {
 		if err := tx.Exec(`update media_objects set status='active', orphaned_at=null where id=?`, item.MediaID).Error; err != nil {
 			return err
 		}
 	}
+
 	if err := OrphanUnusedMedia(tx); err != nil {
 		return err
 	}
@@ -83,11 +82,13 @@ func (r *CatalogAdminRepository) UpsertMenuItem(tx *gorm.DB, item entity.MenuIte
 	if err := tx.Exec(`delete from menu_option_group_links where menu_id=?`, item.ID).Error; err != nil {
 		return err
 	}
+
 	for order, groupID := range item.OptionGroupIDs {
 		if err := tx.Exec(`insert into menu_option_group_links(menu_id,group_id,display_order) values(?,?,?)`, item.ID, groupID, order).Error; err != nil {
 			return mapConstraint(err, "23503", "23514")
 		}
 	}
+
 	return nil
 }
 
@@ -101,6 +102,7 @@ func (r *CatalogAdminRepository) UpsertOptionGroup(tx *gorm.DB, g entity.OptionG
 	if err := tx.Exec(`update menu_options set active=false where group_id=?`, g.ID).Error; err != nil {
 		return err
 	}
+
 	for order, o := range g.Options {
 		if err := tx.Exec(`insert into menu_options(id,group_id,name,price_delta_rp,display_order,active) values(?,?,?,?,?,true)
 			on conflict(id) do update set group_id=excluded.group_id, name=excluded.name,
@@ -112,7 +114,6 @@ func (r *CatalogAdminRepository) UpsertOptionGroup(tx *gorm.DB, g entity.OptionG
 	return nil
 }
 
-// UpsertTable keeps the stored QR when tokenHash is nil, so renaming never invalidates the printed QR.
 func (r *CatalogAdminRepository) UpsertTable(tx *gorm.DB, t entity.Table, tokenHash []byte) error {
 	var code any
 	if t.Code != "" {
@@ -156,18 +157,19 @@ func (r *CatalogAdminRepository) SetMenuActive(tx *gorm.DB, id string, active bo
 	return tx.Exec(`update menu_items set active=?, version=? where id=?`, active, version, id).Error
 }
 
-// OptionGroup reads one group with its active options, for copying. nil when absent or inactive.
 func (r *CatalogAdminRepository) OptionGroup(tx *gorm.DB, id string) (*entity.OptionGroup, error) {
 	var g entity.OptionGroup
 	if err := tx.Raw(`select id,name,min_select,max_select,version from option_groups where id=? and active`, id).Row().
 		Scan(&g.ID, &g.Name, &g.Min, &g.Max, &g.Version); err != nil {
 		return nil, noRows(err)
 	}
+
 	g.Required, g.Active, g.Options = g.Min > 0, true, []entity.Option{}
 	rows, err := tx.Raw(`select id,name,price_delta_rp from menu_options where group_id=? and active order by display_order,id`, id).Rows()
 	if err != nil {
 		return nil, err
 	}
+
 	defer rows.Close()
 	for rows.Next() {
 		o := entity.Option{Active: true}

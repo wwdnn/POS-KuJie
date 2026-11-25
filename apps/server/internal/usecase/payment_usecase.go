@@ -13,10 +13,8 @@ import (
 	"gorm.io/gorm"
 )
 
-// accessDuration is how long a guest may still open a paid order's status page.
 const accessDuration = 5 * time.Hour
 
-// PaymentUseCase: guest payment claim and cashier QRIS verification.
 type PaymentUseCase struct {
 	DB                *gorm.DB
 	Log               *logrus.Logger
@@ -31,14 +29,11 @@ func NewPaymentUseCase(db *gorm.DB, log *logrus.Logger, v *validator.Validate, r
 	return &PaymentUseCase{DB: db, Log: log, Validate: v, PaymentRepository: r, Refunds: refunds, Query: query}
 }
 
-// ClaimPaid is the guest pressing "I have paid": it only moves the order into the
-// verification queue. A claim after the checkout deadline expires the order instead.
-// The expiry is a write that must survive the error return, so it is committed
-// first and reported after.
 func (c *PaymentUseCase) ClaimPaid(ctx context.Context, orderID, customerSessionID string, now time.Time) (*entity.OrderView, error) {
 	if _, err := c.Query.CustomerOrder(ctx, orderID, customerSessionID, now); err != nil {
-		return nil, err // 404 for unknown, foreign or expired-access orders
+		return nil, err
 	}
+
 	var result entity.OrderView
 	expired := false
 	err := c.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -46,13 +41,15 @@ func (c *PaymentUseCase) ClaimPaid(ctx context.Context, orderID, customerSession
 		if err != nil {
 			return err
 		}
-		if order.Status == entity.OrderAwaitingVerification { // double tap, not an error
+
+		if order.Status == entity.OrderAwaitingVerification {
 			result = *order
 			return nil
 		}
 		if order.Status != entity.OrderAwaitingPayment {
 			return model.ErrNotAwaitingClaim
 		}
+
 		if !order.Checkout.DeadlineAt.IsZero() && now.After(order.Checkout.DeadlineAt) {
 			version, err := c.PaymentRepository.MarkExpired(tx, orderID, now.Add(accessDuration), order.Version)
 			if err != nil {
@@ -62,6 +59,7 @@ func (c *PaymentUseCase) ClaimPaid(ctx context.Context, orderID, customerSession
 			result, expired = *order, true
 			return nil
 		}
+
 		version, err := c.PaymentRepository.MarkAwaitingVerification(tx, orderID, order.Version)
 		if err != nil {
 			return err
@@ -70,6 +68,7 @@ func (c *PaymentUseCase) ClaimPaid(ctx context.Context, orderID, customerSession
 		result = *order
 		return nil
 	})
+
 	switch {
 	case err == nil && expired:
 		return nil, model.ProblemPaymentWindowExpired()
@@ -78,6 +77,7 @@ func (c *PaymentUseCase) ClaimPaid(ctx context.Context, orderID, customerSession
 	case errors.Is(err, model.ErrNotAwaitingClaim):
 		return nil, model.ProblemClaimInvalid()
 	}
+
 	return nil, model.ProblemInvalidInput("Klaim tidak dapat diproses.")
 }
 
@@ -89,9 +89,6 @@ type VerifyQRISCommand struct {
 	ReceivedAt, VerifiedAt                time.Time
 }
 
-// VerifyQRIS records bank money for an order: unique bank reference, counter-window expiry,
-// overpayment as refund, work requirements on first queueing. Lock order: order row, then
-// shift row (queue number): same as before, so no deadlock.
 func (c *PaymentUseCase) VerifyQRIS(ctx context.Context, id string, req *model.VerifyQRISRequest, actorID string, now time.Time) (*model.VerifyQRISResponse, error) {
 	if req.ProviderReference == "" || req.AmountRp <= 0 {
 		return nil, model.ProblemVerifyInput()
@@ -99,16 +96,18 @@ func (c *PaymentUseCase) VerifyQRIS(ctx context.Context, id string, req *model.V
 	if req.ReceivedAt.IsZero() {
 		req.ReceivedAt = now
 	}
-	// Cashiers read the code off the printed slip: accept the internal id or that code.
 	orderID := id
+
 	if _, err := c.Query.OrderQueryRepository.Order(c.DB.WithContext(ctx), id); err != nil {
 		if byCode, codeErr := c.Query.OrderQueryRepository.OrderByCode(c.DB.WithContext(ctx), id); codeErr == nil {
 			orderID = byCode.ID
 		}
 	}
+
 	cmd := VerifyQRISCommand{PaymentID: randomToken(), RefundID: randomToken(), OrderID: orderID, ActorID: actorID,
 		ProviderReference: req.ProviderReference, ReceivingAccountKey: req.ReceivingAccountKey,
 		AmountRp: req.AmountRp, ReceivedAt: req.ReceivedAt, VerifiedAt: now}
+
 	var out model.VerifyQRISResponse
 	expired := false
 	err := c.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -116,6 +115,7 @@ func (c *PaymentUseCase) VerifyQRIS(ctx context.Context, id string, req *model.V
 		out, expired, err = c.verify(tx, cmd)
 		return err
 	})
+
 	switch {
 	case err == nil && expired:
 		return nil, model.ProblemCheckoutExpiredStaff()
@@ -132,32 +132,34 @@ func (c *PaymentUseCase) VerifyQRIS(ctx context.Context, id string, req *model.V
 
 func (c *PaymentUseCase) verify(tx *gorm.DB, cmd VerifyQRISCommand) (out model.VerifyQRISResponse, expired bool, err error) {
 	r := c.PaymentRepository
+
 	order, err := r.LockOrder(tx, cmd.OrderID)
 	if err != nil {
 		return out, false, err
 	}
-	// A POS QRIS sale has no guest to press "I have paid": the cashier seeing the money is the
-	// claim. Past its 15 minute window the order expires; the money goes via late payment.
+
+	// POS QRIS has no guest claim: the cashier seeing the money is the claim; past 15 minutes it expires.
 	if order.Source == "counter" && order.Status == entity.OrderAwaitingPayment && !order.Checkout.DeadlineAt.IsZero() {
 		if cmd.VerifiedAt.After(order.Checkout.DeadlineAt) {
 			order.Status, order.AccessUntil = entity.OrderExpired, cmd.VerifiedAt.Add(accessDuration)
 			order.Version++
-			// Committed here, reported by the caller: the commit must not roll back.
 			return out, true, r.SaveOrder(tx, *order)
 		}
 		order.Status = entity.OrderAwaitingVerification
 	}
+
 	owner, err := r.ReferenceOwner(tx, cmd.ProviderReference)
 	if err != nil {
 		return out, false, err
 	}
-	if owner != "" { // bank reference is used once, also by the same order
+	if owner != "" {
 		return out, false, model.ErrPaymentReferenceUsed
 	}
-	// "payment not found" orders cannot be verified again: later money is a late payment.
+
 	if order.Payment == entity.PaymentNotFound {
 		return out, false, entity.ErrOrderNotAwaitingVerification
 	}
+
 	wasQueued := order.Status == entity.OrderQueued
 	queueNumber := int64(0)
 	if order.PaidRp+cmd.AmountRp >= order.TotalRp && order.ServiceType != entity.Reserve && !wasQueued {
@@ -165,21 +167,25 @@ func (c *PaymentUseCase) verify(tx *gorm.DB, cmd VerifyQRISCommand) (out model.V
 			return out, false, err
 		}
 	}
+
 	refundRp, err := order.ApplyVerifiedPayment(cmd.AmountRp, queueNumber, cmd.VerifiedAt)
 	if err != nil {
 		return out, false, err
 	}
+
 	payment := entity.PaymentView{ID: cmd.PaymentID, OrderID: order.ID, Method: "qris", AmountRp: cmd.AmountRp,
 		ProviderReference: cmd.ProviderReference, ReceivingAccountKey: cmd.ReceivingAccountKey, ReceivedAt: cmd.ReceivedAt,
 		VerifiedByID: cmd.ActorID, VerifiedAt: cmd.VerifiedAt}
 	if err := r.SavePayment(tx, payment); err != nil {
 		return out, false, err
 	}
+
 	if order.Status == entity.OrderQueued && !wasQueued {
 		if err := r.SaveWorkRequirements(tx, workRequirements(*order)); err != nil {
 			return out, false, err
 		}
 	}
+
 	out.Refunds = []entity.RefundView{}
 	if refundRp > 0 {
 		f := entity.RefundView{ID: cmd.RefundID, OrderID: order.ID, AmountRp: refundRp, Reason: "kelebihan pembayaran QRIS",
@@ -189,9 +195,11 @@ func (c *PaymentUseCase) verify(tx *gorm.DB, cmd VerifyQRISCommand) (out model.V
 		}
 		out.Refunds = append(out.Refunds, f)
 	}
+
 	if err := r.SaveOrder(tx, *order); err != nil {
 		return out, false, err
 	}
+
 	if wasQueued && order.Payment == entity.PaymentVerified {
 		done, err := r.CompleteIfDelivered(tx, order.ID, cmd.VerifiedAt, cmd.VerifiedAt.Add(accessDuration))
 		if err != nil {
@@ -201,14 +209,14 @@ func (c *PaymentUseCase) verify(tx *gorm.DB, cmd VerifyQRISCommand) (out model.V
 			order.Status, order.Version = entity.OrderCompleted, order.Version+1
 		}
 	}
-	// The previous response never carried the table object nor the derived label flag
-	// (its order read did not load them); keep the body shape identical.
+
 	order.Table, order.CustomerLabelMissing = nil, false
 	out.Order = *order
 	return out, false, nil
 }
 
 func (c *PaymentUseCase) ReleaseReserve(tx *gorm.DB, orderID string, expectedVersion int64) (*entity.OrderView, error) {
+
 	o, err := c.PaymentRepository.LockOrder(tx, orderID)
 	if err != nil {
 		return nil, err
@@ -216,31 +224,39 @@ func (c *PaymentUseCase) ReleaseReserve(tx *gorm.DB, orderID string, expectedVer
 	if o.ServiceType == entity.Reserve && o.Status == entity.OrderQueued {
 		return o, nil
 	}
+
 	if o.ServiceType != entity.Reserve || o.Status != entity.OrderReservePaid {
 		return nil, model.ErrNotReserve
 	}
+
 	if o.Version != expectedVersion {
 		return nil, model.ErrVersionConflict
 	}
+
 	o.QueueNumber, err = c.PaymentRepository.NextQueueNumber(tx, o.OperationalSessionID)
 	if err != nil {
 		return nil, err
 	}
+
 	o.Status, o.Version = entity.OrderQueued, o.Version+1
 	if err := c.PaymentRepository.SaveWorkRequirements(tx, workRequirements(*o)); err != nil {
 		return nil, err
 	}
+
 	if err := c.PaymentRepository.SaveOrder(tx, *o); err != nil {
 		return nil, err
 	}
+
 	return o, nil
 }
 
 func workRequirements(order entity.OrderView) []entity.WorkRequirementView {
 	quantities := map[string]int64{}
+
 	for _, item := range order.Items {
 		quantities[item.WorkGroupID] += int64(item.Quantity)
 	}
+
 	out := make([]entity.WorkRequirementView, 0, len(quantities))
 	for groupID, q := range quantities {
 		out = append(out, entity.WorkRequirementView{ID: order.ID + "/" + groupID, OrderID: order.ID, GroupID: groupID,

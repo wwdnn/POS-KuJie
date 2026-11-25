@@ -2,11 +2,10 @@ package entity
 
 import "time"
 
-// RoundingSettings is the admin-controlled cash rounding configuration (FR102).
-// Changes only affect subsequent transactions.
+// Rounding changes (FR102) only affect subsequent transactions.
 type RoundingSettings struct {
-	Mode          string `json:"cash_rounding_mode"`   // none | up | down
-	MultipleRp    int64  `json:"rounding_multiple_rp"` // positive, rupiah
+	Mode          string `json:"cash_rounding_mode"`
+	MultipleRp    int64  `json:"rounding_multiple_rp"`
 	TakeawayFeeRp int64  `json:"takeaway_fee_rp"`
 	Revision      int64  `json:"configuration_revision"`
 }
@@ -15,11 +14,11 @@ type CashMovement struct {
 	ID         string    `json:"movement_id"`
 	AccountID  string    `json:"account_id"`
 	SessionID  string    `json:"operational_session_id,omitempty"`
-	Direction  string    `json:"direction"` // in | out
+	Direction  string    `json:"direction"`
 	AmountRp   int64     `json:"amount_rp"`
-	Kind       string    `json:"kind"` // payment_cash | refund_cash | manual_in | manual_out | transfer
+	Kind       string    `json:"kind"`
 	Reason     string    `json:"reason,omitempty"`
-	RefID      string    `json:"ref_id,omitempty"` // payment_id | refund_id | transfer_id
+	RefID      string    `json:"ref_id,omitempty"`
 	RecordedBy string    `json:"recorded_by"`
 	Role       string    `json:"role"`
 	OccurredAt time.Time `json:"occurred_at"`

@@ -19,8 +19,7 @@ var usernamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{2,49}$`)
 
 const (
 	minPasswordLength = 8
-	// bcrypt ignores everything after 72 bytes, so a longer password would
-	// silently match on its prefix alone.
+	// bcrypt ignores bytes after 72, so a longer password would match on its prefix alone.
 	maxPasswordBytes = 72
 )
 
@@ -46,15 +45,13 @@ func (c *UserAdminUseCase) fail(err error, what string) error {
 	return model.ProblemInternal("Terjadi kesalahan", "Coba lagi.")
 }
 
-// Create adds a user. The id comes from the caller so a resent request is
-// recognised: same id and same content returns the stored user and created=false.
+// Id comes from the caller so a resent request is recognised (same id and content: created=false).
 func (c *UserAdminUseCase) Create(ctx context.Context, request *model.CreateUserRequest) (*model.StaffUserResponse, bool, error) {
 	if request.ID == "" || len(request.ID) > 64 || !usernamePattern.MatchString(request.Username) ||
 		!validName(request.Name) || !validRole(request.Role) || !validPassword(request.Password) {
 		return nil, false, model.ProblemInvalidUser()
 	}
-	// Hash before taking the lock: bcrypt is deliberately slow and must not
-	// hold up every other user write.
+	// Hash before the lock: bcrypt is slow and must not block other user writes.
 	hash, err := bcrypt.GenerateFromPassword([]byte(request.Password), bcrypt.DefaultCost)
 	if err != nil {
 		return nil, false, c.fail(err, "error hashing password")
@@ -66,6 +63,7 @@ func (c *UserAdminUseCase) Create(ctx context.Context, request *model.CreateUser
 	if err := c.UserAdminRepository.LockUsers(tx); err != nil {
 		return nil, false, c.fail(err, "error locking users")
 	}
+
 	existing, err := c.UserAdminRepository.FindForUpdate(tx, request.ID)
 	if err != nil {
 		return nil, false, c.fail(err, "error finding user")
@@ -77,6 +75,7 @@ func (c *UserAdminUseCase) Create(ctx context.Context, request *model.CreateUser
 		}
 		return nil, false, model.ProblemUsernameTaken()
 	}
+
 	user := &entity.StaffUser{ID: request.ID, Username: request.Username, Name: request.Name,
 		Role: request.Role, PasswordHash: string(hash), Active: true}
 	if err := c.UserAdminRepository.Create(tx, user); err != nil {
@@ -85,28 +84,30 @@ func (c *UserAdminUseCase) Create(ctx context.Context, request *model.CreateUser
 		}
 		return nil, false, c.fail(err, "error creating user")
 	}
+
 	if err := c.UserAdminRepository.Audit(tx, request.ActorID, request.ActorRole, "user.create", request.ID); err != nil {
 		return nil, false, c.fail(err, "error auditing user")
 	}
 	if err := tx.Commit().Error; err != nil {
 		return nil, false, c.fail(err, "error committing user")
 	}
+
 	return converter.StaffUserToResponse(user), true, nil
 }
 
-// Update changes name, role, or active. Deactivating ends every session of
-// that person at once. Nobody is deleted: history keeps pointing at them.
 func (c *UserAdminUseCase) Update(ctx context.Context, request *model.UpdateUserRequest) (*model.StaffUserResponse, error) {
 	if request.ID == "" || (request.Name == nil && request.Role == nil && request.Active == nil) ||
 		(request.Name != nil && !validName(*request.Name)) || (request.Role != nil && !validRole(*request.Role)) {
 		return nil, model.ProblemInvalidUser()
 	}
+
 	tx := c.DB.WithContext(ctx).Begin()
 	defer tx.Rollback()
 
 	if err := c.UserAdminRepository.LockUsers(tx); err != nil {
 		return nil, c.fail(err, "error locking users")
 	}
+
 	user, err := c.UserAdminRepository.FindForUpdate(tx, request.ID)
 	if err != nil {
 		return nil, c.fail(err, "error finding user")
@@ -114,6 +115,7 @@ func (c *UserAdminUseCase) Update(ctx context.Context, request *model.UpdateUser
 	if user == nil {
 		return nil, model.ProblemUserNotFound()
 	}
+
 	wasAdmin := user.Role == string(entity.Admin) && user.Active
 	if request.Name != nil {
 		user.Name = *request.Name
@@ -124,6 +126,7 @@ func (c *UserAdminUseCase) Update(ctx context.Context, request *model.UpdateUser
 	if request.Active != nil {
 		user.Active = *request.Active
 	}
+
 	stillAdmin := user.Role == string(entity.Admin) && user.Active
 	if request.ID == request.ActorID && (!user.Active || user.Role != string(entity.Admin)) {
 		return nil, model.ProblemSelfLockout()
@@ -137,6 +140,7 @@ func (c *UserAdminUseCase) Update(ctx context.Context, request *model.UpdateUser
 			return nil, model.ProblemLastAdmin()
 		}
 	}
+
 	if err := c.UserAdminRepository.UpdateProfile(tx, user); err != nil {
 		return nil, c.fail(err, "error updating user")
 	}
@@ -148,18 +152,19 @@ func (c *UserAdminUseCase) Update(ctx context.Context, request *model.UpdateUser
 	if err := c.UserAdminRepository.Audit(tx, request.ActorID, request.ActorRole, "user.update", request.ID); err != nil {
 		return nil, c.fail(err, "error auditing user")
 	}
+
 	if err := tx.Commit().Error; err != nil {
 		return nil, c.fail(err, "error committing user")
 	}
+
 	return converter.StaffUserToResponse(user), nil
 }
 
-// ResetPassword replaces the password and ends all of that user's sessions, so
-// whoever held the old password is logged out. A lockout is lifted too.
 func (c *UserAdminUseCase) ResetPassword(ctx context.Context, request *model.ResetPasswordRequest) error {
 	if request.ID == "" || !validPassword(request.Password) {
 		return model.ProblemInvalidUser()
 	}
+
 	hash, err := bcrypt.GenerateFromPassword([]byte(request.Password), bcrypt.DefaultCost)
 	if err != nil {
 		return c.fail(err, "error hashing password")
@@ -170,6 +175,7 @@ func (c *UserAdminUseCase) ResetPassword(ctx context.Context, request *model.Res
 	if err := c.UserAdminRepository.LockUsers(tx); err != nil {
 		return c.fail(err, "error locking users")
 	}
+
 	user, err := c.UserAdminRepository.FindForUpdate(tx, request.ID)
 	if err != nil {
 		return c.fail(err, "error finding user")
@@ -177,6 +183,7 @@ func (c *UserAdminUseCase) ResetPassword(ctx context.Context, request *model.Res
 	if user == nil {
 		return model.ProblemUserNotFound()
 	}
+
 	if err := c.UserAdminRepository.SetPasswordHash(tx, request.ID, string(hash)); err != nil {
 		return c.fail(err, "error setting password")
 	}
@@ -189,9 +196,11 @@ func (c *UserAdminUseCase) ResetPassword(ctx context.Context, request *model.Res
 	if err := c.UserAdminRepository.Audit(tx, request.ActorID, request.ActorRole, "user.reset_password", request.ID); err != nil {
 		return c.fail(err, "error auditing user")
 	}
+
 	if err := tx.Commit().Error; err != nil {
 		return c.fail(err, "error committing password")
 	}
+
 	return nil
 }
 

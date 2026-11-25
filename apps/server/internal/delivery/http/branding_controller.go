@@ -24,6 +24,7 @@ func (c *BrandingController) GetQRIS(ctx *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
+
 	return Respond(ctx, fiber.StatusOK, v)
 }
 
@@ -32,6 +33,7 @@ func (c *BrandingController) GetReceiptTemplate(ctx *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
+
 	return Respond(ctx, fiber.StatusOK, v)
 }
 
@@ -40,12 +42,14 @@ func (c *BrandingController) PutReceiptTemplate(ctx *fiber.Ctx) error {
 	if err := Decode(ctx, req); err != nil {
 		return model.ProblemInvalidInput("Semua field template dan expected_revision wajib.")
 	}
+
 	actor := staff(ctx)
 	req.ActorID, req.ActorRole = actor.ID, actor.Role
 	v, err := c.UseCase.SetReceiptTemplate(ctx.UserContext(), req)
 	if err != nil {
 		return err
 	}
+
 	return Respond(ctx, fiber.StatusOK, v)
 }
 
@@ -54,6 +58,7 @@ func (c *BrandingController) GetTickets(ctx *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
+
 	return Respond(ctx, fiber.StatusOK, map[string]any{"tickets": out})
 }
 
@@ -62,6 +67,7 @@ func (c *BrandingController) GetSettings(ctx *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
+
 	return Respond(ctx, fiber.StatusOK, s)
 }
 
@@ -70,9 +76,11 @@ func (c *BrandingController) PutSettings(ctx *fiber.Ctx) error {
 	if err := Decode(ctx, &p); err != nil {
 		return model.ProblemInvalidSettings()
 	}
+
 	s, err := c.Settings.Update(ctx.UserContext(), p)
 	if err != nil {
 		return err
 	}
+
 	return Respond(ctx, fiber.StatusOK, s)
 }

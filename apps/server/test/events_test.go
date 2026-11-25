@@ -13,7 +13,6 @@ import (
 	fh "github.com/thekujie/server/internal/delivery/http"
 )
 
-// serve runs the app on a random port; SSE needs a real socket.
 func serve(t *testing.T, poll, beat time.Duration) (*fiber.App, string) {
 	t.Helper()
 	oldPoll, oldBeat := fh.SSEPoll, fh.SSEHeartbeat
@@ -39,7 +38,6 @@ func openStream(t *testing.T, base, token string) (*http.Response, *bufio.Reader
 	return resp, bufio.NewReader(resp.Body)
 }
 
-// lama: TestSyncSSESignalsChange (the old test also read through a real server)
 func TestSyncSSESignalsChange(t *testing.T) {
 	app, base := serve(t, 100*time.Millisecond, 300*time.Millisecond)
 	token := login(t, app, "cashier")
@@ -55,10 +53,10 @@ func TestSyncSSESignalsChange(t *testing.T) {
 	if err != nil || !strings.Contains(line, "ready") {
 		t.Fatalf("ready event missing: %q err=%v", line, err)
 	}
-	// trigger a change through the same database
 	exec(t, `update publication_state set position=position+1`)
 	exec(t, `insert into change_log(position,entity_type,entity_id,operation,payload) select position,'order','x','upsert','{}' from publication_state`)
 	done := make(chan string, 1)
+
 	go func() {
 		got := false
 		for {
@@ -76,6 +74,7 @@ func TestSyncSSESignalsChange(t *testing.T) {
 			}
 		}
 	}()
+
 	select {
 	case got := <-done:
 		if !strings.Contains(got, "cursor") {
@@ -95,6 +94,7 @@ func TestSSEHeartbeatAuthAndNoLeak(t *testing.T) {
 	r.Body.Close()
 	token := login(t, app, "cashier")
 	before := runtime.NumGoroutine()
+
 	for i := 0; i < 5; i++ {
 		resp, reader := openStream(t, base, token)
 		if l, _ := reader.ReadString('\n'); !strings.Contains(l, "ready") {
@@ -113,6 +113,7 @@ func TestSSEHeartbeatAuthAndNoLeak(t *testing.T) {
 		}
 		resp.Body.Close() // client gone: the next flush fails and the writer returns
 	}
+
 	deadline := time.Now().Add(5 * time.Second)
 	for runtime.NumGoroutine() > before+2 && time.Now().Before(deadline) {
 		time.Sleep(50 * time.Millisecond)

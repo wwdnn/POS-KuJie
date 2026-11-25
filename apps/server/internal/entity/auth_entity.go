@@ -2,7 +2,7 @@ package entity
 
 import "time"
 
-// StaffUser maps staff_users. PasswordHash is bcrypt; it never leaves usecase.
+// PasswordHash is bcrypt; it never leaves usecase.
 type StaffUser struct {
 	ID           string    `gorm:"column:id;primaryKey"`
 	Username     string    `gorm:"column:username"`
@@ -16,7 +16,6 @@ type StaffUser struct {
 
 func (StaffUser) TableName() string { return "staff_users" }
 
-// StaffSession maps staff_sessions. TokenHash is the sha256 of the bearer token.
 type StaffSession struct {
 	ID         string     `gorm:"column:id;primaryKey"`
 	UserID     string     `gorm:"column:user_id"`
@@ -31,7 +30,6 @@ type StaffSession struct {
 
 func (StaffSession) TableName() string { return "staff_sessions" }
 
-// LoginAttempt maps login_attempts: one counter row per username.
 type LoginAttempt struct {
 	Username    string     `gorm:"column:username;primaryKey"`
 	Failures    int        `gorm:"column:failures;default:0"`

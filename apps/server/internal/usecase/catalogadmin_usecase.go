@@ -13,7 +13,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// Limits keep checkout validation at most 50 lines x 20 options.
 const (
 	MaxOptionsPerGroup     = 20
 	MaxOptionGroupsPerMenu = 20
@@ -30,8 +29,6 @@ func hasDuplicate(ids []string) bool {
 	return false
 }
 
-// CatalogAdminUseCase methods take the ledger transaction: they run inside ActionUseCase.Execute,
-// which owns begin/commit, idempotency and audit.
 type CatalogAdminUseCase struct {
 	CatalogAdminRepository *repository.CatalogAdminRepository
 }
@@ -40,8 +37,7 @@ func NewCatalogAdminUseCase(r *repository.CatalogAdminRepository) *CatalogAdminU
 	return &CatalogAdminUseCase{CatalogAdminRepository: r}
 }
 
-// nextVersion rejects an edit written against a stale read. A new row must
-// arrive as version 1 or 0; an existing one must quote the version it saw.
+// New row arrives as version 1 or 0; an existing one must quote the version it saw.
 func (s *CatalogAdminUseCase) nextVersion(tx *gorm.DB, table, id string, claimed int64) (int64, error) {
 	current, err := s.CatalogAdminRepository.CurrentVersion(tx, table, id)
 	if err != nil {
@@ -97,15 +93,14 @@ func (s *CatalogAdminUseCase) UpsertWorkGroup(tx *gorm.DB, group entity.WorkGrou
 	return result, err
 }
 
-// UpsertMenuItem never changes availability. Sold-out is a floor decision made
-// during service; letting a price edit silently put an item back on sale would
-// have guests ordering food the kitchen already ran out of.
+// Never touches availability: sold-out is a floor decision, a price edit must not undo it.
 func (s *CatalogAdminUseCase) UpsertMenuItem(tx *gorm.DB, item entity.MenuItemView) (result entity.MenuItemView, err error) {
 	if item.ID == "" || item.Name == "" || item.PriceRp < 0 || item.CategoryID == "" || item.WorkGroupID == "" ||
 		item.DisplayOrder < 0 || utf8.RuneCountInString(item.Name) > 100 || utf8.RuneCountInString(item.Description) > 500 ||
 		len(item.OptionGroupIDs) > MaxOptionGroupsPerMenu || hasDuplicate(item.OptionGroupIDs) {
 		return result, model.ErrInvalidCatalog
 	}
+
 	err = func() error {
 		existing, err := s.CatalogAdminRepository.LockMenuItem(tx, item.ID)
 		if err != nil {
@@ -118,6 +113,7 @@ func (s *CatalogAdminUseCase) UpsertMenuItem(tx *gorm.DB, item entity.MenuItemVi
 				return model.ErrInvalidCatalog
 			}
 		}
+
 		version, err := s.nextVersion(tx, "menu_items", item.ID, item.Version)
 		if err != nil {
 			return err
@@ -148,6 +144,7 @@ func (s *CatalogAdminUseCase) UpsertOptionGroup(tx *gorm.DB, group entity.Option
 	if hasDuplicate(ids) {
 		return result, model.ErrInvalidCatalog
 	}
+
 	err = func() error {
 		version, err := s.nextVersion(tx, "option_groups", group.ID, group.Version)
 		if err != nil {
@@ -163,7 +160,6 @@ func (s *CatalogAdminUseCase) UpsertOptionGroup(tx *gorm.DB, group entity.Option
 	return result, err
 }
 
-// newTableToken mints the 48-hex QR token shared by create and regenerate.
 func newTableToken() (string, error) {
 	raw := make([]byte, 24)
 	if _, err := rand.Read(raw); err != nil {
@@ -180,16 +176,13 @@ func newTableID() (string, error) {
 	return "table-" + hex.EncodeToString(raw), nil
 }
 
-// UpsertTable stores only the fingerprint of the QR token: a leaked database
-// dump must not hand someone a working table QR. An empty id creates a table
-// with a server-generated id and token; an empty code on update keeps the
-// printed QR valid (renaming a table must not reprint it). A nil active keeps
-// the current flag on update and defaults to true on create.
+// Stores only the QR token fingerprint: a leaked dump must not yield a working table QR.
 func (s *CatalogAdminUseCase) UpsertTable(tx *gorm.DB, table entity.Table, active *bool) (result entity.Table, err error) {
 	table.Name = strings.TrimSpace(table.Name)
 	if table.Name == "" {
 		return result, model.ErrInvalidCatalog
 	}
+
 	err = func() error {
 		var existing *entity.Table
 		if table.ID != "" {
@@ -198,6 +191,7 @@ func (s *CatalogAdminUseCase) UpsertTable(tx *gorm.DB, table entity.Table, activ
 			}
 		}
 		creating := existing == nil
+
 		if creating {
 			if table.ID == "" {
 				if table.ID, err = newTableID(); err != nil {
@@ -209,20 +203,22 @@ func (s *CatalogAdminUseCase) UpsertTable(tx *gorm.DB, table entity.Table, activ
 					return err
 				}
 			}
+
 			if active == nil {
 				on := true
 				active = &on
 			}
-			table.Version = 0 // create ignores any client-sent version
+			table.Version = 0
 		} else {
 			if table.Code == "" {
-				table.Code = existing.Code // rename must not reprint the QR
+				table.Code = existing.Code
 			}
 			if active == nil {
 				kept := existing.Active
 				active = &kept
 			}
 		}
+
 		table.Active = *active
 		version, err := s.nextVersion(tx, "cafe_tables", table.ID, table.Version)
 		if err != nil {
@@ -246,6 +242,7 @@ func (s *CatalogAdminUseCase) SetAvailability(tx *gorm.DB, menuID string, availa
 	if menuID == "" {
 		return result, model.ErrInvalidCatalog
 	}
+
 	err = func() error {
 		item, err := s.CatalogAdminRepository.LockMenuItem(tx, menuID)
 		if err != nil {
@@ -257,6 +254,7 @@ func (s *CatalogAdminUseCase) SetAvailability(tx *gorm.DB, menuID string, availa
 		if item.Version != expectedVersion {
 			return model.ErrVersionConflict
 		}
+
 		item.Available = available
 		item.Version++
 		if err := s.CatalogAdminRepository.SetMenuAvailability(tx, menuID, available, item.Version); err != nil {
@@ -268,12 +266,11 @@ func (s *CatalogAdminUseCase) SetAvailability(tx *gorm.DB, menuID string, availa
 	return result, err
 }
 
-// SetActive switches a menu on or off (FR88). Active is separate from sold-out:
-// an inactive menu leaves the guest catalog, history keeps its snapshot.
 func (s *CatalogAdminUseCase) SetActive(tx *gorm.DB, menuID string, active bool, expectedVersion int64) (result entity.MenuItemView, err error) {
 	if menuID == "" {
 		return result, model.ErrInvalidCatalog
 	}
+
 	err = func() error {
 		item, err := s.CatalogAdminRepository.LockMenuItem(tx, menuID)
 		if err != nil {
@@ -285,6 +282,7 @@ func (s *CatalogAdminUseCase) SetActive(tx *gorm.DB, menuID string, active bool,
 		if item.Version != expectedVersion {
 			return model.ErrVersionConflict
 		}
+
 		item.Active = active
 		item.Version++
 		if err := s.CatalogAdminRepository.SetMenuActive(tx, menuID, active, item.Version); err != nil {
@@ -296,13 +294,11 @@ func (s *CatalogAdminUseCase) SetActive(tx *gorm.DB, menuID string, active bool,
 	return result, err
 }
 
-// CopyOptionGroup clones a group under a new id so one menu can get different
-// rules without silently overriding the shared group (FR109). Options get
-// derived ids because option ids are global.
 func (s *CatalogAdminUseCase) CopyOptionGroup(tx *gorm.DB, sourceID, newID, name string) (result entity.OptionGroup, err error) {
 	if sourceID == "" || newID == "" || sourceID == newID {
 		return result, model.ErrInvalidCatalog
 	}
+
 	err = func() error {
 		source, err := s.CatalogAdminRepository.OptionGroup(tx, sourceID)
 		if err != nil {
@@ -313,6 +309,7 @@ func (s *CatalogAdminUseCase) CopyOptionGroup(tx *gorm.DB, sourceID, newID, name
 		}
 		clone := *source
 		clone.ID, clone.Version = newID, 0
+
 		if name != "" {
 			clone.Name = name
 		}
@@ -327,12 +324,11 @@ func (s *CatalogAdminUseCase) CopyOptionGroup(tx *gorm.DB, sourceID, newID, name
 	return result, err
 }
 
-// SetTableActive switches a table QR on or off (FR120). An inactive table is refused by
-// the guest lookup and by session creation. O(1): one row lock by primary key.
 func (s *CatalogAdminUseCase) SetTableActive(tx *gorm.DB, tableID string, active bool, expectedVersion int64) (result entity.Table, err error) {
 	if tableID == "" {
 		return result, model.ErrInvalidCatalog
 	}
+
 	err = func() error {
 		table, err := s.CatalogAdminRepository.LockTable(tx, tableID)
 		if err != nil {
@@ -354,13 +350,12 @@ func (s *CatalogAdminUseCase) SetTableActive(tx *gorm.DB, tableID string, active
 	return result, err
 }
 
-// RegenerateTableQR swaps the token: the old QR stops resolving at once because lookup is
-// by the hash of the current token only. Open customer sessions keep working (they carry
-// their own cookie), so a guest mid-order is not thrown out.
+// Open customer sessions carry their own cookie and keep working.
 func (s *CatalogAdminUseCase) RegenerateTableQR(tx *gorm.DB, tableID string, expectedVersion int64) (result entity.Table, err error) {
 	if tableID == "" {
 		return result, model.ErrInvalidCatalog
 	}
+
 	err = func() error {
 		table, err := s.CatalogAdminRepository.LockTable(tx, tableID)
 		if err != nil {
@@ -372,6 +367,7 @@ func (s *CatalogAdminUseCase) RegenerateTableQR(tx *gorm.DB, tableID string, exp
 		if table.Version != expectedVersion {
 			return model.ErrVersionConflict
 		}
+
 		raw, err := newTableToken()
 		if err != nil {
 			return err

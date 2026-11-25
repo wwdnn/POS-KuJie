@@ -28,6 +28,7 @@ type OperationalSessionView struct {
 	OpenedAt         time.Time     `json:"opened_at"`
 	Version          int64         `json:"version"`
 }
+
 type MenuCategory struct {
 	ID           string `json:"category_id"`
 	Name         string `json:"name"`
@@ -35,12 +36,14 @@ type MenuCategory struct {
 	Active       bool   `json:"active"`
 	Version      int64  `json:"version"`
 }
+
 type WorkGroup struct {
 	ID      string `json:"group_id"`
 	Name    string `json:"name"`
 	Active  bool   `json:"active"`
 	Version int64  `json:"version"`
 }
+
 type MenuItemView struct {
 	ID             string   `json:"menu_id"`
 	CategoryID     string   `json:"category_id"`
@@ -67,6 +70,7 @@ type MediaObjectView struct {
 	Width  int    `json:"width"`
 	Height int    `json:"height"`
 }
+
 type OptionGroup struct {
 	ID       string   `json:"group_id"`
 	Name     string   `json:"name"`
@@ -77,12 +81,14 @@ type OptionGroup struct {
 	Options  []Option `json:"options"`
 	Version  int64    `json:"version"`
 }
+
 type Option struct {
 	ID      string `json:"option_id"`
 	Name    string `json:"name"`
 	PriceRp int64  `json:"price_rp"`
 	Active  bool   `json:"active"`
 }
+
 type Table struct {
 	ID      string `json:"table_id"`
 	Name    string `json:"name"`
@@ -90,6 +96,7 @@ type Table struct {
 	Active  bool   `json:"active"`
 	Version int64  `json:"version"`
 }
+
 type CashAccount struct {
 	ID        string `json:"cash_account_id"`
 	Name      string `json:"name"`

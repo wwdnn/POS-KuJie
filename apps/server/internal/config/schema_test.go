@@ -31,7 +31,6 @@ func testDB(t *testing.T) *gorm.DB {
 	return gdb
 }
 
-// lama: TestMigrateCreatesSchemaOnce (table half; the count half is TestMigrateIsCompatibleAndIdempotent)
 func TestMigrateCreatesCoreTables(t *testing.T) {
 	gdb := testDB(t)
 	for _, table := range []string{
@@ -49,7 +48,6 @@ func TestMigrateCreatesCoreTables(t *testing.T) {
 	}
 }
 
-// lama: TestHotOrderQueryUsesIndex
 func TestHotOrderQueryUsesIndex(t *testing.T) {
 	gdb := testDB(t)
 	err := gdb.Transaction(func(tx *gorm.DB) error {
@@ -75,7 +73,6 @@ func TestHotOrderQueryUsesIndex(t *testing.T) {
 	}
 }
 
-// lama: TestSchemaEnforcesCriticalUniqueness. Each insert runs in a savepoint so a rejected one keeps the tx usable.
 func TestSchemaEnforcesCriticalUniqueness(t *testing.T) {
 	gdb := testDB(t)
 	rollback := errors.New("rollback")
@@ -115,7 +112,6 @@ func TestSchemaEnforcesCriticalUniqueness(t *testing.T) {
 	}
 }
 
-// lama: TestTransactionRunnerCommits + TestTransactionRunnerRollsBackError (gorm Transaction is the runner now)
 func TestTransactionCommitsAndRollsBack(t *testing.T) {
 	gdb := testDB(t)
 	defer gdb.Exec("delete from outbox_jobs where id in ('tx-commit','tx-rollback')")
@@ -126,6 +122,7 @@ func TestTransactionCommitsAndRollsBack(t *testing.T) {
 	}
 	var n int
 	gdb.Raw("select count(*) from outbox_jobs where id='tx-commit'").Scan(&n)
+
 	if n != 1 {
 		t.Fatalf("count=%d", n)
 	}
@@ -151,8 +148,6 @@ func poolViper(url string) *viper.Viper {
 	return v
 }
 
-// lama: TestOpenConnectsAndPings + TestParsePoolConfigAppliesBoundedDefaults.
-// Deliberate change: idle now equals max (20), the old floor was min 2. Idle is observed, not read from config.
 func TestNewDatabasePoolBounds(t *testing.T) {
 	url := os.Getenv("DATABASE_URL")
 	if url == "" {
@@ -163,6 +158,7 @@ func TestNewDatabasePoolBounds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	defer sqlDB.Close()
 	if got := sqlDB.Stats().MaxOpenConnections; got != 20 {
 		t.Fatalf("MaxOpenConnections=%d", got)
@@ -170,6 +166,7 @@ func TestNewDatabasePoolBounds(t *testing.T) {
 	conns := make([]*sql.Conn, 0, 20)
 	var wg sync.WaitGroup
 	var mu sync.Mutex
+
 	for i := 0; i < 20; i++ {
 		wg.Add(1)
 		go func() {
@@ -185,6 +182,7 @@ func TestNewDatabasePoolBounds(t *testing.T) {
 			mu.Unlock()
 		}()
 	}
+
 	wg.Wait()
 	for _, c := range conns {
 		c.Close()
@@ -195,7 +193,6 @@ func TestNewDatabasePoolBounds(t *testing.T) {
 	}
 }
 
-// lama: TestParsePoolConfigRejectsInvalidURL (NewDatabase logs fatal; ExitFunc turns that into a panic)
 func TestNewDatabaseRejectsInvalidURL(t *testing.T) {
 	log := logrus.New()
 	log.Out = os.Stderr

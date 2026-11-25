@@ -9,16 +9,12 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// AuthRepository covers staff sessions and the login-attempt counter.
 type AuthRepository struct {
 	Repository[entity.StaffSession]
 }
 
 func NewAuthRepository() *AuthRepository { return &AuthRepository{} }
 
-// LockAttempt creates the counter row up front and holds its row lock until the
-// transaction ends, so two parallel guesses against one username cannot each
-// read zero failures and both escape the lockout.
 func (r *AuthRepository) LockAttempt(tx *gorm.DB, username string) (*entity.LoginAttempt, error) {
 	attempt := &entity.LoginAttempt{Username: username}
 	err := tx.Clauses(
@@ -51,7 +47,6 @@ func (r *AuthRepository) SaveSession(tx *gorm.DB, session *entity.StaffSession) 
 	return tx.Omit(clause.Associations).Create(session).Error
 }
 
-// FindSessionByTokenHash answers nil, nil for an unknown or revoked session.
 func (r *AuthRepository) FindSessionByTokenHash(tx *gorm.DB, tokenHash []byte) (*entity.StaffSession, error) {
 	var session entity.StaffSession
 	err := tx.Joins("User").

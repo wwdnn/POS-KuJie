@@ -13,8 +13,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// SessionReportUseCase builds the shift report once, for both the history screen and the export,
-// so what an admin reads on screen is exactly what leaves the building.
 type SessionReportUseCase struct {
 	DB       *gorm.DB
 	Log      *logrus.Logger
@@ -43,6 +41,7 @@ func (c *SessionReportUseCase) report(tx *gorm.DB, id string) (session *entity.O
 	if err != nil {
 		return nil, nil, err
 	}
+
 	payments := make([]entity.PaymentView, 0, len(pays))
 	for _, p := range pays {
 		payments = append(payments, converter.SessionPaymentToDomain(p))
@@ -51,11 +50,10 @@ func (c *SessionReportUseCase) report(tx *gorm.DB, id string) (session *entity.O
 	for _, r := range refs {
 		refunds = append(refunds, converter.SessionRefundToDomain(r))
 	}
-	// map keeps the key order of the old body (sorted keys).
+
 	return session, map[string]any{"session": converter.OperationalSessionToResponse(session), "payments": payments, "refunds": refunds, "cash_movements": moves}, nil
 }
 
-// History is the admin-only shift report. Every failure reads as 404, as before.
 func (c *SessionReportUseCase) History(ctx context.Context, sessionID string) (map[string]any, error) {
 	tx := c.DB.WithContext(ctx).Begin()
 	defer tx.Rollback()
@@ -66,16 +64,18 @@ func (c *SessionReportUseCase) History(ctx context.Context, sessionID string) (m
 	return out, nil
 }
 
-// Export queues the closed shift report for Sheets. Queued, not sent: Sheets being down never fails this
-// request or touches the closed session. The job id is the session id, so asking twice queues once.
+// Queued, not sent: Sheets being down must not fail this; job id is the session id, so once.
 func (c *SessionReportUseCase) Export(ctx context.Context, sessionID string) (*model.ExportQueued, error) {
+
 	tx := c.DB.WithContext(ctx).Begin()
 	defer tx.Rollback()
 	session, out, err := c.report(tx, sessionID)
 	if err != nil {
+
 		return nil, model.NewProblem(404, "NOT_FOUND", "Sesi tidak ditemukan", "Sesi tidak tersedia.")
 	}
 	if session.Status != string(entity.Closed) {
+
 		return nil, model.NewProblem(409, "SESSION_NOT_CLOSED", "Sesi belum ditutup", "Ekspor hanya setelah closing final.")
 	}
 	payload, err := json.Marshal(map[string]any{"session_id": sessionID, "report": out})
@@ -83,6 +83,7 @@ func (c *SessionReportUseCase) Export(ctx context.Context, sessionID string) (*m
 		err = c.Repo.EnqueueExport(tx, &entity.OutboxJob{ID: "export:" + sessionID, Kind: model.ExportJobKind, Payload: payload})
 	}
 	if err == nil {
+
 		err = tx.Commit().Error
 	}
 	if err != nil {

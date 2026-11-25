@@ -54,6 +54,7 @@ func upload(t *testing.T, app *fiber.App, path, token string, fields [][2]string
 		p, _ := mw.CreateFormFile("file", "a.png")
 		p.Write(file)
 	}
+
 	mw.Close()
 	r := httptest.NewRequest("POST", path, &buf)
 	r.Header.Set("Content-Type", mw.FormDataContentType())
@@ -83,6 +84,7 @@ func TestCatalogGzipOnlyOnCatalogPath(t *testing.T) {
 		t.Fatalf("plain: %q %s", plain.Header.Get("Content-Encoding"), pb)
 	}
 	gz := get("/api/v1/customer/catalog", "gzip")
+
 	if gz.Header.Get("Content-Encoding") != "gzip" {
 		t.Fatalf("catalog not gzipped")
 	}
@@ -114,6 +116,7 @@ func TestServiceStatusPollTakesNoLock(t *testing.T) {
 	if err := tx.Exec(`select 1 from publication_state for update`).Error; err != nil {
 		t.Fatal(err)
 	}
+
 	done := make(chan string, 1)
 	go func() {
 		_, body := do(t, app, "GET", "/api/v1/customer/service-status", "", "")
@@ -137,6 +140,7 @@ func TestActionIdempotencyVersionConflictAndRoles(t *testing.T) {
 	code, replay := act(t, app, admin, "a1", "catalog.upsert_menu", menu)
 	var f, r struct{ Data json.RawMessage }
 	json.Unmarshal([]byte(first), &f)
+
 	json.Unmarshal([]byte(replay), &r)
 	var fm, rm map[string]any
 	json.Unmarshal(f.Data, &fm)
@@ -150,6 +154,7 @@ func TestActionIdempotencyVersionConflictAndRoles(t *testing.T) {
 	if n := count(t, `select count(*) from processed_actions where action_id='a1'`); n != 1 {
 		t.Fatalf("processed rows = %d", n)
 	}
+
 	if code, _ := act(t, app, admin, "a1", "catalog.upsert_menu", strings.Replace(menu, "Mocha", "Other", 1)); code != 409 {
 		t.Fatalf("reused id = %d", code)
 	}
@@ -163,6 +168,7 @@ func TestActionIdempotencyVersionConflictAndRoles(t *testing.T) {
 	if code, _ := act(t, app, cashier, "a4", "menu.set_availability", `{"menu_id":"m1","available":false,"expected_version":1}`); code != 200 {
 		t.Fatalf("cashier availability = %d", code)
 	}
+
 	if code, _ := act(t, app, admin, "a5", "nope.unknown", `{}`); code != 400 {
 		t.Fatalf("unknown = %d", code)
 	}
@@ -184,6 +190,7 @@ func TestTableQRRedactedInLedgerButLiveInReply(t *testing.T) {
 	if code != 200 || !strings.Contains(body, `"id"`) {
 		t.Fatalf("table.upsert = %d %s", code, body)
 	}
+
 	for _, q := range []string{
 		`select count(*) from change_log where payload::text like '%qr_url%' or payload::text like '%"code"%'`,
 		`select count(*) from processed_actions where response::text like '%qr_url%'`,
@@ -236,6 +243,7 @@ func TestMediaUploadServeAndQRIS(t *testing.T) {
 		}
 	}
 	json.Unmarshal([]byte(body), &out)
+
 	res := request(t, app, "GET", out.Data.ImageURL, "", "")
 	if res.StatusCode != 200 || res.Header.Get("Content-Type") != "image/jpeg" || !strings.Contains(res.Header.Get("Cache-Control"), "immutable") {
 		t.Fatalf("serve = %d %v", res.StatusCode, res.Header)
@@ -268,6 +276,7 @@ func TestSettingsReceiptAndTickets(t *testing.T) {
 	if code, _ := do(t, app, "PUT", "/api/v1/staff/settings", cashier, put); code != 403 {
 		t.Fatalf("cashier put = %d", code)
 	}
+
 	if code, body := do(t, app, "PUT", "/api/v1/staff/settings", admin, put); code != 200 || !strings.Contains(body, `"configuration_revision":2`) {
 		t.Fatalf("put = %d %s", code, body)
 	}
@@ -278,6 +287,7 @@ func TestSettingsReceiptAndTickets(t *testing.T) {
 		t.Fatalf("action rounding = %d", code)
 	}
 	code, body := do(t, app, "GET", "/api/v1/staff/settings/receipt-template", cashier, "")
+
 	if code != 200 || !strings.Contains(body, "The Kujie") {
 		t.Fatalf("receipt default = %d %s", code, body)
 	}
@@ -288,6 +298,7 @@ func TestSettingsReceiptAndTickets(t *testing.T) {
 	if code, body := do(t, app, "PUT", "/api/v1/staff/settings/receipt-template", admin, tpl); code != 200 || !strings.Contains(body, `"revision":1`) {
 		t.Fatalf("receipt = %d %s", code, body)
 	}
+
 	if code, body := do(t, app, "PUT", "/api/v1/staff/settings/receipt-template", admin, tpl); code != 409 || !strings.Contains(body, "REVISION_CONFLICT") {
 		t.Fatalf("receipt conflict = %d %s", code, body)
 	}

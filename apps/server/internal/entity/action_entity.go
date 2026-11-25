@@ -2,7 +2,6 @@ package entity
 
 import "time"
 
-// ProcessedAction maps processed_actions: the idempotency record of one action.
 type ProcessedAction struct {
 	ScopeType      string    `gorm:"column:scope_type;primaryKey"`
 	ScopeID        string    `gorm:"column:scope_id;primaryKey"`

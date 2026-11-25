@@ -19,7 +19,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// OrderUseCase creates customer orders. Money rules (limits, statuses) come from internal/entity.
 type OrderUseCase struct {
 	DB              *gorm.DB
 	Log             *logrus.Logger
@@ -33,8 +32,6 @@ func NewOrderUseCase(db *gorm.DB, logger *logrus.Logger, validate *validator.Val
 	return &OrderUseCase{DB: db, Log: logger, Validate: validate, OrderRepository: r, Query: query}
 }
 
-// requestHash fingerprints what the guest asked for. Line ids are ignored (the
-// server assigns them), so only the basket, service type and accepted total count.
 func requestHash(req *model.CreateOrderRequest) []byte {
 	type line struct {
 		MenuID    string   `json:"m"`
@@ -42,12 +39,14 @@ func requestHash(req *model.CreateOrderRequest) []byte {
 		OptionIDs []string `json:"o"`
 		Notes     string   `json:"n"`
 	}
+
 	lines := make([]line, 0, len(req.Items))
 	for _, item := range req.Items {
 		options := append([]string{}, item.OptionIDs...)
 		sort.Strings(options)
 		lines = append(lines, line{item.MenuID, item.Quantity, options, item.Notes})
 	}
+
 	raw, _ := json.Marshal(struct {
 		S string `json:"s"`
 		T int64  `json:"t"`
@@ -57,21 +56,19 @@ func requestHash(req *model.CreateOrderRequest) []byte {
 	return sum[:]
 }
 
-// Create stores the order in one transaction: shift lock, guest session lock,
-// unpaid guard, reprice from the live catalog, code, rows, change_log.
-// Payment requirements are not written here: work_requirements appear when the
-// payment is verified (T105), exactly as before.
 func (c *OrderUseCase) Create(ctx context.Context, req *model.CreateOrderRequest) (*model.CreateOrderResult, error) {
 	if req.IdempotencyKey == "" || len(req.IdempotencyKey) > 64 || (req.OrderID != "" && req.OrderID != req.IdempotencyKey) {
 		return nil, model.ProblemIdempotencyKey()
 	}
 	req.OrderID = req.IdempotencyKey
+
 	hash := requestHash(req)
 	tx := c.DB.WithContext(ctx).Begin()
 	if tx.Error != nil {
 		return nil, c.internal(tx.Error)
 	}
 	defer tx.Rollback()
+
 	replayed, err := c.create(tx, req, hash)
 	if err != nil {
 		var p *model.Problem
@@ -80,27 +77,29 @@ func (c *OrderUseCase) Create(ctx context.Context, req *model.CreateOrderRequest
 		}
 		return nil, c.internal(err)
 	}
+
 	if err := tx.Commit().Error; err != nil {
 		return nil, c.internal(err)
 	}
-	// Same body as GET so 201, replay and read never disagree.
+
 	view, err := c.Query.customerView(ctx, req.OrderID, req.CustomerSessionID, time.Now().UTC())
 	if err != nil {
 		c.Log.WithError(err).Error("error reading stored order")
 		return nil, model.ProblemInternal("Kesalahan server", "Pesanan tersimpan tetapi tidak dapat dibaca.")
 	}
+
 	return &model.CreateOrderResult{Order: view, Replayed: replayed}, nil
 }
 
 func (c *OrderUseCase) internal(err error) error {
 	c.Log.WithError(err).Error("error creating order")
-	// ORDER_INVALID is what the old handler answered for any unclassified failure here.
 	return model.ProblemOrderInvalid("", "", "Pesanan tidak dapat diproses.")
 }
 
 func (c *OrderUseCase) create(tx *gorm.DB, req *model.CreateOrderRequest, hash []byte) (replayed bool, err error) {
 	service := entity.ServiceType(req.ServiceType)
-	// Sesi meja hanya dine_in/takeaway; sesi reserve (tanpa meja) hanya reserve (FR84).
+
+	// Table sessions allow dine_in/takeaway only; reserve sessions (no table) allow reserve only (FR84).
 	switch {
 	case req.OrderID == "" || req.CustomerSessionID == "":
 		return false, model.ProblemOrderInvalid("", "", "Pesanan tidak dapat diproses.")
@@ -109,11 +108,13 @@ func (c *OrderUseCase) create(tx *gorm.DB, req *model.CreateOrderRequest, hash [
 	case service != entity.DineIn && service != entity.Takeaway && service != entity.Reserve:
 		return false, model.ProblemOrderInvalid("service_type", "SERVICE_TYPE_INVALID", "Jenis layanan harus dine_in, takeaway, atau reserve.")
 	}
+
 	if existing, err := c.OrderRepository.Existing(tx, req.OrderID, req.CustomerSessionID); err != nil {
 		return false, err
 	} else if existing != nil {
 		return true, replayCheck(existing, hash)
 	}
+
 	session, err := c.OrderRepository.LockOpenSession(tx)
 	if err != nil {
 		return false, err
@@ -121,10 +122,12 @@ func (c *OrderUseCase) create(tx *gorm.DB, req *model.CreateOrderRequest, hash [
 	if session == nil || session.Status != string(entity.ActiveAccepting) {
 		return false, model.ProblemOrderingClosed()
 	}
+
 	guest, err := c.OrderRepository.LockCustomerSession(tx, req.CustomerSessionID)
 	if err != nil {
 		return false, err
 	}
+
 	tableID := ""
 	if guest.TableID != nil {
 		tableID = *guest.TableID
@@ -132,18 +135,20 @@ func (c *OrderUseCase) create(tx *gorm.DB, req *model.CreateOrderRequest, hash [
 	if (tableID == "") != (service == entity.Reserve) {
 		return false, model.ProblemOrderInvalid("service_type", "SERVICE_TYPE_MISMATCH", "Jenis layanan tidak cocok dengan jalur masuk (QR meja atau tautan reserve).")
 	}
-	// Two tabs sending the same key at once: the loser waited on the lock
-	// above, so the winner's order is visible now and is returned as a retry.
+
+	// Lost the race on the same key: the winner's order is visible now, return it as a retry.
 	if existing, err := c.OrderRepository.Existing(tx, req.OrderID, req.CustomerSessionID); err != nil {
 		return false, err
 	} else if existing != nil {
 		return true, replayCheck(existing, hash)
 	}
+
 	if unpaid, err := c.OrderRepository.ActiveUnpaidOrder(tx, req.CustomerSessionID); err != nil {
 		return false, err
 	} else if unpaid != "" {
 		return false, model.ProblemActiveUnpaidOrder()
 	}
+
 	sessionID, customerID := session.ID, req.CustomerSessionID
 	order := entity.Order{ID: req.OrderID, CustomerSessionID: &customerID, OperationalSessionID: &sessionID, ServiceType: req.ServiceType,
 		OrderStatus: string(entity.OrderAwaitingPayment), PaymentStatus: string(entity.PaymentUnpaid), Source: "table", RoundingMode: "none",
@@ -159,11 +164,14 @@ func (c *OrderUseCase) create(tx *gorm.DB, req *model.CreateOrderRequest, hash [
 			return false, err
 		}
 	}
+
 	total := order.TakeawayFeeRp
 	var items []entity.OrderItem
 	var options []entity.OrderItemOption
+
 	for index, requested := range req.Items {
 		field := fmt.Sprintf("items[%d].", index)
+
 		menu, err := c.OrderRepository.Menu(tx, requested.MenuID)
 		if err != nil {
 			return false, err
@@ -171,19 +179,20 @@ func (c *OrderUseCase) create(tx *gorm.DB, req *model.CreateOrderRequest, hash [
 		if menu == nil || !menu.Active || !menu.Available {
 			return false, model.ProblemItemUnavailable(fmt.Sprintf("items[%d].menu_id", index))
 		}
+
 		if requested.Quantity <= 0 || requested.Quantity > entity.MaxItemQuantity {
 			return false, model.ProblemOrderInvalid(field+"quantity", "QUANTITY_INVALID", fmt.Sprintf("Jumlah per menu harus 1 sampai %d.", entity.MaxItemQuantity))
 		}
 		if utf8.RuneCountInString(requested.Notes) > entity.MaxItemNotes {
 			return false, model.ProblemOrderInvalid(field+"notes", "NOTES_TOO_LONG", fmt.Sprintf("Catatan maksimal %d karakter.", entity.MaxItemNotes))
 		}
-		// The server owns line identity: a client that retries must not be
-		// able to collide two different lines onto one id.
+
 		itemID := fmt.Sprintf("%s-%d", req.OrderID, index+1)
 		unit := menu.PriceRp
 		selection := map[string]int{}
 		seen := map[string]bool{}
 		var lineOptions []entity.OrderItemOption
+
 		for _, optionID := range requested.OptionIDs {
 			if seen[optionID] {
 				return false, model.ProblemOrderInvalid(field+"option_ids", "OPTION_DUPLICATE", "Opsi yang sama dipilih lebih dari sekali.")
@@ -202,9 +211,11 @@ func (c *OrderUseCase) create(tx *gorm.DB, req *model.CreateOrderRequest, hash [
 				OptionNameSnapshot: pick.Name, PriceDeltaRp: pick.PriceDeltaRp})
 			unit += pick.PriceDeltaRp
 		}
+
 		if err := c.validateSelection(tx, menu.ID, selection, field+"option_ids"); err != nil {
 			return false, err
 		}
+
 		line := unit * int64(requested.Quantity)
 		total += line
 		mid := menu.ID
@@ -212,6 +223,7 @@ func (c *OrderUseCase) create(tx *gorm.DB, req *model.CreateOrderRequest, hash [
 			MenuNameSnapshot: menu.Name, Quantity: requested.Quantity, UnitPriceRp: unit, TotalRp: line, Notes: requested.Notes})
 		options = append(options, lineOptions...)
 	}
+
 	if total != req.AcceptedTotalRp {
 		return false, model.ProblemRepriceRequired()
 	}
@@ -219,9 +231,11 @@ func (c *OrderUseCase) create(tx *gorm.DB, req *model.CreateOrderRequest, hash [
 	if order.Code, err = c.OrderRepository.NextCode(tx); err != nil {
 		return false, err
 	}
+
 	now := req.Now.UTC()
 	access := now.Add(5 * time.Hour)
 	order.AccessUntil = &access
+
 	if service == entity.Reserve {
 		// FR19: no payment window until the kitchen confirms (ConfirmReserve starts it).
 		order.OrderStatus = string(entity.OrderAwaitingKitchen)
@@ -229,13 +243,14 @@ func (c *OrderUseCase) create(tx *gorm.DB, req *model.CreateOrderRequest, hash [
 		started, deadline := now, now.Add(15*time.Minute)
 		order.CheckoutStartedAt, order.CheckoutDeadlineAt = &started, &deadline
 	}
+
 	if err := c.OrderRepository.Save(tx, &order, items, options); err != nil {
 		return false, err
 	}
+
 	return false, c.OrderRepository.Publish(tx, order.ID)
 }
 
-// validateSelection checks every linked active group's min/max and that nothing outside them was picked.
 func (c *OrderUseCase) validateSelection(tx *gorm.DB, menuID string, selection map[string]int, field string) error {
 	groups, err := c.OrderRepository.GroupLimits(tx, menuID)
 	if err != nil {
@@ -256,8 +271,6 @@ func (c *OrderUseCase) validateSelection(tx *gorm.DB, menuID string, selection m
 	return nil
 }
 
-// replayCheck answers a retry: same key and same basket gives the first order
-// back, same key with another basket is refused.
 func replayCheck(existing *entity.Order, hash []byte) error {
 	if existing.SubmissionHash != nil && !bytes.Equal(existing.SubmissionHash, hash) {
 		return model.ProblemIdempotencyConflict()

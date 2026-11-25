@@ -31,7 +31,6 @@ func orderVersion(t *testing.T, id string) int {
 	return count(t, `select version from orders where id=?`, id)
 }
 
-// lama: TestPrintJobLifecycleLeavesOrderUntouched
 func TestPrintJobLifecycleLeavesOrderUntouched(t *testing.T) {
 	app, _, cashier := printApp(t)
 	before, _, _ := orderRow(t, "q1")
@@ -41,7 +40,8 @@ func TestPrintJobLifecycleLeavesOrderUntouched(t *testing.T) {
 	}
 	for _, s := range []struct {
 		id, state, extra string
-		want             int
+
+		want int
 	}{
 		{"a1", "failed", `,"error":"socket closed"`, 200},
 		{"a2", "unknown", `,"error":"write cut"`, 200},
@@ -52,6 +52,7 @@ func TestPrintJobLifecycleLeavesOrderUntouched(t *testing.T) {
 			t.Fatalf("attempt %s = %d %s, want %d", s.id, code, b, s.want)
 		}
 	}
+
 	if n := count(t, `select count(*) from print_attempts where job_id='j1'`); n != 3 {
 		t.Fatalf("attempts = %d", n)
 	}
@@ -63,6 +64,7 @@ func TestPrintJobLifecycleLeavesOrderUntouched(t *testing.T) {
 	if after, _, _ := orderRow(t, "q1"); after != before || orderVersion(t, "q1") != vBefore {
 		t.Fatal("print changed the order")
 	}
+
 	if n := count(t, `select count(*) from audit_log where entity_type='print'`); n != 4 {
 		t.Fatalf("audit rows = %d, want 4 (1 job + 3 attempts)", n)
 	}
@@ -74,10 +76,10 @@ func TestPrintJobLifecycleLeavesOrderUntouched(t *testing.T) {
 	}
 }
 
-// lama: TestPrintResendIsDuplicateAndChangedContentIsRejected (resend = same action id: replayed, never a second row)
 func TestPrintResendIsReplayedAndChangedContentIsRejected(t *testing.T) {
 	app, _, cashier := printApp(t)
 	act(t, app, cashier, "j1", "print.record_job", printJob("q1", "receipt"))
+
 	if code, _ := act(t, app, cashier, "j1", "print.record_job", printJob("q1", "receipt")); code != 200 {
 		t.Fatalf("resent job = %d", code)
 	}
@@ -88,10 +90,10 @@ func TestPrintResendIsReplayedAndChangedContentIsRejected(t *testing.T) {
 	if code, _ := act(t, app, cashier, "a1", "print.record_attempt", printAttempt("j1", "failed", `,"error":"x"`)); code != 200 {
 		t.Fatalf("resent attempt = %d", code)
 	}
+
 	if code, _ := act(t, app, cashier, "a1", "print.record_attempt", printAttempt("j1", "success", ``)); code != 409 {
 		t.Fatalf("attempt id reused with other state = %d", code)
 	}
-	// the stored-row check also holds when the envelope has forgotten the action id
 	exec(t, `delete from processed_actions`)
 	if code, _ := act(t, app, cashier, "j1", "print.record_job", strings.Replace(printJob("q1", "receipt"), "2x Kopi", "9x Kopi", 1)); code != 409 {
 		t.Fatalf("stored job vs other content = %d", code)
@@ -104,11 +106,11 @@ func TestPrintResendIsReplayedAndChangedContentIsRejected(t *testing.T) {
 	}
 }
 
-// lama: TestPrintValidation
 func TestPrintValidation(t *testing.T) {
 	app, _, cashier := printApp(t)
 	act(t, app, cashier, "root", "print.record_job", printJob("q1", "kitchen_ticket"))
 	act(t, app, cashier, "other", "print.record_job", printJob("q1", "receipt"))
+
 	cases := []struct{ name, typ, id, payload string }{
 		{"unknown order", "print.record_job", "x1", printJob("NOPE", "receipt")},
 		{"bad kind", "print.record_job", "x2", printJob("q1", "poster")},
@@ -126,6 +128,7 @@ func TestPrintValidation(t *testing.T) {
 		{"success with reason", "print.record_attempt", "y5", printAttempt("root", "success", `,"reason":"x"`)},
 		{"no time", "print.record_attempt", "y6", `{"job_id":"root","state":"failed"}`},
 	}
+
 	for _, tc := range cases {
 		if code, _ := act(t, app, cashier, tc.id, tc.typ, tc.payload); code == 200 {
 			t.Errorf("%s accepted, want refused", tc.name)
@@ -139,9 +142,9 @@ func TestPrintValidation(t *testing.T) {
 	}
 }
 
-// lama: TestManualAndReprintLinkToOriginalJob
 func TestManualAndReprintLinkToOriginalJob(t *testing.T) {
 	app, admin, cashier := printApp(t)
+
 	act(t, app, cashier, "root", "print.record_job", printJob("q1", "kitchen_ticket"))
 	act(t, app, cashier, "a1", "print.record_attempt", printAttempt("root", "unknown", `,"error":"cut"`))
 	if code, b := act(t, app, admin, "re1", "print.record_job", `{"order_id":"q1","kind":"kitchen_ticket","payload":{"label":"CETAK ULANG"},"original_job_id":"root"}`); code != 200 {
@@ -153,6 +156,7 @@ func TestManualAndReprintLinkToOriginalJob(t *testing.T) {
 	if code, b := act(t, app, cashier, "a2", "print.record_attempt", printAttempt("re1", "manual", `,"reason":"printer mati","recipient":"dapur"`)); code != 200 {
 		t.Fatalf("manual = %d %s", code, b)
 	}
+
 	if code, _ := act(t, app, cashier, "a3", "print.record_attempt", printAttempt("re1", "failed", ``)); code != 409 {
 		t.Fatalf("attempt after manual = %d", code)
 	}
@@ -172,7 +176,6 @@ func TestManualAndReprintLinkToOriginalJob(t *testing.T) {
 	}
 }
 
-// lama: TestTestPrintBelongsToNoOrder
 func TestTestPrintBelongsToNoOrder(t *testing.T) {
 	app, _, cashier := cashApp(t)
 	if code, b := act(t, app, cashier, "t1", "print.record_job", `{"kind":"test","payload":{"text":"hello"}}`); code != 200 {
@@ -186,7 +189,6 @@ func TestTestPrintBelongsToNoOrder(t *testing.T) {
 	}
 }
 
-// lama: TestPrintAccessAndCapabilityFlag (capability flag off is wired in config; the flag path is covered by the usecase-level switch below)
 func TestPrintAccess(t *testing.T) {
 	app, admin, cashier := printApp(t)
 	for _, tok := range []struct{ id, token string }{{"j-admin", admin}, {"j-cashier", cashier}} {
@@ -205,7 +207,6 @@ func TestPrintAccess(t *testing.T) {
 	}
 }
 
-// lama: TestConcurrentAttemptsOnOneJobNeverRewriteAFinishedJob
 func TestConcurrentAttemptsOnOneJobNeverRewriteAFinishedJob(t *testing.T) {
 	app, _, cashier := printApp(t)
 	act(t, app, cashier, "root", "print.record_job", printJob("q1", "receipt"))
@@ -214,6 +215,7 @@ func TestConcurrentAttemptsOnOneJobNeverRewriteAFinishedJob(t *testing.T) {
 		go func() {
 			defer func() { done <- struct{}{} }()
 			state := "success"
+
 			if i%2 == 1 {
 				state = "failed"
 			}

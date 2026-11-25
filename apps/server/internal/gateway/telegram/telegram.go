@@ -1,4 +1,3 @@
-// Package telegram sends operator alerts to the Telegram bot. Best-effort by design (NFR31).
 package telegram
 
 import (
@@ -25,7 +24,6 @@ func New(url, chatID string) *Gateway {
 	return &Gateway{client: &http.Client{Timeout: 10 * time.Second}, url: url, chatID: chatID, alerts: map[string]bool{}}
 }
 
-// Alert sends only state transitions: detected once and recovered once.
 func (g *Gateway) Alert(ctx context.Context, key, detail string, active bool) error {
 	if key == "" {
 		return fmt.Errorf("alert key is required")
@@ -34,23 +32,23 @@ func (g *Gateway) Alert(ctx context.Context, key, detail string, active bool) er
 	previous := g.alerts[key]
 	if previous == active {
 		g.mu.Unlock()
-		return nil // no duplicate reminder (NFR30)
+		return nil
 	}
+
 	g.alerts[key] = active
 	g.mu.Unlock()
-	// A failed send must not look delivered: put the old state back so the next sample retries the
-	// same transition instead of swallowing it.
+	// A failed send must not look delivered: restore the old state so the next sample retries.
 	err := g.SendAlert(ctx, key, detail, active)
 	if err != nil {
 		g.mu.Lock()
 		g.alerts[key] = previous
 		g.mu.Unlock()
 	}
+
 	return err
 }
 
-// SendAlert posts one notice with no memory of earlier ones. The worker uses it because each
-// outbox job is already one deduplicated transition.
+// SendAlert has no memory: each outbox job is already one deduplicated transition.
 func (g *Gateway) SendAlert(ctx context.Context, key, detail string, active bool) error {
 	if g.url == "" || g.chatID == "" {
 		err := fmt.Errorf("Telegram destination is not configured")
@@ -61,6 +59,7 @@ func (g *Gateway) SendAlert(ctx context.Context, key, detail string, active bool
 	if active {
 		state = "GANGGUAN"
 	}
+
 	body, _ := json.Marshal(map[string]string{"chat_id": g.chatID, "text": fmt.Sprintf("The Kujie %s: %s — %s", state, key, detail)})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.url, bytes.NewReader(body))
 	if err != nil {
@@ -72,6 +71,7 @@ func (g *Gateway) SendAlert(ctx context.Context, key, detail string, active bool
 		g.record(err)
 		return err
 	}
+
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		err = fmt.Errorf("Telegram returned HTTP %d", resp.StatusCode)
@@ -90,7 +90,6 @@ func (g *Gateway) record(err error) {
 	g.lastErr = err.Error()
 }
 
-// Status returns the active alerts and the last error ("" when healthy).
 func (g *Gateway) Status() (active map[string]bool, lastErr string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()

@@ -2,44 +2,44 @@ package entity
 
 import "time"
 
-// Order maps orders. Pointer columns are nullable; the rest carry the table defaults explicitly.
 type Order struct {
-	ID                   string     `gorm:"column:id;primaryKey"`
-	Code                 string     `gorm:"column:code"`
-	OperationalSessionID *string    `gorm:"column:operational_session_id"`
-	CustomerSessionID    *string    `gorm:"column:customer_session_id"`
-	TableID              *string    `gorm:"column:table_id"`
-	TableNameSnapshot    string     `gorm:"column:table_name_snapshot"`
-	ServiceType          string     `gorm:"column:service_type"`
-	OrderStatus          string     `gorm:"column:order_status"`
-	PaymentStatus        string     `gorm:"column:payment_status"`
-	QueueNumber          *int64     `gorm:"column:queue_number"`
-	SubtotalRp           int64      `gorm:"column:subtotal_rp"`
-	TakeawayFeeRp        int64      `gorm:"column:takeaway_fee_rp"`
-	TotalRp              int64      `gorm:"column:total_rp"`
-	PaidRp               int64      `gorm:"column:paid_rp"`
-	RemainingDueRp       int64      `gorm:"column:remaining_due_rp"`
-	Notes                string     `gorm:"column:notes"`
-	CancelReason         string     `gorm:"column:cancel_reason"`
-	Source               string     `gorm:"column:source"`
-	RoundingMode         string     `gorm:"column:rounding_mode"`
-	RoundingMultipleRp   int64      `gorm:"column:rounding_multiple_rp"`
-	RoundingBeforeRp     int64      `gorm:"column:rounding_before_rp"`
-	RoundingDeltaRp      int64      `gorm:"column:rounding_delta_rp"`
-	RoundingRevision     int64      `gorm:"column:rounding_revision"`
-	CheckoutStartedAt    *time.Time `gorm:"column:checkout_started_at"`
-	CheckoutDeadlineAt   *time.Time `gorm:"column:checkout_deadline_at"`
-	AccessUntil          *time.Time `gorm:"column:access_until"`
-	CreatedAt            time.Time  `gorm:"column:created_at"`
-	UpdatedAt            time.Time  `gorm:"column:updated_at"`
-	Version              int64      `gorm:"column:version"`
-	SubmissionHash       []byte     `gorm:"column:submission_hash"`
-	CustomerLabel        string     `gorm:"column:customer_label"`
+	ID                   string  `gorm:"column:id;primaryKey"`
+	Code                 string  `gorm:"column:code"`
+	OperationalSessionID *string `gorm:"column:operational_session_id"`
+	CustomerSessionID    *string `gorm:"column:customer_session_id"`
+	TableID              *string `gorm:"column:table_id"`
+	TableNameSnapshot    string  `gorm:"column:table_name_snapshot"`
+	ServiceType          string  `gorm:"column:service_type"`
+	OrderStatus          string  `gorm:"column:order_status"`
+	PaymentStatus        string  `gorm:"column:payment_status"`
+	QueueNumber          *int64  `gorm:"column:queue_number"`
+	SubtotalRp           int64   `gorm:"column:subtotal_rp"`
+	TakeawayFeeRp        int64   `gorm:"column:takeaway_fee_rp"`
+	TotalRp              int64   `gorm:"column:total_rp"`
+	PaidRp               int64   `gorm:"column:paid_rp"`
+	RemainingDueRp       int64   `gorm:"column:remaining_due_rp"`
+	Notes                string  `gorm:"column:notes"`
+	CancelReason         string  `gorm:"column:cancel_reason"`
+	Source               string  `gorm:"column:source"`
+
+	RoundingMode       string `gorm:"column:rounding_mode"`
+	RoundingMultipleRp int64  `gorm:"column:rounding_multiple_rp"`
+	RoundingBeforeRp   int64  `gorm:"column:rounding_before_rp"`
+	RoundingDeltaRp    int64  `gorm:"column:rounding_delta_rp"`
+	RoundingRevision   int64  `gorm:"column:rounding_revision"`
+
+	CheckoutStartedAt  *time.Time `gorm:"column:checkout_started_at"`
+	CheckoutDeadlineAt *time.Time `gorm:"column:checkout_deadline_at"`
+	AccessUntil        *time.Time `gorm:"column:access_until"`
+	CreatedAt          time.Time  `gorm:"column:created_at"`
+	UpdatedAt          time.Time  `gorm:"column:updated_at"`
+	Version            int64      `gorm:"column:version"`
+	SubmissionHash     []byte     `gorm:"column:submission_hash"`
+	CustomerLabel      string     `gorm:"column:customer_label"`
 }
 
 func (Order) TableName() string { return "orders" }
 
-// OrderItem maps order_items.
 type OrderItem struct {
 	ID               string  `gorm:"column:id;primaryKey"`
 	OrderID          string  `gorm:"column:order_id"`
@@ -54,7 +54,6 @@ type OrderItem struct {
 
 func (OrderItem) TableName() string { return "order_items" }
 
-// OrderItemOption maps order_item_options (composite key, never updated).
 type OrderItemOption struct {
 	OrderItemID        string  `gorm:"column:order_item_id;primaryKey"`
 	OptionID           *string `gorm:"column:option_id"`
@@ -65,7 +64,7 @@ type OrderItemOption struct {
 
 func (OrderItemOption) TableName() string { return "order_item_options" }
 
-// OrderItemOptionRow is an option read back with its live group id (null once the option is gone).
+// Option read back with its live group id (null once the option is gone).
 type OrderItemOptionRow struct {
 	OrderItemID        string `gorm:"column:order_item_id"`
 	GroupID            string `gorm:"column:group_id"`
@@ -75,7 +74,7 @@ type OrderItemOptionRow struct {
 	PriceDeltaRp       int64  `gorm:"column:price_delta_rp"`
 }
 
-// WorkRequirement maps work_requirements (written when payment is verified, T105).
+// Written when payment is verified (T105).
 type WorkRequirement struct {
 	ID                string `gorm:"column:id;primaryKey"`
 	OrderID           string `gorm:"column:order_id"`
@@ -89,7 +88,6 @@ type WorkRequirement struct {
 
 func (WorkRequirement) TableName() string { return "work_requirements" }
 
-// MenuItem is the priced catalog row an order line is built from.
 type MenuItem struct {
 	ID          string `gorm:"column:id;primaryKey"`
 	Name        string `gorm:"column:name"`
@@ -101,7 +99,6 @@ type MenuItem struct {
 
 func (MenuItem) TableName() string { return "menu_items" }
 
-// MenuOptionPick is one selectable option of a menu, with its group name.
 type MenuOptionPick struct {
 	GroupID      string `gorm:"column:group_id"`
 	OptionID     string `gorm:"column:option_id"`
@@ -110,14 +107,12 @@ type MenuOptionPick struct {
 	GroupName    string `gorm:"column:group_name"`
 }
 
-// OptionGroupLimit is the min/max selection rule of one option group linked to a menu.
 type OptionGroupLimit struct {
 	ID        string `gorm:"column:id"`
 	MinSelect int    `gorm:"column:min_select"`
 	MaxSelect int    `gorm:"column:max_select"`
 }
 
-// Payment maps payments (read side: receipt).
 type Payment struct {
 	ID                  string     `gorm:"column:id;primaryKey"`
 	OrderID             string     `gorm:"column:order_id"`
@@ -136,7 +131,6 @@ type Payment struct {
 
 func (Payment) TableName() string { return "payments" }
 
-// Refund maps refunds (read side: the customer summary only needs amount and status).
 type Refund struct {
 	ID       string `gorm:"column:id;primaryKey"`
 	OrderID  string `gorm:"column:order_id"`
@@ -146,7 +140,6 @@ type Refund struct {
 
 func (Refund) TableName() string { return "refunds" }
 
-// RemovedItem maps reserve_unavailable_items (read side).
 type RemovedItem struct {
 	ItemID           string `gorm:"column:item_id"`
 	MenuNameSnapshot string `gorm:"column:menu_name_snapshot"`
@@ -155,7 +148,6 @@ type RemovedItem struct {
 
 func (RemovedItem) TableName() string { return "reserve_unavailable_items" }
 
-// TransactionRow is one Riwayat line, produced by a select with sub-queries.
 type TransactionRow struct {
 	OrderID         string    `gorm:"column:order_id"`
 	Code            string    `gorm:"column:code"`

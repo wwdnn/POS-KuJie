@@ -8,7 +8,6 @@ import (
 	"github.com/gofiber/fiber/v2"
 )
 
-// closeShift stops orders, counts the drawer and closes s1 through the real endpoints.
 func closeShift(t *testing.T, app *fiber.App, admin string) {
 	t.Helper()
 	if code, b := sessionAct(t, app, admin, "p7-stop", "session.stop_orders", map[string]any{"session_id": "s1", "expected_version": 1}); code != 200 {
@@ -20,7 +19,6 @@ func closeShift(t *testing.T, app *fiber.App, admin string) {
 	}
 }
 
-// lama: TestP7HistoryAdminOnly
 func TestHistoryAdminOnly(t *testing.T) {
 	app, admin, cashier := cashApp(t)
 	_, c := do(t, app, "GET", "/api/v1/staff/history?session_id=s1", cashier, "")
@@ -28,6 +26,7 @@ func TestHistoryAdminOnly(t *testing.T) {
 		t.Fatalf("cashier history = %s", c)
 	}
 	code, b := do(t, app, "GET", "/api/v1/staff/history?session_id=s1", admin, "")
+
 	if code != 200 || !strings.Contains(b, "cash_movements") {
 		t.Fatalf("history = %d %s", code, b)
 	}
@@ -42,7 +41,6 @@ func TestHistoryAdminOnly(t *testing.T) {
 	}
 }
 
-// lama: TestP7ExportIsQueuedClosedOnlyAndIdempotent (sheets itself is T107: the worker sends, not the request)
 func TestExportIsQueuedClosedOnlyAndIdempotent(t *testing.T) {
 	app, admin, cashier := cashApp(t)
 	url := "/api/v1/admin/sessions/s1/export"
@@ -50,6 +48,7 @@ func TestExportIsQueuedClosedOnlyAndIdempotent(t *testing.T) {
 		t.Fatalf("export open = %d %s", code, b)
 	}
 	closeShift(t, app, admin)
+
 	for i := 0; i < 2; i++ {
 		if code, b := do(t, app, "POST", url, admin, ""); code != 202 || !strings.Contains(b, `"queued":true`) {
 			t.Fatalf("export = %d %s", code, b)
@@ -59,6 +58,7 @@ func TestExportIsQueuedClosedOnlyAndIdempotent(t *testing.T) {
 		t.Fatalf("outbox jobs = %d", n)
 	}
 	var payload string
+
 	if err := db.Raw(`select payload::text from outbox_jobs where id='export:s1'`).Row().Scan(&payload); err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,6 @@ func sessionRefundSetup(t *testing.T) (*fiber.App, string, string) {
 	return app, admin, pay
 }
 
-// lama: TestQueryPairsSessionPaymentsWithRefunds (SessionMoney = history payments+refunds; RefundsForOrder = /orders/:id/refunds)
 func TestHistoryPairsSessionPaymentsWithRefunds(t *testing.T) {
 	app, admin, pay := sessionRefundSetup(t)
 	exec(t, `insert into refunds(id,order_id,source_payment_id,status,reason,amount_rp,created_by,version)
@@ -97,6 +96,7 @@ func TestHistoryPairsSessionPaymentsWithRefunds(t *testing.T) {
 	exec(t, `insert into refund_disbursements(id,refund_id,method,amount_rp,actor_id,actor_role,reference,created_at)
 		values('disb-1','refund-1','cash',5000,'cashier','cashier','tunai',now())`)
 	code, b := do(t, app, "GET", "/api/v1/staff/history?session_id=s1", admin, "")
+
 	if code != 200 {
 		t.Fatalf("history = %d %s", code, b)
 	}
@@ -113,6 +113,7 @@ func TestHistoryPairsSessionPaymentsWithRefunds(t *testing.T) {
 		t.Fatalf("pasangan uang masuk/keluar salah: %d %d", len(out.Data.Payments), len(out.Data.Refunds))
 	}
 	r := out.Data.Refunds[0]
+
 	if r["marked_done"] != true || r["done_method"] != "cash" || r["done_by"] != "cashier" {
 		t.Fatalf("jejak pembayaran refund hilang: %+v", r)
 	}
@@ -122,7 +123,6 @@ func TestHistoryPairsSessionPaymentsWithRefunds(t *testing.T) {
 	}
 }
 
-// lama: TestQueryKeepsUnpaidRefundOpen
 func TestRefundWithoutPayoutStaysOpen(t *testing.T) {
 	app, admin, _ := sessionRefundSetup(t)
 	exec(t, `insert into refunds(id,order_id,status,reason,amount_rp,created_by,version)

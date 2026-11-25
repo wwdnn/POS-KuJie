@@ -12,7 +12,6 @@ import (
 	"github.com/thekujie/server/internal/usecase"
 )
 
-// CashController: cash ledger endpoints, recap and the closing check.
 type CashController struct {
 	Log      *logrus.Logger
 	Cash     *usecase.CashUseCase
@@ -29,6 +28,7 @@ func (c *CashController) Accounts(ctx *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
+
 	return Respond(ctx, fiber.StatusOK, accounts)
 }
 
@@ -37,14 +37,17 @@ func (c *CashController) Movements(ctx *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
+
 	rows, next, err := c.Cash.Movements(ctx.UserContext(), ctx.Query("account_id"), after, limit)
 	if err != nil {
 		return err
 	}
+
 	out := map[string]any{"items": rows, "next_cursor": nil}
 	if next != nil {
 		out["next_cursor"] = SignCursor(*next)
 	}
+
 	return Respond(ctx, fiber.StatusOK, out)
 }
 
@@ -53,10 +56,12 @@ func (c *CashController) CreateMovement(ctx *fiber.Ctx) error {
 	if Decode(ctx, req) != nil || req.Reason == "" {
 		return model.ProblemInvalidInput("Periksa isi catatan kas.")
 	}
+
 	m, err := c.Cash.RecordManualMovement(ctx.UserContext(), *req, *middleware.GetStaff(ctx), time.Now().UTC())
 	if err != nil {
 		return err
 	}
+
 	return Respond(ctx, fiber.StatusCreated, m)
 }
 
@@ -65,10 +70,12 @@ func (c *CashController) CreateTransfer(ctx *fiber.Ctx) error {
 	if Decode(ctx, req) != nil || req.Reason == "" {
 		return model.ProblemInvalidInput("Periksa isi transfer.")
 	}
+
 	t, err := c.Cash.RecordTransfer(ctx.UserContext(), *req, *middleware.GetStaff(ctx), time.Now().UTC())
 	if err != nil {
 		return err
 	}
+
 	return Respond(ctx, fiber.StatusCreated, t)
 }
 
@@ -77,19 +84,20 @@ func (c *CashController) CreateCount(ctx *fiber.Ctx) error {
 	if Decode(ctx, req) != nil {
 		return model.ProblemInvalidInput("Periksa isi hitung fisik.")
 	}
+
 	actor := middleware.GetStaff(ctx)
 	if actor.Role != "admin" && req.AccountID != "drawer" {
 		return model.NewProblem(fiber.StatusForbidden, "FORBIDDEN", "Akses ditolak", "Hanya admin yang menghitung kas kafe.")
 	}
+
 	n, err := c.Cash.RecordCount(ctx.UserContext(), *req, *actor, time.Now().UTC())
 	if err != nil {
 		return err
 	}
+
 	return Respond(ctx, fiber.StatusCreated, n)
 }
 
-// Recap: admin reads any range (from/to) or one shift (session_id); a cashier only reads
-// the open shift. Dates are YYYY-MM-DD (Asia/Jakarta day, "to" inclusive) or RFC3339 ("to" exclusive).
 func (c *CashController) Recap(ctx *fiber.Ctx) error {
 	actor := middleware.GetStaff(ctx)
 	var f model.RecapFilter
@@ -109,10 +117,12 @@ func (c *CashController) Recap(ctx *fiber.Ctx) error {
 			return model.ProblemInvalidInput("from dan to wajib (YYYY-MM-DD atau RFC3339).")
 		}
 	}
+
 	recap, err := c.Cash.Recap(ctx.UserContext(), f)
 	if err != nil {
 		return err
 	}
+
 	return Respond(ctx, fiber.StatusOK, recap)
 }
 
@@ -125,46 +135,51 @@ func parseRecapTime(v string, end bool) (time.Time, error) {
 		}
 		return t.UTC(), nil
 	}
+
 	t, err := time.Parse(time.RFC3339, v)
+
 	return t.UTC(), err
 }
 
-// ClosingCheck lists what still blocks closing (FR73, FR119): orders whose money has not
-// settled. Unpaid refunds and paper slips are not automatic barriers.
 func (c *CashController) ClosingCheck(ctx *fiber.Ctx) error {
 	session, err := c.Sessions.Current(ctx.UserContext())
 	if err != nil || session.ID == "" || session.ID != ctx.Params("session_id") {
 		return model.NewProblem(fiber.StatusNotFound, "NOT_FOUND", "Sesi tidak ditemukan", "Sesi aktif tidak cocok.")
 	}
+
 	barriers, err := c.Query.Unsettled(ctx.UserContext(), session.ID)
 	if err != nil {
 		return err
 	}
+
 	return Respond(ctx, fiber.StatusOK, map[string]any{
 		"session_id": session.ID, "status": session.Status, "can_close": len(barriers) == 0, "barriers": barriers,
 	})
 }
 
-// Close is the REST twin of session.close; same error table as the old API.
 func (c *CashController) Close(ctx *fiber.Ctx) error {
 	var p struct {
 		FinalCountID          string                    `json:"final_count_id"`
 		DeclaredPaperComplete bool                      `json:"declared_paper_entries_complete"`
 		ReserveDecisions      []usecase.ReserveDecision `json:"reserve_decisions"`
 	}
+
 	if Decode(ctx, &p) != nil {
 		return model.ProblemInvalidInput("Periksa isi closing.")
 	}
+
 	notFound := model.NewProblem(fiber.StatusNotFound, "NOT_FOUND", "Sesi tidak ditemukan", "Sesi aktif tidak cocok.")
 	session, err := c.Sessions.Current(ctx.UserContext())
 	if err != nil || session.ID == "" || session.ID != ctx.Params("session_id") {
 		return notFound
 	}
+
 	for i := range p.ReserveDecisions {
 		if p.ReserveDecisions[i].RefundID == "" {
 			p.ReserveDecisions[i].RefundID = randomToken()
 		}
 	}
+
 	closed, err := c.Sessions.CloseInTx(ctx.UserContext(), session.ID, session.Version, p.FinalCountID, p.ReserveDecisions, middleware.GetStaff(ctx).ID, time.Now().UTC())
 	switch {
 	case err == nil:
@@ -182,10 +197,10 @@ func (c *CashController) Close(ctx *fiber.Ctx) error {
 	case errors.Is(err, model.ErrNoOpenSession):
 		return notFound
 	}
+
 	return model.NewProblem(fiber.StatusBadRequest, "INVALID_INPUT", "Closing gagal", "Periksa isi closing.")
 }
 
-// RegisterCashActions adds cash.create_account (admin only).
 func RegisterCashActions(c *ActionController, cash *usecase.CashUseCase) {
 	c.Register("cash.create_account", usecase.ActionHandler{Cashier: false, Apply: func(tx usecase.Tx, in usecase.ActionInput) (json.RawMessage, error) {
 		var p model.CreateAccountRequest
@@ -200,6 +215,7 @@ func RegisterCashActions(c *ActionController, cash *usecase.CashUseCase) {
 			model.CashMovementRequest
 			OccurredAt time.Time `json:"occurred_at"`
 		}
+
 		if err := json.Unmarshal(in.Payload, &p); err != nil {
 			return nil, err
 		}

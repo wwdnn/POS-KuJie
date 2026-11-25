@@ -18,6 +18,7 @@ func TestAlertOnlyTransitions(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+
 	if calls.Load() != 2 {
 		t.Fatalf("telegram calls=%d; want detected+recovered only", calls.Load())
 	}
@@ -46,6 +47,7 @@ func TestAlertRetriesAfterFailedSend(t *testing.T) {
 	if err := g.Alert(context.Background(), "outbox_backlog", "x", true); err == nil {
 		t.Fatal("expected failure")
 	}
+
 	status = http.StatusOK
 	if err := g.Alert(context.Background(), "outbox_backlog", "x", true); err != nil {
 		t.Fatal(err)

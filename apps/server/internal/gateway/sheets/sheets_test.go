@@ -26,12 +26,14 @@ func TestExportSessionIsIdempotent(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer server.Close()
+
 	g := New(server.URL)
 	for i := 0; i < 2; i++ {
 		if err := g.ExportSession(context.Background(), "s1", map[string]int{"sales": 1}); err != nil {
 			t.Fatal(err)
 		}
 	}
+
 	if calls.Load() != 1 {
 		t.Fatalf("sheets calls=%d", calls.Load())
 	}
@@ -47,6 +49,7 @@ func TestMissingDestinationRemainsVisible(t *testing.T) {
 	if err := g.ExportSession(context.Background(), "s1", map[string]int{}); err == nil {
 		t.Fatal("HTTP 500 accepted")
 	}
+
 	if _, last := g.Status(); last == "" {
 		t.Fatal("failure not recorded")
 	}

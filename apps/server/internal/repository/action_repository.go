@@ -9,15 +9,12 @@ import (
 	"gorm.io/gorm"
 )
 
-// ProcessedAction is one processed_actions row.
 type ProcessedAction struct {
 	RequestHash    string
 	Response       json.RawMessage
 	ChangePosition int64
 }
 
-// ActionRepository is the action ledger: processed_actions, change_log (positions
-// come from publication_state) and the audit rows an action writes.
 type ActionRepository struct{}
 
 func NewActionRepository() *ActionRepository { return &ActionRepository{} }
@@ -42,7 +39,6 @@ func (r *ActionRepository) Save(tx *gorm.DB, c model.ActionCommand, requestHash 
 		c.ScopeType, c.ScopeID, c.ActionID, requestHash, c.ActorID, string(response), position).Error
 }
 
-// SaveChange takes the next position and appends the change_log row.
 func (r *ActionRepository) SaveChange(tx *gorm.DB, entityType, entityID, operation string, payload json.RawMessage) (int64, error) {
 	var position int64
 	if err := tx.Raw(`update publication_state set position=position+1 where id=true returning position`).Row().Scan(&position); err != nil {

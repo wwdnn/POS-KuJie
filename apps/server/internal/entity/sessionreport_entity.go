@@ -2,7 +2,7 @@ package entity
 
 import "time"
 
-// SessionPaymentRow is one verified payment of a shift (select with coalesce, so no table mapping).
+// SessionPaymentRow is selected with coalesce, so no table mapping.
 type SessionPaymentRow struct {
 	ID                  string    `gorm:"column:id"`
 	OrderID             string    `gorm:"column:order_id"`
@@ -17,7 +17,6 @@ type SessionPaymentRow struct {
 	VerifiedAt          time.Time `gorm:"column:verified_at"`
 }
 
-// SessionRefundRow is a refund joined with its (optional) disbursement.
 type SessionRefundRow struct {
 	ID         string     `gorm:"column:id"`
 	OrderID    string     `gorm:"column:order_id"`

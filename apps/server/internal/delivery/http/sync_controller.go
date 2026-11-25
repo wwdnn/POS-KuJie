@@ -31,6 +31,7 @@ func (c *SyncController) Changes(ctx *fiber.Ctx) error {
 		// The old API answered 409 CURSOR_EXPIRED for every failure; Android's SyncEngine keys on that code.
 		return model.NewProblem(409, "CURSOR_EXPIRED", "Cursor tidak berlaku", "Epoch berubah; lakukan bootstrap ulang.")
 	}
+
 	return Respond(ctx, 200, map[string]any{"epoch": page.Epoch, "changes": page.Changes, "next_cursor": page.Cursor, "has_more": page.HasMore})
 }
 
@@ -38,12 +39,15 @@ func (c *SyncController) Push(ctx *fiber.Ctx) error {
 	var batch struct {
 		Actions []model.SyncEnvelope `json:"actions"`
 	}
+
 	if Decode(ctx, &batch) != nil || len(batch.Actions) == 0 {
 		return model.ProblemInvalidInput("Batch kosong atau format salah.")
 	}
+
 	if len(batch.Actions) > model.MaxPushBatch {
 		return model.NewProblem(413, "BATCH_TOO_LARGE", "Batch terlalu besar", fmt.Sprintf("Maksimal %d aksi per batch.", model.MaxPushBatch))
 	}
+
 	actor := *middleware.GetStaff(ctx)
 	allow, done := usecase.SyncPushTypes(), map[string]bool{}
 	out := make([]model.SyncOutcome, 0, len(batch.Actions))
@@ -54,6 +58,7 @@ func (c *SyncController) Push(ctx *fiber.Ctx) error {
 			done[env.ActionID] = true
 		}
 	}
+
 	return Respond(ctx, 200, map[string]any{"results": out})
 }
 
@@ -63,9 +68,11 @@ func (c *SyncController) apply(ctx *fiber.Ctx, actor model.Auth, env model.SyncE
 			return model.SyncOutcome{ActionID: env.ActionID, Outcome: "blocked_dependency"}
 		}
 	}
+
 	if env.ActionID == "" || env.Type == "" || len(env.Payload) == 0 || env.OccurredAt.IsZero() {
 		return rejected(env.ActionID, "INVALID_INPUT")
 	}
+
 	now := time.Now().UTC()
 	if env.OccurredAt.After(now.Add(usecase.MaxClockSkew)) {
 		err := c.Sync.DB.WithContext(ctx.UserContext()).Transaction(func(tx usecase.Tx) error {
@@ -77,20 +84,25 @@ func (c *SyncController) apply(ctx *fiber.Ctx, actor model.Auth, env model.SyncE
 		}
 		return model.SyncOutcome{ActionID: env.ActionID, Outcome: "quarantined", DurablyArchived: true, Code: "CLOCK_AHEAD"}
 	}
+
 	if !allow[env.Type] {
 		return rejected(env.ActionID, "ACTION_NOT_OFFLINE")
 	}
+
 	if c.PrintOff && (env.Type == "print.record_job" || env.Type == "print.record_attempt") {
 		return rejected(env.ActionID, "CAPABILITY_OFF")
 	}
+
 	h, ok := c.Actions.handlers[env.Type]
 	if !ok || !h.Cashier {
 		return rejected(env.ActionID, "INVALID_INPUT")
 	}
+
 	_, replayed, err := c.Actions.UseCase.Run(ctx.UserContext(), actor, &model.ActionRequest{ID: env.ActionID, Type: env.Type, Payload: env.Payload, OccurredAt: env.OccurredAt}, h, c.Actions.Base(ctx))
 	if err == nil && replayed {
 		err = model.ErrActionIDReused // same outcome as the old API: a resent action is a duplicate
 	}
+
 	return syncOutcome(env.ActionID, err)
 }
 
@@ -98,8 +110,6 @@ func rejected(id, code string) model.SyncOutcome {
 	return model.SyncOutcome{ActionID: id, Outcome: "rejected", DurablyArchived: true, Code: code}
 }
 
-// syncOutcome decides whether the phone should retry: conflict = device is behind, refresh;
-// rejected = final. Same table as the old API.
 func syncOutcome(id string, err error) model.SyncOutcome {
 	switch {
 	case err == nil:
@@ -114,5 +124,6 @@ func syncOutcome(id string, err error) model.SyncOutcome {
 	case errors.Is(err, model.ErrInvalidCustomerLabel):
 		return rejected(id, "INVALID_CUSTOMER_LABEL")
 	}
+
 	return rejected(id, "INVALID_INPUT")
 }

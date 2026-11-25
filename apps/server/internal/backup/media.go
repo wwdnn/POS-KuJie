@@ -12,10 +12,7 @@ import (
 	"strings"
 )
 
-// Media archives mediaDir next to the dump as <dump>.media.tar.gz and records
-// it in the manifest. Photos are written once and never edited, so a walk is a
-// consistent copy; a file the hourly GC removes mid-walk is simply skipped.
-// An empty or missing mediaDir leaves the manifest untouched.
+// Photos are never edited, so a walk is a consistent copy; files GC removes mid-walk are skipped.
 func Media(dir string, m Manifest, mediaDir string) (Manifest, error) {
 	if _, err := os.Stat(mediaDir); mediaDir == "" || errors.Is(err, fs.ErrNotExist) {
 		return m, nil
@@ -41,6 +38,7 @@ func writeTarGz(path, root string) error {
 	}
 	gz := gzip.NewWriter(f)
 	tw := tar.NewWriter(gz)
+
 	walkErr := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) {
@@ -52,6 +50,7 @@ func writeTarGz(path, root string) error {
 		if rel == "." || !(d.IsDir() || d.Type().IsRegular()) {
 			return nil
 		}
+
 		info, err := d.Info()
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
@@ -63,6 +62,7 @@ func writeTarGz(path, root string) error {
 		if d.IsDir() {
 			hdr.Name += "/"
 		}
+
 		if err := tw.WriteHeader(hdr); err != nil || d.IsDir() {
 			return err
 		}
@@ -84,8 +84,7 @@ func writeTarGz(path, root string) error {
 	return walkErr
 }
 
-// RestoreMedia verifies the archive checksum and unpacks it into target, which
-// must be empty or absent so a restore can never overwrite live photos.
+// target must be empty or absent so a restore can never overwrite live photos.
 func RestoreMedia(dir string, m Manifest, target string) error {
 	if m.Media == "" {
 		return nil
@@ -96,6 +95,7 @@ func RestoreMedia(dir string, m Manifest, target string) error {
 	} else if sum != m.MediaSHA {
 		return fmt.Errorf("checksum mismatch for %s", m.Media)
 	}
+
 	if entries, err := os.ReadDir(target); err == nil && len(entries) > 0 {
 		return fmt.Errorf("media target %s is not empty", target)
 	}
@@ -106,12 +106,14 @@ func RestoreMedia(dir string, m Manifest, target string) error {
 	if err != nil {
 		return err
 	}
+
 	defer f.Close()
 	gz, err := gzip.NewReader(f)
 	if err != nil {
 		return err
 	}
 	tr := tar.NewReader(gz)
+
 	for {
 		hdr, err := tr.Next()
 		if err == io.EOF {
@@ -123,6 +125,7 @@ func RestoreMedia(dir string, m Manifest, target string) error {
 		if !strings.HasPrefix(dst, filepath.Clean(target)+string(filepath.Separator)) {
 			return fmt.Errorf("unsafe path in media archive: %s", hdr.Name)
 		}
+
 		if hdr.Typeflag == tar.TypeDir {
 			if err := os.MkdirAll(dst, 0o700); err != nil {
 				return err
@@ -133,6 +136,7 @@ func RestoreMedia(dir string, m Manifest, target string) error {
 			return err
 		}
 		out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+
 		if err != nil {
 			return err
 		}

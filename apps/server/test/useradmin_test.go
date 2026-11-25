@@ -24,16 +24,17 @@ func TestAdminCreatesUserWhoCanLoginAndPasswordIsNeverStored(t *testing.T) {
 		t.Fatalf("anonymous create = %d", code)
 	}
 	code, body := do(t, app, "POST", "/api/v1/admin/users", admin, createUserBody("u1", "budi", "cashier"))
+
 	if code != 201 || strings.Contains(body, newPass) || strings.Contains(body, "$2a$") {
 		t.Fatalf("create = %d %s", code, body)
 	}
 	if code, body := do(t, app, "POST", "/api/v1/staff/auth/login", "", loginBody("budi", newPass)); code != 200 {
 		t.Fatalf("new user login = %d %s", code, body)
 	}
-	// resend of the same request is the same answer, not a second user
 	if code, body := do(t, app, "POST", "/api/v1/admin/users", admin, createUserBody("u1", "budi", "cashier")); code != 200 {
 		t.Fatalf("resend = %d %s", code, body)
 	}
+
 	if code, _ := do(t, app, "POST", "/api/v1/admin/users", admin, createUserBody("u2", "budi", "cashier")); code != 409 {
 		t.Fatalf("duplicate username = %d", code)
 	}
@@ -43,13 +44,14 @@ func TestAdminCreatesUserWhoCanLoginAndPasswordIsNeverStored(t *testing.T) {
 	if n := count(t, `select count(*) from staff_users where username in ('budi','lain')`); n != 1 {
 		t.Fatalf("users = %d", n)
 	}
-	// nothing the admin typed may leak into the audit trail
+
 	if n := count(t, `select count(*) from audit_log where entity_type='user' and (metadata::text like '%'||?||'%' or reason like '%'||?||'%')`, newPass, newPass); n != 0 {
 		t.Fatal("password reached the audit log")
 	}
 	if n := count(t, `select count(*) from audit_log where action='user.create' and entity_id='u1'`); n != 1 {
 		t.Fatalf("audit rows = %d", n)
 	}
+
 	for name, b := range map[string]string{
 		"short password": `{"user_id":"x","username":"abcd","name":"N","role":"cashier","password":"short"}`,
 		"long password":  `{"user_id":"x","username":"abcd","name":"N","role":"cashier","password":"` + strings.Repeat("a", 73) + `"}`,
@@ -62,6 +64,7 @@ func TestAdminCreatesUserWhoCanLoginAndPasswordIsNeverStored(t *testing.T) {
 			t.Errorf("%s = %d", name, code)
 		}
 	}
+
 	code, list := do(t, app, "GET", "/api/v1/admin/users", admin, "")
 	if code != 200 || !strings.Contains(list, `"budi"`) || strings.Contains(list, "password") || strings.Contains(list, "$2a$") {
 		t.Fatalf("list = %d %s", code, list)
@@ -77,6 +80,7 @@ func TestDeactivateEndsSessionsAndBlocksLogin(t *testing.T) {
 	do(t, app, "POST", "/api/v1/admin/users", admin, createUserBody("u1", "budi", "cashier"))
 	_, lb := do(t, app, "POST", "/api/v1/staff/auth/login", "", loginBody("budi", newPass))
 	tok := tokenOf(t, lb)
+
 	if code, _ := do(t, app, "GET", "/api/v1/staff/operational-sessions", tok, ""); code != 200 {
 		t.Fatalf("before = %d", code)
 	}
@@ -86,6 +90,7 @@ func TestDeactivateEndsSessionsAndBlocksLogin(t *testing.T) {
 	if code, _ := do(t, app, "GET", "/api/v1/staff/operational-sessions", tok, ""); code != 401 {
 		t.Fatalf("old token after deactivate = %d, want 401", code)
 	}
+
 	if code, _ := do(t, app, "POST", "/api/v1/staff/auth/login", "", loginBody("budi", newPass)); code == 200 {
 		t.Fatal("deactivated user logged in")
 	}
@@ -111,9 +116,9 @@ func TestAdminCannotLockOutSelfOrRemoveLastAdmin(t *testing.T) {
 			t.Fatalf("self %s = %d %s", b, code, body)
 		}
 	}
-	// two admins try to remove each other at the same moment: one must lose
 	do(t, app, "POST", "/api/v1/admin/users", admin, createUserBody("a2", "admin2", "admin"))
 	_, lb := do(t, app, "POST", "/api/v1/staff/auth/login", "", loginBody("admin2", newPass))
+
 	a2 := tokenOf(t, lb)
 	var wg sync.WaitGroup
 	codes := make([]int, 2)
@@ -139,6 +144,7 @@ func TestResetPasswordLogsOutOldHolderAndLiftsLockout(t *testing.T) {
 	do(t, app, "POST", "/api/v1/admin/users", admin, createUserBody("u1", "budi", "cashier"))
 	_, lb := do(t, app, "POST", "/api/v1/staff/auth/login", "", loginBody("budi", newPass))
 	old := tokenOf(t, lb)
+
 	for i := 0; i < 6; i++ {
 		do(t, app, "POST", "/api/v1/staff/auth/login", "", `{"username":"budi","password":"salah-salah"}`)
 	}
@@ -148,6 +154,7 @@ func TestResetPasswordLogsOutOldHolderAndLiftsLockout(t *testing.T) {
 	if code, _ := do(t, app, "POST", "/api/v1/admin/users/u1/reset-password", admin, `{"password":"sandi-ketiga-ok"}`); code != 204 {
 		t.Fatalf("reset = %d", code)
 	}
+
 	if code, _ := do(t, app, "GET", "/api/v1/staff/operational-sessions", old, ""); code != 401 {
 		t.Fatalf("old token after reset = %d", code)
 	}
@@ -183,6 +190,7 @@ func TestSessionHistoryPagesWithSignedCursor(t *testing.T) {
 		} `json:"data"`
 	}
 	var seen []string
+
 	cursor := ""
 	for {
 		code, body := do(t, app, "GET", "/api/v1/staff/operational-sessions?limit=2"+cursor, admin, "")
@@ -197,6 +205,7 @@ func TestSessionHistoryPagesWithSignedCursor(t *testing.T) {
 			break
 		}
 		cursor = "&cursor=" + *p.Data.Next
+
 		if len(seen) > 20 {
 			t.Fatal("paging does not end")
 		}
@@ -205,6 +214,7 @@ func TestSessionHistoryPagesWithSignedCursor(t *testing.T) {
 		t.Fatalf("seen = %v, want 6 newest first", seen)
 	}
 	uniq := map[string]bool{}
+
 	for _, id := range seen {
 		uniq[id] = true
 	}
@@ -223,6 +233,7 @@ func TestSessionHistoryPagesWithSignedCursor(t *testing.T) {
 		}
 	}
 	_, body := do(t, app, "GET", "/api/v1/staff/operational-sessions?limit=1", admin, "")
+
 	var p page
 	json.Unmarshal([]byte(body), &p)
 	if code, _ := do(t, app, "GET", "/api/v1/staff/operational-sessions?cursor=x"+*p.Data.Next, admin, ""); code != 400 {

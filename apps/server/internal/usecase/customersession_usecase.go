@@ -14,9 +14,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// CustomerSessionDuration bounds how long one scan of a table QR stays usable.
-// It outlives a normal visit but not a day, so a phone left behind cannot
-// order on the next guest's table.
+// Outlives a visit but not a day, so a left-behind phone cannot order on the next table.
 const CustomerSessionDuration = 6 * time.Hour
 
 type CustomerSessionUseCase struct {
@@ -31,8 +29,6 @@ func NewCustomerSessionUseCase(db *gorm.DB, logger *logrus.Logger, validate *val
 	return &CustomerSessionUseCase{DB: db, Log: logger, Validate: validate, CustomerSessionRepository: customerSessionRepository}
 }
 
-// Create opens a session for a table QR or, with Entry "reserve", the general
-// reserve link that names no table (FR84).
 func (c *CustomerSessionUseCase) Create(ctx context.Context, request *model.CreateCustomerSessionRequest) (*model.CustomerSessionResponse, error) {
 	reserve := request.Entry == "reserve"
 	if (request.Entry != "" && !reserve) || reserve == (request.TableID != "") {
@@ -56,6 +52,7 @@ func (c *CustomerSessionUseCase) Create(ctx context.Context, request *model.Crea
 	session := &entity.CustomerSession{
 		ID: randomToken(), TokenHash: HashToken(token), CreatedAt: at, ExpiresAt: at.Add(CustomerSessionDuration),
 	}
+
 	if !reserve {
 		session.TableID = &request.TableID
 	}
@@ -72,8 +69,6 @@ func (c *CustomerSessionUseCase) Create(ctx context.Context, request *model.Crea
 	return response, nil
 }
 
-// ByToken resolves the cookie token to a live session; other features call it
-// (through the customer middleware) to learn who is ordering.
 func (c *CustomerSessionUseCase) ByToken(ctx context.Context, token string) (*model.CustomerSessionResponse, error) {
 	if token == "" {
 		return nil, model.ProblemUnauthorized("Sesi pelanggan tidak tersedia.")

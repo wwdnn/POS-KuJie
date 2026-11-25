@@ -16,7 +16,6 @@ var (
 	ErrNotAwaitingKitchen = errors.New("reserve order is not waiting for kitchen confirmation")
 )
 
-// ProblemFromSession maps session/reserve errors on POST /staff/actions exactly as the old API did.
 // Closing barriers are not listed: through the envelope they stayed 500 (REST close answers them).
 func ProblemFromSession(err error) *Problem {
 	switch {

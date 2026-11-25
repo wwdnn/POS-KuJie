@@ -8,16 +8,12 @@ import (
 	"gorm.io/gorm"
 )
 
-// CorrectionRepository: order_corrections and the order updates a correction or a
-// not-found decision makes. Every method runs in the caller's transaction.
 type CorrectionRepository struct{ Orders *OrderRepository }
 
 func NewCorrectionRepository(o *OrderRepository) *CorrectionRepository {
 	return &CorrectionRepository{Orders: o}
 }
 
-// The expected version travels in the WHERE clause so two cashiers acting on the same
-// order at once cannot both think they won.
 func (r *CorrectionRepository) UpdatePaymentStatus(tx *gorm.DB, id string, status entity.PaymentStatus, accessUntil time.Time, version int64) (int64, error) {
 	return r.bump(tx, id, version, "payment_status=?, access_until=?", string(status), accessUntil)
 }
@@ -26,8 +22,6 @@ func (r *CorrectionRepository) CancelOrder(tx *gorm.DB, id, reason string, acces
 	return r.bump(tx, id, version, "order_status='cancelled', cancel_reason=?, access_until=?", reason, accessUntil)
 }
 
-// RaiseDue adds the price difference to the bill and reopens it as partial; the original
-// payment stays, so paying the difference reuses the normal top-up path.
 func (r *CorrectionRepository) RaiseDue(tx *gorm.DB, id string, amountRp, version int64) (int64, error) {
 	return r.bump(tx, id, version, "total_rp=total_rp+?, remaining_due_rp=?, payment_status='partial'", amountRp, amountRp)
 }
@@ -45,7 +39,7 @@ func (r *CorrectionRepository) bump(tx *gorm.DB, id string, version int64, set s
 }
 
 func (r *CorrectionRepository) RefundedTotal(tx *gorm.DB, orderID string) (total int64, err error) {
-	err = tx.Raw(`select coalesce(sum(amount_rp),0) from refunds where order_id=?`, orderID).Row().Scan(&total) // Raw: aggregate
+	err = tx.Raw(`select coalesce(sum(amount_rp),0) from refunds where order_id=?`, orderID).Row().Scan(&total)
 	return total, err
 }
 

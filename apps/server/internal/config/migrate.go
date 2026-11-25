@@ -15,8 +15,7 @@ import (
 
 const migrationLockID int64 = 804574106818
 
-// Migrate applies db/migrations in order. Same table, lock and checksum as the
-// previous runner, so already-applied databases stay valid (never edit an applied file).
+// Same table, lock and checksum as the previous runner: never edit an applied file.
 func Migrate(gdb *gorm.DB) error {
 	entries, err := fs.Glob(db.Files, "migrations/*.sql")
 	if err != nil {

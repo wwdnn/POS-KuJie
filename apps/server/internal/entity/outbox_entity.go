@@ -2,8 +2,7 @@ package entity
 
 import "time"
 
-// OutboxJob maps outbox_jobs. Zero-valued columns carry a default tag so an Enqueue
-// (Create) leaves status, attempts and available_at to the table defaults.
+// Zero-valued columns carry a default tag so Enqueue leaves status, attempts, available_at to the table.
 type OutboxJob struct {
 	ID          string     `gorm:"column:id;primaryKey"`
 	Kind        string     `gorm:"column:kind"`

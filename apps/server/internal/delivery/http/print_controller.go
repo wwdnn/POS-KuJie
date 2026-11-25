@@ -18,11 +18,10 @@ func (c *PrintController) ForOrder(ctx *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
+
 	return Respond(ctx, fiber.StatusOK, map[string]any{"items": jobs})
 }
 
-// RegisterPrintActions adds print.record_job and print.record_attempt (cashier and admin).
-// The action id is the job or attempt id, so a resent record is recognised by the stored
 // row. The actor is always the logged-in user, never the payload. off = PRINT_AUDIT_ENABLED=false.
 func RegisterPrintActions(c *ActionController, print *usecase.PrintUseCase, off bool) {
 	c.Register("print.record_job", usecase.ActionHandler{Cashier: true, Apply: func(tx usecase.Tx, in usecase.ActionInput) (json.RawMessage, error) {
@@ -42,6 +41,7 @@ func RegisterPrintActions(c *ActionController, print *usecase.PrintUseCase, off 
 		return result(struct{}{}, print.RecordJob(tx, entity.PrintJob{ID: in.ActionID, OrderID: p.OrderID, Kind: p.Kind, Payload: p.Payload,
 			OriginalJobID: p.OriginalJobID, PrinterAddress: p.PrinterAddress, CreatedBy: in.Actor.ID}))
 	}})
+
 	c.Register("print.record_attempt", usecase.ActionHandler{Cashier: true, Apply: func(tx usecase.Tx, in usecase.ActionInput) (json.RawMessage, error) {
 		if off {
 			return nil, model.ErrCapabilityOff

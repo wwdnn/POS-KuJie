@@ -22,7 +22,7 @@ type BrandingUseCase struct {
 	BrandingRepo     *repository.BrandingRepository
 	MediaRepository  *repository.MediaRepository
 	ActionRepository *repository.ActionRepository
-	Env              *model.EnvQRIS // static fallback while nothing is saved; nil = none
+	Env              *model.EnvQRIS
 }
 
 func NewBrandingUseCase(db *gorm.DB, logger *logrus.Logger, validate *validator.Validate, b *repository.BrandingRepository, m *repository.MediaRepository, a *repository.ActionRepository, env *model.EnvQRIS) *BrandingUseCase {
@@ -34,7 +34,6 @@ func (c *BrandingUseCase) internal(err error, detail string) error {
 	return model.ProblemInternal("Kesalahan server", detail)
 }
 
-// QRISView: db setting first, env file only while nothing is saved.
 func (c *BrandingUseCase) QRISView(ctx context.Context) (model.QRISView, error) {
 	s, err := c.BrandingRepo.ReadQRIS(c.DB.WithContext(ctx))
 	if err != nil {
@@ -50,7 +49,6 @@ func (c *BrandingUseCase) QRISView(ctx context.Context) (model.QRISView, error) 
 	return model.QRISView{Source: "none"}, nil
 }
 
-// ActiveQRIS: merchant, media id ("" = env file); ok=false when none.
 func (c *BrandingUseCase) ActiveQRIS(ctx context.Context) (merchant, mediaID string, ok bool, err error) {
 	s, err := c.BrandingRepo.ReadQRIS(c.DB.WithContext(ctx))
 	switch {
@@ -76,6 +74,7 @@ func (c *BrandingUseCase) SetQRIS(ctx context.Context, mediaID, merchant, actorI
 	}
 	tx := c.DB.WithContext(ctx).Begin()
 	defer tx.Rollback()
+
 	err := func() error {
 		if err := c.ActionRepository.LockPublication(tx); err != nil {
 			return err
@@ -94,6 +93,7 @@ func (c *BrandingUseCase) SetQRIS(ctx context.Context, mediaID, merchant, actorI
 	if err == nil {
 		err = tx.Commit().Error
 	}
+
 	switch {
 	case err == nil:
 		return nil
@@ -130,6 +130,7 @@ func (c *BrandingUseCase) SetReceiptTemplate(ctx context.Context, req *model.Upd
 	}
 	tx := c.DB.WithContext(ctx).Begin()
 	defer tx.Rollback()
+
 	err := func() error {
 		if err := c.ActionRepository.LockPublication(tx); err != nil {
 			return err
@@ -143,6 +144,7 @@ func (c *BrandingUseCase) SetReceiptTemplate(ctx context.Context, req *model.Upd
 				return model.ErrInvalidBranding
 			}
 		}
+
 		saved, ok, err := c.BrandingRepo.SaveReceiptTemplate(tx, t, expected, req.ActorID)
 		if err != nil {
 			return err
@@ -157,6 +159,7 @@ func (c *BrandingUseCase) SetReceiptTemplate(ctx context.Context, req *model.Upd
 	if err == nil {
 		err = tx.Commit().Error
 	}
+
 	switch {
 	case err == nil:
 		return c.ReceiptTemplate(ctx)
@@ -204,6 +207,7 @@ func (c *BrandingUseCase) SetTicketTemplate(tx *gorm.DB, groupID, title, footer 
 	if !exists {
 		return model.TicketTemplate{}, model.ErrInvalidCatalog
 	}
+
 	if revision != expected {
 		return model.TicketTemplate{}, model.ErrVersionConflict
 	}
@@ -236,6 +240,7 @@ func validReceipt(t model.ReceiptTemplate, expected int64) bool {
 	if hasControl(t.Address, true) || hasControl(t.Footer, true) || utf8.RuneCountInString(t.Footer) > model.MaxReceiptFooterRunes {
 		return false
 	}
+
 	if t.Address != "" {
 		rows := strings.Split(t.Address, "\n")
 		if len(rows) > model.MaxReceiptAddressRows {

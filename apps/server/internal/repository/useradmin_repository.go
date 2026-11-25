@@ -15,16 +15,14 @@ type UserAdminRepository struct {
 
 func NewUserAdminRepository() *UserAdminRepository { return &UserAdminRepository{} }
 
-// LockUsers serialises every user write. Last-admin and self-lockout rules read
-// other rows, so without one lock two admins could remove each other.
+// One lock for all user writes: two admins could otherwise remove each other.
 func (r *UserAdminRepository) LockUsers(tx *gorm.DB) error {
-	// Raw: advisory locks have no builder form.
 	return tx.Exec(`select pg_advisory_xact_lock(hashtext('staff_users'))`).Error
 }
 
-// FindForUpdate answers nil, nil when the id is unknown.
 func (r *UserAdminRepository) FindForUpdate(tx *gorm.DB, id string) (*entity.StaffUser, error) {
 	var user entity.StaffUser
+
 	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", id).Take(&user).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
@@ -54,7 +52,6 @@ func (r *UserAdminRepository) List(tx *gorm.DB) ([]entity.StaffUser, error) {
 	return users, err
 }
 
-// Audit records who did what to whom. It never carries a password or hash.
 func (r *UserAdminRepository) Audit(tx *gorm.DB, actorID, actorRole, action, userID string) error {
 	return tx.Create(&entity.AuditLog{
 		ActorID: actorID, ActorRole: actorRole, Action: action,

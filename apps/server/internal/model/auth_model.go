@@ -2,7 +2,6 @@ package model
 
 import "time"
 
-// StaffUserResponse is the public shape of a staff account (never the hash).
 type StaffUserResponse struct {
 	ID       string `json:"user_id"`
 	Username string `json:"username"`
@@ -11,11 +10,9 @@ type StaffUserResponse struct {
 	Active   bool   `json:"active"`
 }
 
-// Auth is the authenticated staff actor the auth middleware puts in Locals.
 type Auth = StaffUserResponse
 
-// LoginRequest: only username/password come from the client; DeviceID and At
-// are filled by the controller (X-Device-Id header, clock).
+// DeviceID and At are filled by the controller, not the client.
 type LoginRequest struct {
 	Username string    `json:"username" validate:"required"`
 	Password string    `json:"password" validate:"required"`

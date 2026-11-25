@@ -27,8 +27,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// Build is the release version, set at link time with
-// -X github.com/thekujie/server/internal/config.Build=...; deploy smoke tests compare it.
 var Build = "dev"
 
 type BootstrapConfig struct {
@@ -39,8 +37,6 @@ type BootstrapConfig struct {
 	Config   *viper.Viper
 }
 
-// Bootstrap is the single wiring point: repository -> usecase -> controller ->
-// middleware -> routes. Feature tasks (T102+) append their wiring here.
 func Bootstrap(c *BootstrapConfig) {
 	c.App.Get("/healthz", func(ctx *fiber.Ctx) error {
 		sqlDB, err := c.DB.DB()
@@ -53,7 +49,6 @@ func Bootstrap(c *BootstrapConfig) {
 		return ctx.JSON(fiber.Map{"api": "v1", "build": Build})
 	})
 
-	// repositories
 	authRepository := repository.NewAuthRepository()
 	userAdminRepository := repository.NewUserAdminRepository()
 	customerSessionRepository := repository.NewCustomerSessionRepository()
@@ -75,7 +70,6 @@ func Bootstrap(c *BootstrapConfig) {
 	workRepository := repository.NewWorkRepository(orderRepository, paymentRepository)
 	mediaFiles := media.New(c.Config.GetString("media.dir"))
 
-	// use cases
 	authUseCase := usecase.NewAuthUseCase(c.DB, c.Log, c.Validate, authRepository)
 	userAdminUseCase := usecase.NewUserAdminUseCase(c.DB, c.Log, c.Validate, userAdminRepository, authRepository)
 	customerSessionUseCase := usecase.NewCustomerSessionUseCase(c.DB, c.Log, c.Validate, customerSessionRepository)
@@ -86,6 +80,7 @@ func Bootstrap(c *BootstrapConfig) {
 	settingsUseCase := usecase.NewSettingsUseCase(c.DB, c.Log, c.Validate, settingsRepository)
 	brandingUseCase := usecase.NewBrandingUseCase(c.DB, c.Log, c.Validate, brandingRepository, mediaRepository, actionRepository, loadEnvQRIS())
 	orderQueryUseCase := usecase.NewOrderQueryUseCase(c.DB, c.Log, c.Validate, orderQueryRepository, brandingUseCase)
+
 	orderUseCase := usecase.NewOrderUseCase(c.DB, c.Log, c.Validate, orderRepository, orderQueryUseCase)
 	cashUseCase := usecase.NewCashUseCase(cashRepository).Attach(c.DB, c.Log, operationalSessionUseCase)
 	refundUseCase := usecase.NewRefundUseCase(refundRepository).Attach(c.DB, c.Log, paymentRepository, cashUseCase, operationalSessionUseCase)
@@ -106,7 +101,6 @@ func Bootstrap(c *BootstrapConfig) {
 
 	operationsUseCase := usecase.NewOperationsUseCase(c.DB, c.Log, MediaUseCase, sheetsGateway, telegramGateway)
 
-	// controllers
 	authController := http.NewAuthController(authUseCase, c.Log)
 	userAdminController := http.NewUserAdminController(userAdminUseCase, c.Log)
 	customerSessionController := http.NewCustomerSessionController(customerSessionUseCase, c.Log)
@@ -123,7 +117,6 @@ func Bootstrap(c *BootstrapConfig) {
 	http.RegisterReserveActions(actionController, reserveUseCase, paymentUseCase)
 	http.RegisterSaleActions(actionController, cashSaleUseCase, os.Getenv("POS_QRIS_ENABLED") == "false")
 
-	// Photos upload up to 2 MiB, the JSON API stays at 1 MiB (tech-spec 7.1).
 	c.App.Use(func(ctx *fiber.Ctx) error {
 		if len(ctx.Body()) > 1<<20 && ctx.Path() != "/api/v1/admin/media" && ctx.Path() != "/api/v1/staff/settings/qris" {
 			return fiber.ErrRequestEntityTooLarge
@@ -165,18 +158,13 @@ func Bootstrap(c *BootstrapConfig) {
 	routeConfig.Setup()
 }
 
-// StatsUseCase is exported so cmd/web can feed the Prometheus gauges.
 var StatsUseCase *usecase.StatsUseCase
 
-// OutboxUseCase is exported so cmd/web (alerts) and cmd/worker can queue and lease jobs.
 var OutboxUseCase *usecase.OutboxUseCase
 
-// MediaUseCase is exported so cmd/web can run the hourly collector.
 var MediaUseCase *usecase.MediaUseCase
 
-// publicBase is the origin guests open. PUBLIC_BASE_URL wins: a QR is printed and must not
-// depend on the Host header. Unset in production -> "" (qr_url null); in development ->
-// request origin (https only when this connection is TLS; ctx.Protocol/Hostname trust X-Forwarded-* by default, so they are not used).
+// PUBLIC_BASE_URL wins: a printed QR must not depend on the Host header.
 func publicBase(v *viper.Viper) func(*fiber.Ctx) string {
 	fixed, _ := ParsePublicBase(v.GetString("web.public_base_url"))
 	prod := v.GetString("app.env") == "production"
@@ -196,8 +184,6 @@ func publicBase(v *viper.Viper) func(*fiber.Ctx) string {
 	}
 }
 
-// loadEnvQRIS reads the static QRIS fallback once; nil when unset or unreadable, so the
-// payment page says "ask the cashier" instead of a wrong or missing code.
 func loadEnvQRIS() *model.EnvQRIS {
 	merchant, file := os.Getenv("QRIS_MERCHANT_NAME"), os.Getenv("QRIS_IMAGE_FILE")
 	if merchant == "" || file == "" {
@@ -210,10 +196,8 @@ func loadEnvQRIS() *model.EnvQRIS {
 	return &model.EnvQRIS{Merchant: merchant, Image: data, Mime: nethttp.DetectContentType(data)}
 }
 
-// Metrics records request metrics by route pattern and serves them on loopback.
 func Metrics(app *fiber.App, port int, log *logrus.Logger) (shutdown func()) {
 	tm := telemetry.New()
-	// Gauges read at scrape time; Bootstrap runs after Metrics, so StatsUseCase is looked up lazily.
 	tm.WatchStats(func() (telemetry.Stats, error) {
 		if StatsUseCase == nil {
 			return telemetry.Stats{}, nil
@@ -229,6 +213,7 @@ func Metrics(app *fiber.App, port int, log *logrus.Logger) (shutdown func()) {
 		if r := ctx.Route(); r != nil && r.Path != "" && r.Path != "/" {
 			route = r.Path
 		}
+
 		status := ctx.Response().StatusCode()
 		if err != nil {
 			if fe, ok := err.(*fiber.Error); ok {
@@ -239,11 +224,14 @@ func Metrics(app *fiber.App, port int, log *logrus.Logger) (shutdown func()) {
 				status = 500
 			}
 		}
+
 		// Clone: fasthttp reuses these buffers, and the label outlives the request.
 		tm.Observe(strings.Clone(ctx.Method()), strings.Clone(route), status, time.Since(start))
 		return err
 	})
+
 	srv := &nethttp.Server{Addr: fmt.Sprintf("127.0.0.1:%d", port), Handler: tm.Handler(), ReadHeaderTimeout: 5 * time.Second}
+
 	go func() {
 		if err := srv.ListenAndServe(); err != nil && err != nethttp.ErrServerClosed {
 			log.Errorf("metrics server failed: %v", err)
@@ -252,8 +240,6 @@ func Metrics(app *fiber.App, port int, log *logrus.Logger) (shutdown func()) {
 	return func() { _ = srv.Close() }
 }
 
-// NewOutboxWorker wires the outbox worker (cmd/worker): it owns delivery to Sheets and Telegram,
-// retry and backoff, so the web process never waits on either.
 func NewOutboxWorker(db *gorm.DB, log *logrus.Logger, validate *validator.Validate, v *viper.Viper) *job.OutboxWorker {
 	host, _ := os.Hostname()
 	concurrency := v.GetInt("worker.concurrency")

@@ -10,8 +10,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// Runs against a database the old runner already migrated (thekujie_test):
-// same checksums must pass and nothing is re-applied.
+// Runs against a database the old runner migrated: same checksums must pass, nothing re-applied.
 func TestMigrateIsCompatibleAndIdempotent(t *testing.T) {
 	url := os.Getenv("DATABASE_URL")
 	if url == "" {
@@ -21,6 +20,7 @@ func TestMigrateIsCompatibleAndIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	for i := 0; i < 2; i++ {
 		if err := Migrate(gdb); err != nil {
 			t.Fatalf("migrate run %d: %v", i, err)

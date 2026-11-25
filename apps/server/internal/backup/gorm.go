@@ -7,7 +7,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// TakeSnapshotDB is TakeSnapshot over GORM (cmd/ops). Same tables, same totals.
 func TakeSnapshotDB(ctx context.Context, db *gorm.DB) (Snapshot, error) {
 	db = db.WithContext(ctx)
 	s := Snapshot{Counts: map[string]int64{}}
@@ -30,11 +29,9 @@ func TakeSnapshotDB(ctx context.Context, db *gorm.DB) (Snapshot, error) {
 	return s, err
 }
 
-// RearmDB is Rearm over GORM: new sync epoch, in-flight outbox jobs back to pending.
 func RearmDB(ctx context.Context, db *gorm.DB) (newEpoch string, err error) {
 	tx := db.WithContext(ctx).Begin()
 	defer tx.Rollback()
-	// Raw: gen_random_uuid() with RETURNING on the single-row table.
 	if err = tx.Raw(`update publication_state set epoch=gen_random_uuid()::text returning epoch`).Row().Scan(&newEpoch); err != nil {
 		return "", err
 	}

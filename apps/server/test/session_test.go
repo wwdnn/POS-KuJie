@@ -27,10 +27,10 @@ func closeBody(t *testing.T, app *fiber.App, token, session, body string) (int, 
 	return do(t, app, "POST", "/api/v1/staff/operational-sessions/"+session+"/close", token, body)
 }
 
-// lama: TestOpenSessionBooksOpeningFloatIntoDrawer, ...AllowsOnlyOneConcurrentShift, ...ResendIsIdempotent
 func TestSessionOpenBooksFloatOnceAndAllowsOneShift(t *testing.T) {
 	app := newApp(t)
 	cashier := login(t, app, "cashier")
+
 	open := func(id, sid string) (int, string) {
 		return sessionAct(t, app, cashier, id, "session.open", map[string]any{"session_id": sid, "cash_account_id": "drawer", "physical_amount_rp": 200000})
 	}
@@ -40,10 +40,11 @@ func TestSessionOpenBooksFloatOnceAndAllowsOneShift(t *testing.T) {
 	if n := count(t, `select amount_rp from cash_ledger_entries where operational_session_id='session-1' and kind='opening'`); n != 200000 {
 		t.Fatalf("opening float = %d", n)
 	}
-	if code, _ := open("o1", "session-1"); code != 200 { // resend, same action id
+
+	if code, _ := open("o1", "session-1"); code != 200 {
 		t.Fatalf("resend = %d", code)
 	}
-	if code, _ := open("o2", "session-1"); code != 200 { // same session id, new action id: idempotent
+	if code, _ := open("o2", "session-1"); code != 200 {
 		t.Fatalf("same session = %d", code)
 	}
 	if n := count(t, `select count(*) from cash_ledger_entries where kind='opening'`); n != 1 {
@@ -65,6 +66,7 @@ func TestSessionConcurrentOpenOneWinner(t *testing.T) {
 	for i := range codes {
 		go func(i int) {
 			codes[i], _ = sessionAct(t, app, cashier, fmt.Sprint("c", i), "session.open", map[string]any{"session_id": fmt.Sprint("s-", i), "cash_account_id": "drawer", "physical_amount_rp": 1000})
+
 			done <- i
 		}(i)
 	}
@@ -78,19 +80,19 @@ func TestSessionConcurrentOpenOneWinner(t *testing.T) {
 	}
 }
 
-// lama: TestSessionGoesFromAcceptingToStoppedToClosed, TestSessionRejectsStaleVersionAndSkippedStep,
-// TestResumeOrdersAfterStop, TestWaveResumeOrdersIdempotentAndGuarded
 func TestSessionStopResumeGuards(t *testing.T) {
 	app, admin, cashier := cashApp(t)
+
 	stop := func(v int) (int, string) {
 		return sessionAct(t, app, admin, fmt.Sprint("st", v, t.Name()), "session.stop_orders", map[string]any{"session_id": "s1", "expected_version": v})
 	}
 	resume := func(tok, id string, v int, sid string) (int, string) {
 		return sessionAct(t, app, tok, id, "session.resume_orders", map[string]any{"session_id": sid, "expected_version": v})
 	}
-	if code, _ := resume(admin, "r0", 1, "s1"); code != 200 { // already accepting: a retry, not a conflict
+	if code, _ := resume(admin, "r0", 1, "s1"); code != 200 {
 		t.Fatalf("resume while accepting = %d", code)
 	}
+
 	if code, _ := stop(7); code != 409 {
 		t.Fatalf("stale stop = %d", code)
 	}
@@ -100,13 +102,14 @@ func TestSessionStopResumeGuards(t *testing.T) {
 	if code, _ := resume(admin, "r1", 1, "s1"); code != 409 {
 		t.Fatalf("stale resume = %d", code)
 	}
+
 	if code, _ := resume(cashier, "r2", 2, "s1"); code != 200 && code != 403 {
 		t.Fatalf("cashier resume = %d", code)
 	}
 	if code, b := resume(admin, "r3", 2, "s1"); code != 200 || !strings.Contains(b, "active_accepting") {
 		t.Fatalf("resume = %d %s", code, b)
 	}
-	if code, _ := resume(admin, "r4", 2, "s1"); code != 200 { // resend with new id: never an error
+	if code, _ := resume(admin, "r4", 2, "s1"); code != 200 {
 		t.Fatalf("resume again = %d", code)
 	}
 	if code, _ := resume(admin, "r5", 1, "ghost"); code < 400 {
@@ -114,13 +117,12 @@ func TestSessionStopResumeGuards(t *testing.T) {
 	}
 }
 
-// lama: TestCloseNeedsOwnFinalCountAndNoUnsettledOrders, TestClosingBlockedByActiveOrderThenCloses,
-// TestWaveClosingWithQueuedOrderLeftAndBlockers (close part), TestQAClosingBlocksNewButKeepsRunning
 func TestSessionCloseNeedsFinalCountAndBarriers(t *testing.T) {
 	app, admin, cashier := cashApp(t)
 	act(t, app, cashier, "a1", "order.create_qris_sale", qrisSale("cq1", qrisSaleTotal, "A"))
 	verifyQRIS(t, app, cashier, "cq1", "CQ-1", 0, 200)
 	act(t, app, cashier, "a2", "order.create_qris_sale", qrisSale("cq2", qrisSaleTotal, "B"))
+
 	if code, _ := sessionAct(t, app, admin, "stop", "session.stop_orders", map[string]any{"session_id": "s1", "expected_version": 1}); code != 200 {
 		t.Fatal("stop")
 	}
@@ -131,6 +133,7 @@ func TestSessionCloseNeedsFinalCountAndBarriers(t *testing.T) {
 		t.Fatalf("blocked close = %d %s", code, b)
 	}
 	exec(t, `update orders set checkout_deadline_at=now()-interval '1 minute' where id='cq2'`)
+
 	if code, b := closeBody(t, app, cashier, "s1", `{"declared_paper_entries_complete":true}`); code != 400 {
 		t.Fatalf("no count = %d %s", code, b)
 	}
@@ -140,20 +143,20 @@ func TestSessionCloseNeedsFinalCountAndBarriers(t *testing.T) {
 	if code, b := closeBody(t, app, cashier, "ghost", body); code != 404 {
 		t.Fatalf("foreign session = %d %s", code, b)
 	}
+
 	if code, b := closeBody(t, app, cashier, "s1", body); code != 200 || !strings.Contains(b, "closed") {
 		t.Fatalf("close = %d %s", code, b)
 	}
-	if code, _ := closeBody(t, app, cashier, "s1", body); code != 404 { // resend is a clean 404
+	if code, _ := closeBody(t, app, cashier, "s1", body); code != 404 {
 		t.Fatalf("repeat close = %d", code)
 	}
 	if status, _, q := orderRow(t, "cq1"); status != "queued" || q == nil {
 		t.Fatalf("queued order disturbed: %s %v", status, q)
 	}
-	// a new shift opens after close
+
 	if code, b := sessionAct(t, app, admin, "re", "session.open", map[string]any{"session_id": "s2", "cash_account_id": "drawer", "physical_amount_rp": 100000}); code != 200 {
 		t.Fatalf("reopen = %d %s", code, b)
 	}
-	// session.close via actions: rejects stale/other count, tested through the action API too
 	if code, _ := sessionAct(t, app, admin, "stop2", "session.stop_orders", map[string]any{"session_id": "s2", "expected_version": 1}); code != 200 {
 		t.Fatal("stop s2")
 	}
@@ -162,8 +165,6 @@ func TestSessionCloseNeedsFinalCountAndBarriers(t *testing.T) {
 	}
 }
 
-// A queued order with an unpaid difference blocks closing (FR52); an untaken paid reserve needs a decision.
-// lama: TestClosingBlocksQueuedOrderWithUnpaidDifference, TestClosingBlocksReserveWithUnpaidDifference, TestClosingSettlesUntakenReserve
 func TestSessionClosingQueuedDifferenceAndUntakenReserve(t *testing.T) {
 	app, admin, cashier := cashApp(t)
 	act(t, app, cashier, "a1", "order.create_qris_sale", qrisSale("q1", qrisSaleTotal, "A"))
@@ -171,6 +172,7 @@ func TestSessionClosingQueuedDifferenceAndUntakenReserve(t *testing.T) {
 	exec(t, `update orders set order_status='queued', payment_status='partial', paid_rp=36000, remaining_due_rp=4000 where id='q1'`)
 	check := func() map[string]any {
 		_, b := do(t, app, "GET", "/api/v1/staff/operational-sessions/s1/closing-check", cashier, "")
+
 		return dataOf(t, b)
 	}
 	if check()["can_close"] != false {
@@ -180,13 +182,13 @@ func TestSessionClosingQueuedDifferenceAndUntakenReserve(t *testing.T) {
 	if check()["can_close"] != true {
 		t.Fatal("settled order must not block")
 	}
-	// reserve with a paid difference blocks; fully paid untaken reserve needs a decision
 	exec(t, `update orders set service_type='reserve', order_status='reserve_paid', payment_status='partial', paid_rp=36000, remaining_due_rp=4000, queue_number=null where id='q1'`)
 	if check()["can_close"] != false {
 		t.Fatal("reserve with unpaid difference must block")
 	}
 	exec(t, `update orders set payment_status='verified', paid_rp=total_rp, remaining_due_rp=0 where id='q1'`)
 	sessionAct(t, app, admin, "stop", "session.stop_orders", map[string]any{"session_id": "s1", "expected_version": 1})
+
 	cid := finalCount(t, app, cashier, 100000)
 	body := `{"final_count_id":"` + cid + `","declared_paper_entries_complete":true`
 	code, b := closeBody(t, app, cashier, "s1", body+`}`)
@@ -205,7 +207,6 @@ func TestSessionClosingQueuedDifferenceAndUntakenReserve(t *testing.T) {
 	}
 }
 
-// lama: TestReserveFlowKitchenConfirmThenList (confirm half), TestReserveReleaseGivesQueueNumber, TestWaveReserveReleaseRaceAndGuards
 func TestReserveConfirmPartialReleaseAndList(t *testing.T) {
 	app, admin, cashier := cashApp(t)
 	newReserve := func(id string, lines int) custSession {
@@ -214,6 +215,7 @@ func TestReserveConfirmPartialReleaseAndList(t *testing.T) {
 			t.Fatalf("reserve session = %d", res.StatusCode)
 		}
 		var items []string
+
 		for i := 0; i < lines; i++ {
 			items = append(items, fmt.Sprintf(`{"item_id":"%s-%d","menu_id":"m1","quantity":1}`, id, i))
 		}
@@ -228,10 +230,12 @@ func TestReserveConfirmPartialReleaseAndList(t *testing.T) {
 		return sessionAct(t, app, tok, aid, "reserve.confirm", p)
 	}
 	s := newReserve("rs1", 2)
+
 	if code, _ := claim(t, app, s, "rs1"); code != 409 {
 		t.Fatalf("claim before confirm = %d", code)
 	}
 	v := version("rs1")
+
 	if code, _ := confirm(cashier, "c0", map[string]any{"order_id": "rs1", "expected_version": v + 3}); code != 409 {
 		t.Fatalf("stale confirm = %d", code)
 	}
@@ -242,6 +246,7 @@ func TestReserveConfirmPartialReleaseAndList(t *testing.T) {
 	if err := db.Raw(`select max(id) from order_items where order_id='rs1'`).Row().Scan(&line2); err != nil {
 		t.Fatal(err)
 	}
+
 	if code, b := confirm(cashier, "c2", map[string]any{"order_id": "rs1", "expected_version": v, "unavailable_item_ids": []string{line2}}); code != 200 {
 		t.Fatalf("confirm = %d %s", code, b)
 	}
@@ -252,6 +257,7 @@ func TestReserveConfirmPartialReleaseAndList(t *testing.T) {
 		t.Fatal("unavailable line not recorded")
 	}
 	code, b := guest(t, app, s, "GET", "/api/v1/customer/orders/rs1", "", "")
+
 	removed, _ := dataOf(t, b)["removed_items"].([]any)
 	if code != 200 || len(removed) != 1 || removed[0].(map[string]any)["id"] != line2 {
 		t.Fatalf("removed_items = %d %s", code, b)
@@ -259,8 +265,8 @@ func TestReserveConfirmPartialReleaseAndList(t *testing.T) {
 	if code, _ := confirm(cashier, "c3", map[string]any{"order_id": "rs1", "expected_version": v + 1}); code != 409 {
 		t.Fatalf("second confirm = %d", code)
 	}
-	// every line unavailable: cancelled
 	newReserve("rs2", 1)
+
 	var only string
 	if err := db.Raw(`select id from order_items where order_id='rs2'`).Row().Scan(&only); err != nil {
 		t.Fatal(err)
@@ -271,7 +277,7 @@ func TestReserveConfirmPartialReleaseAndList(t *testing.T) {
 	if st, _, _ := orderRow(t, "rs2"); st != "cancelled" {
 		t.Fatalf("rs2 = %s", st)
 	}
-	// list: only paid reserves; release gives a queue number once
+
 	exec(t, `update orders set order_status='reserve_paid', payment_status='verified' where id='rs1'`)
 	code, b = do(t, app, "GET", "/api/v1/staff/reserves", cashier, "")
 	if code != 200 || !strings.Contains(b, `"rs1"`) || strings.Contains(b, `"rs2"`) {
@@ -281,6 +287,7 @@ func TestReserveConfirmPartialReleaseAndList(t *testing.T) {
 		t.Fatalf("anon list = %d", code)
 	}
 	v = version("rs1")
+
 	if code, _ := sessionAct(t, app, admin, "rl0", "reserve.release", map[string]any{"order_id": "rs1", "expected_version": v + 5}); code != 409 {
 		t.Fatalf("stale release = %d", code)
 	}
@@ -289,11 +296,13 @@ func TestReserveConfirmPartialReleaseAndList(t *testing.T) {
 	for i, tok := range []string{admin, cashier} {
 		go func(i int, tok string) {
 			codes[i], _ = sessionAct(t, app, tok, fmt.Sprint("rl", i+1), "reserve.release", map[string]any{"order_id": "rs1", "expected_version": v})
+
 			done <- i
 		}(i, tok)
 	}
 	<-done
 	<-done
+
 	if codes[0] != 200 || codes[1] != 200 {
 		t.Fatalf("simultaneous release = %v", codes)
 	}

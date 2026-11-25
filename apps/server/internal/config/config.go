@@ -14,13 +14,11 @@ type Config struct {
 	MetricsPort string
 	StoreDriver string
 	MediaDir    string
-	// BindHost is empty in development (all interfaces); production sets 127.0.0.1 behind Caddy.
-	BindHost string
+	BindHost    string
 	// PublicBaseURL is the origin printed in table QR codes (no trailing slash). Required in production.
 	PublicBaseURL string
 }
 
-// ParsePublicBase accepts "" or an http(s) origin without userinfo, query, fragment or path.
 func ParsePublicBase(raw string) (string, error) {
 	raw = strings.TrimRight(strings.TrimSpace(raw), "/")
 	if raw == "" {
@@ -43,6 +41,7 @@ func Load() (Config, error) {
 		MediaDir:    valueOrDefault("MEDIA_DIR", "./data/media"),
 		BindHost:    os.Getenv("BIND_HOST"),
 	}
+
 	base, err := ParsePublicBase(os.Getenv("PUBLIC_BASE_URL"))
 	if err != nil {
 		return Config{}, err
@@ -51,6 +50,7 @@ func Load() (Config, error) {
 	if cfg.StoreDriver != "memory" {
 		return Config{}, fmt.Errorf("unsupported STORE_DRIVER %q", cfg.StoreDriver)
 	}
+
 	if cfg.Environment == "production" {
 		if cfg.DatabaseURL == "" {
 			return Config{}, fmt.Errorf("DATABASE_URL is required in production")

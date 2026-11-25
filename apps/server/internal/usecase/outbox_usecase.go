@@ -21,8 +21,7 @@ const (
 	outboxMaxDelay    = time.Hour
 )
 
-// OutboxUseCase queues and leases outbox jobs. Complete and Fail only act while the worker still
-// holds the lease, so a stale worker cannot overwrite a job someone else reclaimed.
+// Complete and Fail only act while the worker holds the lease, so a stale worker cannot overwrite a reclaimed job.
 type OutboxUseCase struct {
 	DB               *gorm.DB
 	Log              *logrus.Logger
@@ -44,7 +43,6 @@ func prepareJob(job *model.OutboxJob) (*entity.OutboxJob, error) {
 	return &entity.OutboxJob{ID: job.ID, Kind: job.Kind, Payload: job.Payload}, nil
 }
 
-// Enqueue is idempotent by job id (own transaction).
 func (c *OutboxUseCase) Enqueue(ctx context.Context, job model.OutboxJob) error {
 	e, err := prepareJob(&job)
 	if err != nil {
@@ -58,8 +56,6 @@ func (c *OutboxUseCase) Enqueue(ctx context.Context, job model.OutboxJob) error 
 	return tx.Commit().Error
 }
 
-// EnqueueTx joins the caller's transaction, so the job exists exactly when the business write that
-// asked for it committed.
 func (c *OutboxUseCase) EnqueueTx(tx *gorm.DB, job model.OutboxJob) error {
 	e, err := prepareJob(&job)
 	if err != nil {
@@ -68,8 +64,7 @@ func (c *OutboxUseCase) EnqueueTx(tx *gorm.DB, job model.OutboxJob) error {
 	return c.OutboxRepository.Enqueue(tx, e)
 }
 
-// Claim commits the lease before any job runs, so a crash mid-job leaves a visible lease that
-// expires instead of an invisible rolled back one.
+// Lease commits before any job runs, so a crash leaves a visible lease that expires.
 func (c *OutboxUseCase) Claim(ctx context.Context, workerID string, limit int, lease time.Duration) ([]model.OutboxJob, error) {
 	tx := c.DB.WithContext(ctx).Begin()
 	defer tx.Rollback()
@@ -96,8 +91,6 @@ func (c *OutboxUseCase) Complete(ctx context.Context, jobID, workerID string) er
 	return tx.Commit().Error
 }
 
-// Fail schedules the next try with exponential backoff and jitter, or buries the job once attempts
-// are used up. attempts counts the try that just failed.
 func (c *OutboxUseCase) Fail(ctx context.Context, job model.OutboxJob, workerID, reason string, now time.Time) error {
 	tx := c.DB.WithContext(ctx).Begin()
 	defer tx.Rollback()
@@ -113,8 +106,6 @@ func (c *OutboxUseCase) Fail(ctx context.Context, job model.OutboxJob, workerID,
 	return tx.Commit().Error
 }
 
-// OutboxBackoff doubles from 30s up to 1h, plus up to 20% jitter so a batch of failures from one
-// outage does not retry in lockstep.
 func OutboxBackoff(attempts int) time.Duration {
 	d := outboxBaseDelay
 	for i := 1; i < attempts && d < outboxMaxDelay; i++ {

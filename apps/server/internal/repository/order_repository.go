@@ -9,15 +9,12 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// OrderRepository is the write side of customer orders. Every method runs in the
-// transaction the use case opened; none of them opens its own.
 type OrderRepository struct {
 	Repository[entity.Order]
 }
 
 func NewOrderRepository() *OrderRepository { return &OrderRepository{} }
 
-// LockOpenSession locks the newest non-closed shift. nil, nil when no shift is open.
 func (r *OrderRepository) LockOpenSession(tx *gorm.DB) (*entity.OperationalSession, error) {
 	var s entity.OperationalSession
 	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("status <> ?", "closed").
@@ -28,7 +25,6 @@ func (r *OrderRepository) LockOpenSession(tx *gorm.DB) (*entity.OperationalSessi
 	return &s, err
 }
 
-// LockCustomerSession locks the live guest session; ErrRecordNotFound when it is gone.
 func (r *OrderRepository) LockCustomerSession(tx *gorm.DB, id string) (*entity.CustomerSession, error) {
 	var s entity.CustomerSession
 	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
@@ -36,8 +32,6 @@ func (r *OrderRepository) LockCustomerSession(tx *gorm.DB, id string) (*entity.C
 	return &s, err
 }
 
-// ActiveUnpaidOrder: an unclaimed order past its checkout deadline no longer blocks a new
-// one (FR30); it is only marked expired when claimed, so the guard must not wait for that write.
 func (r *OrderRepository) ActiveUnpaidOrder(tx *gorm.DB, customerSessionID string) (string, error) {
 	var ids []string
 	err := tx.Model(&entity.Order{}).Where("customer_session_id = ?", customerSessionID).
@@ -51,7 +45,6 @@ func (r *OrderRepository) ActiveUnpaidOrder(tx *gorm.DB, customerSessionID strin
 	return ids[0], nil
 }
 
-// Existing finds this guest's order under the idempotency key; nil, nil when none.
 func (r *OrderRepository) Existing(tx *gorm.DB, orderID, customerSessionID string) (*entity.Order, error) {
 	var o entity.Order
 	err := tx.Where("id = ? AND customer_session_id = ?", orderID, customerSessionID).Take(&o).Error
@@ -70,7 +63,6 @@ func (r *OrderRepository) Menu(tx *gorm.DB, menuID string) (*entity.MenuItem, er
 	return &m, err
 }
 
-// Option finds an active option that belongs to an active group linked to the menu.
 func (r *OrderRepository) Option(tx *gorm.DB, menuID, optionID string) (*entity.MenuOptionPick, error) {
 	var picks []entity.MenuOptionPick
 	err := tx.Table("menu_options o").
@@ -84,7 +76,6 @@ func (r *OrderRepository) Option(tx *gorm.DB, menuID, optionID string) (*entity.
 	return &picks[0], nil
 }
 
-// GroupLimits lists the active option groups linked to the menu with their min/max.
 func (r *OrderRepository) GroupLimits(tx *gorm.DB, menuID string) ([]entity.OptionGroupLimit, error) {
 	var out []entity.OptionGroupLimit
 	err := tx.Table("option_groups g").Select("g.id, g.min_select, g.max_select").
@@ -93,15 +84,12 @@ func (r *OrderRepository) GroupLimits(tx *gorm.DB, menuID string) ([]entity.Opti
 	return out, err
 }
 
-// TakeawayFee reads the live fee. The row is shared with cash sales, so the
-// customer and cashier channels always charge the same amount.
 func (r *OrderRepository) TakeawayFee(tx *gorm.DB) (int64, error) {
 	var fee int64
 	err := tx.Table("cash_settings").Select("takeaway_fee_rp").Where("id = ?", true).Scan(&fee).Error
 	return fee, err
 }
 
-// NextCode draws the next printed order code from order_code_sequence.
 func (r *OrderRepository) NextCode(tx *gorm.DB) (string, error) {
 	var next int
 	// Raw: a sequence has no builder form.
@@ -117,7 +105,6 @@ func (r *OrderRepository) TableName(tx *gorm.DB, tableID string) (string, error)
 	return name, err
 }
 
-// Save inserts the order, its lines and their options.
 func (r *OrderRepository) Save(tx *gorm.DB, o *entity.Order, items []entity.OrderItem, options []entity.OrderItemOption) error {
 	if err := tx.Create(o).Error; err != nil {
 		return err
@@ -133,9 +120,6 @@ func (r *OrderRepository) Save(tx *gorm.DB, o *entity.Order, items []entity.Orde
 	return nil
 }
 
-// Publish appends the order's current state to change_log in the caller's
-// transaction, so a tablet pulling the feed sees exactly the writes that
-// committed. One statement bumps the position and logs it.
 func (r *OrderRepository) Publish(tx *gorm.DB, orderID string) error {
 	// Raw: data-modifying CTE feeding an insert-select with jsonb aggregation.
 	return tx.Exec(`with p as (update publication_state set position=position+1 where id=true returning position)

@@ -24,7 +24,7 @@ func outboxState(t *testing.T, id string) (string, int, string) {
 
 func newOutbox(t *testing.T) *usecase.OutboxUseCase {
 	t.Helper()
-	newApp(t) // truncates outbox_jobs, wires config.OutboxUseCase
+	newApp(t)
 	return config.OutboxUseCase
 }
 
@@ -40,7 +40,6 @@ func TestOutboxEnqueueIsIdempotentAndRollsBackWithCaller(t *testing.T) {
 	if n := count(t, `select count(*) from outbox_jobs`); n != 1 {
 		t.Fatalf("duplicate id enqueued %d rows", n)
 	}
-	// Business write fails after enqueue: the job must vanish with it.
 	tx := db.Begin()
 	if err := svc.EnqueueTx(tx, model.OutboxJob{ID: "o2", Kind: "k"}); err != nil {
 		t.Fatal(err)
@@ -49,6 +48,7 @@ func TestOutboxEnqueueIsIdempotentAndRollsBackWithCaller(t *testing.T) {
 	if n := count(t, `select count(*) from outbox_jobs where id='o2'`); n != 0 {
 		t.Fatal("job survived a rolled back transaction")
 	}
+
 	if st, _, _ := outboxState(t, "o1"); st != "pending" {
 		t.Fatal(st)
 	}
@@ -57,7 +57,6 @@ func TestOutboxEnqueueIsIdempotentAndRollsBackWithCaller(t *testing.T) {
 	}
 }
 
-// 20 workers racing for 50 jobs: every job is leased exactly once.
 func TestOutboxConcurrentClaimNeverDoubleLeases(t *testing.T) {
 	svc := newOutbox(t)
 	ctx := context.Background()
@@ -77,6 +76,7 @@ func TestOutboxConcurrentClaimNeverDoubleLeases(t *testing.T) {
 				jobs, err := svc.Claim(ctx, fmt.Sprintf("w%d", w), 3, time.Minute)
 				if err != nil {
 					t.Error(err)
+
 					return
 				}
 				if len(jobs) == 0 {
@@ -94,6 +94,7 @@ func TestOutboxConcurrentClaimNeverDoubleLeases(t *testing.T) {
 	if len(seen) != 50 {
 		t.Fatalf("claimed %d of 50", len(seen))
 	}
+
 	for id, n := range seen {
 		if n != 1 {
 			t.Fatalf("%s leased %d times", id, n)
@@ -101,8 +102,6 @@ func TestOutboxConcurrentClaimNeverDoubleLeases(t *testing.T) {
 	}
 }
 
-// Restart: a worker dies holding a lease. After expiry another worker takes over; the dead worker's
-// late result must not overwrite the new owner's.
 func TestOutboxLeaseExpiryReclaimAndStaleWorker(t *testing.T) {
 	svc := newOutbox(t)
 	ctx := context.Background()
@@ -122,6 +121,7 @@ func TestOutboxLeaseExpiryReclaimAndStaleWorker(t *testing.T) {
 	if err := svc.Complete(ctx, "l1", "dead"); err != nil {
 		t.Fatal(err)
 	}
+
 	if st, _, by := outboxState(t, "l1"); st != "running" || by != "other" {
 		t.Fatalf("stale worker overwrote: %s %s", st, by)
 	}
@@ -151,6 +151,7 @@ func TestOutboxFailBacksOffThenBuriesAfterMaxAttempts(t *testing.T) {
 			if st != "retry" || wait < 20 {
 				t.Fatalf("attempt %d: %s wait=%.0fs, must back off", attempt, st, wait)
 			}
+
 			if again, _ := svc.Claim(ctx, "w", 1, time.Minute); len(again) != 0 {
 				t.Fatal("retry claimed before its backoff passed")
 			}

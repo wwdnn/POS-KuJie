@@ -22,7 +22,6 @@ func NewSettingsUseCase(db *gorm.DB, logger *logrus.Logger, validate *validator.
 	return &SettingsUseCase{DB: db, Log: logger, Validate: validate, SettingsRepository: r}
 }
 
-// Current never locks: the customer status poll calls it.
 func (c *SettingsUseCase) Current(ctx context.Context) (entity.RoundingSettings, error) {
 	s, err := c.SettingsRepository.Read(c.DB.WithContext(ctx))
 	if err != nil {
@@ -32,8 +31,7 @@ func (c *SettingsUseCase) Current(ctx context.Context) (entity.RoundingSettings,
 	return s, nil
 }
 
-// UpdateTx bumps the revision under a row lock so two admins editing at once cannot both
-// believe they wrote the latest configuration. Runs in the caller's transaction.
+// Row lock on the revision so two admins editing at once cannot both think they wrote the latest.
 func (c *SettingsUseCase) UpdateTx(tx *gorm.DB, requested entity.RoundingSettings) (entity.RoundingSettings, error) {
 	if (requested.Mode == "none") != (requested.MultipleRp == 0) || requested.MultipleRp < 0 || requested.TakeawayFeeRp < 0 {
 		return requested, model.ErrInvalidSettings
@@ -51,7 +49,6 @@ func (c *SettingsUseCase) UpdateTx(tx *gorm.DB, requested entity.RoundingSetting
 	return requested, c.SettingsRepository.Save(tx, requested)
 }
 
-// Update is the direct PUT /staff/settings path (no action ledger).
 func (c *SettingsUseCase) Update(ctx context.Context, requested entity.RoundingSettings) (entity.RoundingSettings, error) {
 	tx := c.DB.WithContext(ctx).Begin()
 	defer tx.Rollback()

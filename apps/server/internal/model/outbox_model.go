@@ -5,12 +5,10 @@ import (
 	"errors"
 )
 
-// AlertJobKind is the outbox kind the worker sends to Telegram.
 const AlertJobKind = "telegram.alert"
 
 var ErrInvalidOutboxJob = errors.New("outbox job needs id and kind")
 
-// OutboxJob is a leased job handed to the worker.
 type OutboxJob struct {
 	ID       string
 	Kind     string

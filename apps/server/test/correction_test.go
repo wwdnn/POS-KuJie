@@ -21,7 +21,6 @@ func paidSale(t *testing.T) (app *fiber.App, admin, cashier string) {
 	return
 }
 
-// lama: TestMarkPaymentNotFoundKeepsOrderAliveWithAccessWindow + TestMarkPaymentNotFoundRefusesOrderNotUnderReview
 func TestMarkNotFoundKeepsOrderAliveAndRefusesOtherStates(t *testing.T) {
 	app, _, cashier := cashApp(t)
 	s := openT1(t, app)
@@ -31,10 +30,10 @@ func TestMarkNotFoundKeepsOrderAliveAndRefusesOtherStates(t *testing.T) {
 	if code != 200 || !strings.Contains(b, `"payment_status":"not_found"`) || strings.Contains(b, `"order_status":"cancelled"`) || !strings.Contains(b, `"version":3`) && !strings.Contains(b, `"version":2`) {
 		t.Fatalf("mark = %d %s", code, b)
 	}
+
 	if n := count(t, `select count(*) from orders where id='o1' and access_until > now() + interval '4 hours'`); n != 1 {
 		t.Fatal("guest lost the window to show proof")
 	}
-	// a paid (queued) order is not under review
 	act(t, app, cashier, "a1", "order.create_qris_sale", qrisSale("q1", qrisSaleTotal, "A"))
 	verifyQRIS(t, app, cashier, "q1", "BANK-1", 0, 200)
 	if code, _ := do(t, app, "POST", "/api/v1/staff/orders/q1/mark-not-found", cashier, ""); code != 409 {
@@ -45,7 +44,6 @@ func TestMarkNotFoundKeepsOrderAliveAndRefusesOtherStates(t *testing.T) {
 	}
 }
 
-// lama: TestCancelRequiresPaymentMarkedNotFoundAndAReason
 func TestCancelRequiresMarkedNotFoundAndAReason(t *testing.T) {
 	app, _, cashier := cashApp(t)
 	s := openT1(t, app)
@@ -61,13 +59,13 @@ func TestCancelRequiresMarkedNotFoundAndAReason(t *testing.T) {
 	if code, _ := cancel(`{"reason":""}`); code != 400 {
 		t.Fatalf("cancel without reason = %d", code)
 	}
+
 	if code, b := cancel(`{"reason":"tamu pergi"}`); code != 200 || !strings.Contains(b, `"order_status":"cancelled"`) || !strings.Contains(b, "tamu pergi") {
 		t.Fatalf("cancel = %d %s", code, b)
 	}
 	if n := count(t, `select count(*) from orders where id='o1' and cancel_reason='tamu pergi'`); n != 1 {
 		t.Fatal("cancel reason not stored")
 	}
-	// bug lama: cancel kedua mengembalikan 200 dan menimpa alasan; sekarang 409 dan alasan pertama tetap
 	if code, _ := cancel(`{"reason":"alasan lain"}`); code != 409 {
 		t.Fatalf("second cancel = %d", code)
 	}
@@ -79,7 +77,6 @@ func TestCancelRequiresMarkedNotFoundAndAReason(t *testing.T) {
 	}
 }
 
-// lama: TestCorrectionAdminOnly + TestCheaperReplacementCreatesTheRefundItOwes
 func TestCorrectionAdminOnlyAndCheaperReplacementCreatesRefund(t *testing.T) {
 	app, admin, cashier := paidSale(t)
 	body := `{"reason":"item habis","kind":"item_replacement_cheaper","amount_rp":5000}`
@@ -92,6 +89,7 @@ func TestCorrectionAdminOnlyAndCheaperReplacementCreatesRefund(t *testing.T) {
 	if n := count(t, `select count(*) from refunds where order_id='q1' and amount_rp=5000 and status='pending_return'`); n != 1 {
 		t.Fatal("refund the correction owes is missing")
 	}
+
 	if n := count(t, `select count(*) from order_corrections c join refunds r on r.id=c.refund_id where c.order_id='q1'`); n != 1 {
 		t.Fatal("correction not linked to its refund")
 	}
@@ -103,7 +101,6 @@ func TestCorrectionAdminOnlyAndCheaperReplacementCreatesRefund(t *testing.T) {
 	}
 }
 
-// lama: TestCorrectionRejectsBadShapesAndUnpaidOrders + TestPricierReplacementRejectsUnpaidOrder
 func TestCorrectionRejectsBadShapesAndUnpaidOrders(t *testing.T) {
 	app, admin, _ := paidSale(t)
 	for name, body := range map[string]string{
@@ -116,7 +113,8 @@ func TestCorrectionRejectsBadShapesAndUnpaidOrders(t *testing.T) {
 			t.Errorf("%s = %d %s", name, code, b)
 		}
 	}
-	act(t, app, admin, "a2", "order.create_qris_sale", qrisSale("q2", qrisSaleTotal, "B")) // unpaid
+	act(t, app, admin, "a2", "order.create_qris_sale", qrisSale("q2", qrisSaleTotal, "B"))
+
 	for _, kind := range []string{"note", "item_replacement_pricier"} {
 		amount := 0
 		if kind != "note" {
@@ -134,7 +132,6 @@ func TestCorrectionRejectsBadShapesAndUnpaidOrders(t *testing.T) {
 	}
 }
 
-// lama: TestPricierReplacementBillsDifferenceOnSameOrder (FR52)
 func TestPricierReplacementBillsDifferenceOnSameOrder(t *testing.T) {
 	app, admin, cashier := paidSale(t)
 	var queue int
@@ -145,10 +142,10 @@ func TestPricierReplacementBillsDifferenceOnSameOrder(t *testing.T) {
 	if n := count(t, fmt.Sprintf(`select count(*) from orders where id='q1' and order_status='queued' and payment_status='partial' and total_rp=%d and remaining_due_rp=4000 and queue_number=%d`, qrisSaleTotal+4000, queue)); n != 1 {
 		t.Fatal("difference not billed on the same order")
 	}
+
 	if n := count(t, `select count(*) from refunds where order_id='q1'`); n != 0 {
 		t.Fatal("pricier replacement created a refund")
 	}
-	// the kitchen finishes first; the order is not complete while the difference is unpaid
 	exec(t, `update work_requirements set completed_quantity=required_quantity, delivered_quantity=required_quantity where order_id='q1'`)
 	if code, b := act(t, app, cashier, "pay-diff", "payment.record_cash", `{"order_id":"q1","cash_tendered_rp":4000}`); code != 200 {
 		t.Fatalf("pay difference = %d %s", code, b)
@@ -159,7 +156,6 @@ func TestPricierReplacementBillsDifferenceOnSameOrder(t *testing.T) {
 	}
 }
 
-// lama: TestConcurrentCorrectionsNeverRefundMoreThanPaid
 func TestConcurrentCorrectionsNeverRefundMoreThanPaid(t *testing.T) {
 	app, admin, _ := paidSale(t)
 	const body = `{"reason":"item habis","kind":"item_replacement_cheaper","amount_rp":13000}`
@@ -168,6 +164,7 @@ func TestConcurrentCorrectionsNeverRefundMoreThanPaid(t *testing.T) {
 		go func() { c, _ := correct(t, app, admin, "q1", body); codes <- c }()
 	}
 	created, conflict := 0, 0
+
 	for i := 0; i < 8; i++ {
 		switch c := <-codes; c {
 		case 201:

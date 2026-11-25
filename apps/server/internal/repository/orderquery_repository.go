@@ -8,12 +8,10 @@ import (
 	"gorm.io/gorm"
 )
 
-// OrderQueryRepository is the read side: no locks, no writes.
 type OrderQueryRepository struct{}
 
 func NewOrderQueryRepository() *OrderQueryRepository { return &OrderQueryRepository{} }
 
-// ErrOrderNotFound is the one not-found answer of this repository.
 var ErrOrderNotFound = errors.New("order not found")
 
 func (r *OrderQueryRepository) one(tx *gorm.DB, where string, arg any) (*entity.Order, error) {
@@ -33,8 +31,6 @@ func (r *OrderQueryRepository) OrderByCode(tx *gorm.DB, code string) (*entity.Or
 	return r.one(tx, "code = ?", code)
 }
 
-// ByStatus: queued work is served oldest first; orders without a queue number
-// (not yet paid) sort last so the kitchen never starts on unpaid food.
 func (r *OrderQueryRepository) ByStatus(tx *gorm.DB, status string) ([]entity.Order, error) {
 	out := []entity.Order{}
 	err := tx.Where("order_status = ?", status).Order("queue_number ASC NULLS LAST, code").Find(&out).Error
@@ -99,9 +95,6 @@ func (r *OrderQueryRepository) Requirements(tx *gorm.DB, orderID string) ([]enti
 	return out, err
 }
 
-// Transactions pages paid orders on (created_at desc, id). Search is a position()
-// test, not LIKE, so a typed % or _ stays literal.
-// ponytail: scans orders by created_at; add a partial index on paid orders if one venue's table ever makes this slow.
 func (r *OrderQueryRepository) Transactions(tx *gorm.DB, filter model.TransactionFilter, after *model.Cursor, limit int) ([]entity.TransactionRow, error) {
 	q := tx.Table("orders o").Select(`o.id AS order_id, o.code AS code, coalesce(o.table_name_snapshot,'') AS table_name, o.customer_label AS customer_label,
 		coalesce(o.queue_number,0) AS queue_number, o.service_type AS service_type, o.order_status AS order_status,
@@ -124,7 +117,6 @@ func (r *OrderQueryRepository) Transactions(tx *gorm.DB, filter model.Transactio
 	return out, err
 }
 
-// PaperNumberUsed reports whether the code is taken in the open shift (same key as the unique index).
 func (r *OrderQueryRepository) PaperNumberUsed(tx *gorm.DB, code string) (bool, error) {
 	var ids []string
 	err := tx.Table("emergency_notes e").
@@ -134,7 +126,6 @@ func (r *OrderQueryRepository) PaperNumberUsed(tx *gorm.DB, code string) (bool, 
 	return len(ids) > 0, err
 }
 
-// Unsettled lists what still blocks closing: orders whose money has not settled.
 func (r *OrderQueryRepository) Unsettled(tx *gorm.DB, sessionID string) ([]entity.Order, error) {
 	out := []entity.Order{}
 	err := tx.Where(`operational_session_id = ? and (order_status in ('awaiting_verification','awaiting_kitchen')
@@ -143,7 +134,6 @@ func (r *OrderQueryRepository) Unsettled(tx *gorm.DB, sessionID string) ([]entit
 	return out, err
 }
 
-// UntakenReserves lists paid reserves that closing must decide on.
 func (r *OrderQueryRepository) UntakenReserves(tx *gorm.DB, sessionID string) ([]entity.Order, error) {
 	out := []entity.Order{}
 	err := tx.Where("operational_session_id = ? and order_status='reserve_paid'", sessionID).Order("code").Find(&out).Error

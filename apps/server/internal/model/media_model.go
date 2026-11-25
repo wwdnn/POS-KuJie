@@ -12,7 +12,6 @@ const (
 	MediaThumb = "thumb"
 	MediaCard  = "card"
 
-	// MaxMediaBytes is the upload limit from tech-spec section 8.
 	MaxMediaBytes = 2 << 20
 
 	// A detached photo stays recoverable for a week; an upload nobody attached is junk after a day.
@@ -26,16 +25,13 @@ var (
 	ErrMediaNotFound    = errors.New("media not found")
 )
 
-// MediaURL is the immutable address of one variant (content hash id: cacheable forever).
 func MediaURL(id, variant string) string { return "/media/" + id + "/" + variant + ".jpg" }
 
-// PreparedMedia is a validated, re-encoded upload held in memory.
 type PreparedMedia struct {
 	Object   entity.MediaObjectView
 	Variants map[string][]byte
 }
 
-// MediaFiles is the gateway boundary (disk).
 type MediaFiles interface {
 	Prepare(io.Reader) (PreparedMedia, error)
 	Write(PreparedMedia) error
@@ -58,5 +54,4 @@ func ProblemMediaUnsupported() *Problem {
 	return NewProblem(415, "MEDIA_UNSUPPORTED", "Format tidak didukung", "Gunakan JPEG, PNG, atau WebP yang valid.")
 }
 
-// MaxMultipartBytes is the body cap of an upload route: the photo plus multipart framing.
 const MaxMultipartBytes = MaxMediaBytes + 64<<10

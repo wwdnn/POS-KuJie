@@ -1072,3 +1072,9 @@ Perbedaan perilaku yang disadari:
 Pembersihan: `ops/ubuntu/build-release.sh` memakai `cmd/web` dan `config.Build`, `.build-new.sh` dihapus, `apps/web/e2e/run.sh` ke `cmd/web`, `.gitignore`, README server, checker arsitektur (aturan `domain` dihapus, `entity` ikut larang `net/http` dan `database/sql`), `HANDOFF.md`, `tech-spec`.
 
 Belum: deploy staging rilis baru permanen (staging masih `v0.9.0-stg5`), `LiveServerTest` Android, SSE di balik nginx, `PRINT_AUDIT_ENABLED=false`.
+
+## T111. Kerapian kode backend
+
+Hanya komentar dan whitespace berubah. Bukti: AST 190 berkas `.go` sama dengan sebelum (`checked=190 changed=0`), `gofmt -l` kosong, `go vet` dan `go build` bersih, `go test -race -p 1 ./...` 252 PASS, 1 SKIP, 0 FAIL (sama seperti sebelum), `make lint` hijau.
+
+Komentar: 5% menjadi 0,99% baris non-kosong. Blok tanpa baris kosong terpanjang: 136 menjadi 29 (satu struct literal wiring di `internal/config/app.go`, tidak ada batas logis). Cek otomatis ditambahkan di `scripts/architecture_check.py` agar tidak kambuh (rasio komentar per berkas, blok maksimum 40 baris).

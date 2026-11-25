@@ -18,10 +18,6 @@ import (
 	"github.com/thekujie/server/internal/backup"
 )
 
-// Group 2 of the old httpapi tests (T109 B2) whose asserts had no equivalent in test/.
-// Fixture: qaGate (table T1, C1, WG1, M1 = 22000, open shift "qa-gate") or orderApp (m1 = 25000, shift s1).
-
-// lama: TestQRISSaleCustomerLabelValidation
 func TestQRISSaleCustomerLabelTable(t *testing.T) {
 	app, _, cashier := qaGate(t)
 	for name, tc := range map[string]struct {
@@ -41,6 +37,7 @@ func TestQRISSaleCustomerLabelTable(t *testing.T) {
 		"emoji 60":   {strings.Repeat("🙂", 60), 200},
 	} {
 		p := qaSale("q-" + strings.ReplaceAll(name, " ", ""))
+
 		if tc.label == nil {
 			delete(p, "customer_label")
 		} else {
@@ -60,7 +57,6 @@ func TestQRISSaleCustomerLabelTable(t *testing.T) {
 	}
 }
 
-// lama: TestCashSaleCustomerLabelStoredSearchedAndLegacyFallback
 func TestCashSaleLabelSearchAndLegacyMissingFlag(t *testing.T) {
 	app, _, cashier := qaGate(t)
 	sale := func(id, label string) string {
@@ -75,12 +71,13 @@ func TestCashSaleLabelSearchAndLegacyMissingFlag(t *testing.T) {
 	if o := sale("new1", "Budi Santoso"); o != "accepted" {
 		t.Fatalf("new1 = %s", o)
 	}
-	if o := sale("old1", ""); o != "accepted" { // outbox lama tanpa field: tidak ditolak
+	if o := sale("old1", ""); o != "accepted" {
 		t.Fatalf("legacy = %s", o)
 	}
 	if o := sale("bad1", strings.Repeat("x", 61)); o != "rejected" {
 		t.Fatalf("61 chars = %s", o)
 	}
+
 	for q, want := range map[string]int{"budi": 1, "SANTOSO": 1, "nobody": 0} {
 		_, b := do(t, app, "GET", "/api/v1/staff/transactions?q="+q, cashier, "")
 		if n := len(dataOf(t, b)["items"].([]any)); n != want {
@@ -102,7 +99,6 @@ func TestCashSaleLabelSearchAndLegacyMissingFlag(t *testing.T) {
 	}
 }
 
-// lama: TestQRISSaleRejectsStalePriceClosedShiftAndBadInput
 func TestQRISSaleRejectsNotesOptionSoldOutAndStoppedOrders(t *testing.T) {
 	app, admin, cashier := qaGate(t)
 	line := func(id string, total int, item map[string]any) map[string]any {
@@ -123,6 +119,7 @@ func TestQRISSaleRejectsNotesOptionSoldOutAndStoppedOrders(t *testing.T) {
 			tc.p["accepted_total_rp"] = qaTotal - 1000
 			tc.want = 409
 		}
+
 		if code, body := act1(t, app, cashier, "order.create_qris_sale", tc.p); code != tc.want {
 			t.Errorf("%s = %d %s, want %d", name, code, body, tc.want)
 		}
@@ -144,7 +141,6 @@ func TestQRISSaleRejectsNotesOptionSoldOutAndStoppedOrders(t *testing.T) {
 	}
 }
 
-// webOrderClaim places and claims one guest order; it returns an error instead of failing from a goroutine.
 func webOrderClaim(t *testing.T, app *fiber.App, table, id string) error {
 	s, res := openCustomer(t, app, fmt.Sprintf(`{"table_id":%q}`, table))
 	if res.StatusCode != 200 || s.cookie == nil {
@@ -160,7 +156,6 @@ func webOrderClaim(t *testing.T, app *fiber.App, table, id string) error {
 	return nil
 }
 
-// lama: TestLoad50OrdersIn2Seconds (same 2 s budget, one table and one guest per order)
 func TestLoad50OrdersIn2Seconds(t *testing.T) {
 	app, _, cashier := qaGate(t)
 	for i := 0; i < 50; i++ {
@@ -181,6 +176,7 @@ func TestLoad50OrdersIn2Seconds(t *testing.T) {
 	if elapsed > 2*time.Second {
 		t.Fatalf("50 pesanan + claim: %v > 2s", elapsed)
 	}
+
 	t.Logf("50 pesanan + claim selesai dalam %v", elapsed)
 
 	_, body := do(t, app, "GET", "/api/v1/staff/orders?status=awaiting_verification", cashier, "")
@@ -189,7 +185,6 @@ func TestLoad50OrdersIn2Seconds(t *testing.T) {
 	}
 }
 
-// lama: TestLoad100SyncIn30Seconds (same 30 s budget)
 func TestLoad100SyncIn30Seconds(t *testing.T) {
 	app, admin, _ := qaGate(t)
 	if err := webOrderClaim(t, app, "T1", "ls1"); err != nil {
@@ -217,8 +212,6 @@ func TestLoad100SyncIn30Seconds(t *testing.T) {
 	t.Logf("100 sync selesai dalam %v", elapsed)
 }
 
-// lama: TestLoadOrdersAndStaffActionsTogether (same 10 s deadlock guard, 5 s budget, gapless feed)
-// NFR: order writes take the publication lock last while staff actions take it first.
 func TestLoadOrdersAndStaffActionsTogether(t *testing.T) {
 	app, admin, _ := qaGate(t)
 	for i := 0; i < 30; i++ {
@@ -227,6 +220,7 @@ func TestLoadOrdersAndStaffActionsTogether(t *testing.T) {
 	start := time.Now()
 	errs := make(chan error, 60)
 	done := make(chan struct{})
+
 	go func() {
 		gate(60, func(i int) {
 			if i%2 == 0 {
@@ -247,6 +241,7 @@ func TestLoadOrdersAndStaffActionsTogether(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("deadlock: order dan aksi staff berbarengan tidak selesai dalam 10 detik")
 	}
+
 	close(errs)
 	for e := range errs {
 		t.Error(e)
@@ -255,7 +250,6 @@ func TestLoadOrdersAndStaffActionsTogether(t *testing.T) {
 		t.Fatalf("60 operasi campur: %v > 5s", elapsed)
 	}
 
-	// The feed must be gapless and carry both kinds of change.
 	seen, last, cursor := map[string]int{}, int64(0), ""
 	for {
 		path := "/api/v1/sync/changes?limit=100"
@@ -276,6 +270,7 @@ func TestLoadOrdersAndStaffActionsTogether(t *testing.T) {
 			}
 			seen[fmt.Sprint(m["entity_type"])]++
 		}
+
 		if more, _ := page["has_more"].(bool); !more {
 			break
 		}
@@ -287,7 +282,6 @@ func TestLoadOrdersAndStaffActionsTogether(t *testing.T) {
 	t.Logf("60 operasi campur selesai dalam %v, feed %v", time.Since(start), seen)
 }
 
-// lama: TestSoakOrderCycleKeepsInvariants
 func TestSoakOrderCycleKeepsInvariants(t *testing.T) {
 	raw := os.Getenv("SOAK_DURATION")
 	if raw == "" {
@@ -325,6 +319,7 @@ func TestSoakOrderCycleKeepsInvariants(t *testing.T) {
 		}
 	})
 	t.Logf("soak %v: %d siklus, %d gagal", duration, done.Load(), failed.Load())
+
 	if failed.Load() != 0 {
 		t.Errorf("%d siklus gagal", failed.Load())
 	}
@@ -357,7 +352,6 @@ func TestSoakOrderCycleKeepsInvariants(t *testing.T) {
 	}
 }
 
-// lama: TestCustomerPaymentInstructionsFromConfig
 func TestCustomerPaymentInstructionsFromEnvConfig(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "qris.png")
 	if err := os.WriteFile(file, pngHeader, 0o600); err != nil {
@@ -376,10 +370,10 @@ func TestCustomerPaymentInstructionsFromEnvConfig(t *testing.T) {
 		t.Fatalf("payload: %s", b)
 	}
 	c, ct, img := guestGet(t, app, qrisImagePath)
+
 	if c != 200 || ct != "image/png" || string(img) != string(pngHeader) {
 		t.Fatalf("image: %d %q", c, ct)
 	}
-	// detail and submission lookup carry the same instructions
 	for _, path := range []string{"/api/v1/customer/orders/pay-1", "/api/v1/customer/submissions/pay-1"} {
 		if code, r := guest(t, app, s, "GET", path, "", ""); code != 200 || !strings.Contains(r, `"merchant_name":"The Kujie"`) {
 			t.Fatalf("%s lacks instructions: %d %s", path, code, r)
@@ -387,7 +381,6 @@ func TestCustomerPaymentInstructionsFromEnvConfig(t *testing.T) {
 	}
 }
 
-// lama: TestCustomerPaymentWithoutQRISConfigIsExplicit
 func TestCustomerPaymentWithoutQRISConfigIsExplicit(t *testing.T) {
 	t.Setenv("QRIS_MERCHANT_NAME", "")
 	t.Setenv("QRIS_IMAGE_FILE", "")
@@ -395,7 +388,6 @@ func TestCustomerPaymentWithoutQRISConfigIsExplicit(t *testing.T) {
 	if code, _, _ := guestGet(t, app, qrisImagePath); code != 404 {
 		t.Fatalf("image without config: %d", code)
 	}
-	// ponytail: the old unit check loadQRIS(missing file) == nil is asserted through HTTP: a missing file disables QRIS.
 	t.Setenv("QRIS_MERCHANT_NAME", "x")
 	t.Setenv("QRIS_IMAGE_FILE", filepath.Join(t.TempDir(), "missing.png"))
 	app, _, cashier := qaApp(t)
@@ -407,7 +399,6 @@ func TestCustomerPaymentWithoutQRISConfigIsExplicit(t *testing.T) {
 	}
 }
 
-// lama: TestCustomerOrderAndVerifyE2E (m1 25000 + option large 3000 = 28000)
 func TestCustomerOrderOptionReplayVerifyAndVerifyByCode(t *testing.T) {
 	app := orderApp(t)
 	cashier := login(t, app, "cashier")
@@ -418,7 +409,7 @@ func TestCustomerOrderOptionReplayVerifyAndVerifyByCode(t *testing.T) {
 	if code, b := guest(t, app, s, "POST", "/api/v1/customer/orders", "ord-1", ord("ord-1", total, opt)); code != 201 {
 		t.Fatalf("create order: %d %s", code, b)
 	}
-	if code, b := guest(t, app, s, "POST", "/api/v1/customer/orders", "ord-1", ord("ord-1", total, opt)); code != 200 { // a retry is not a second creation
+	if code, b := guest(t, app, s, "POST", "/api/v1/customer/orders", "ord-1", ord("ord-1", total, opt)); code != 200 {
 		t.Fatalf("idempotent replay: %d %s", code, b)
 	}
 	if code, b := guest(t, app, s, "POST", "/api/v1/customer/orders", "ord-2", ord("ord-2", menuPrice, "")); code != 409 {
@@ -428,6 +419,7 @@ func TestCustomerOrderOptionReplayVerifyAndVerifyByCode(t *testing.T) {
 		t.Fatalf("claim: %d %s", code, b)
 	}
 	code, b := do(t, app, "POST", "/api/v1/staff/orders/ord-1/verify-qris", cashier, fmt.Sprintf(`{"provider_reference":"QRIS-001","amount_rp":%d}`, total))
+
 	if code != 200 {
 		t.Fatalf("verify: %d %s", code, b)
 	}
@@ -440,7 +432,6 @@ func TestCustomerOrderOptionReplayVerifyAndVerifyByCode(t *testing.T) {
 	if code, _ := do(t, app, "POST", "/api/v1/staff/orders/ord-x/verify-qris", cashier, `{"provider_reference":"QRIS-002","amount_rp":1000}`); code != 404 {
 		t.Fatalf("unknown order: %d", code)
 	}
-	// verification by order code (kasir types P-xxxx), not only id
 	code, b = guest(t, app, s, "POST", "/api/v1/customer/orders", "ord-code", ord("ord-code", total, opt))
 	if code != 201 {
 		t.Fatalf("order2: %d %s", code, b)
@@ -449,13 +440,13 @@ func TestCustomerOrderOptionReplayVerifyAndVerifyByCode(t *testing.T) {
 		t.Fatalf("claim2: %d %s", code, b)
 	}
 	oc, _ := dataOf(t, b)["order_code"].(string)
+
 	_ = oc
 	if code, b := do(t, app, "POST", "/api/v1/staff/orders/"+orderCode(t, "ord-code")+"/verify-qris", cashier, fmt.Sprintf(`{"provider_reference":"QRIS-CODE","amount_rp":%d}`, total)); code != 200 {
 		t.Fatalf("verify by code: %d %s", code, b)
 	}
 }
 
-// lama: TestTakeawayFeeAndPartialThenFull (menu 20000 + fee 2000 = 22000)
 func TestTakeawayFeePartialThenFullPayment(t *testing.T) {
 	app := orderApp(t)
 	cashier := login(t, app, "cashier")
@@ -476,6 +467,7 @@ func TestTakeawayFeePartialThenFullPayment(t *testing.T) {
 		o, _ := dataOf(t, b)["order"].(map[string]any)
 		return code, o
 	}
+
 	_, o := verify("QRIS-A", 10000)
 	if q, _ := o["queue_number"].(float64); o["payment_status"] != "partial" || o["remaining_due_rp"] != float64(12000) || q != 0 {
 		t.Fatalf("partial: %v", o)
@@ -486,7 +478,6 @@ func TestTakeawayFeePartialThenFullPayment(t *testing.T) {
 	}
 }
 
-// lama: TestServiceStatusWhenNoOpenSession
 func TestServiceStatusReadableWhenNoOpenSession(t *testing.T) {
 	app := newApp(t)
 	if code, b := do(t, app, "GET", "/api/v1/customer/service-status", "", ""); code != 200 || !strings.Contains(b, `"ordering_open":false`) {
@@ -494,7 +485,6 @@ func TestServiceStatusReadableWhenNoOpenSession(t *testing.T) {
 	}
 }
 
-// lockedBuf is a log sink safe for background goroutines.
 type lockedBuf struct {
 	mu sync.Mutex
 	b  strings.Builder
@@ -522,7 +512,6 @@ func (h sinkHook) Fire(e *logrus.Entry) error {
 	return err
 }
 
-// lama: TestLogsRedactCredentialsAndTokens (hook and output on the app logger, trace level: nothing may leak)
 func TestLogsRedactCredentialsAndTokens(t *testing.T) {
 	app := newApp(t)
 	var buf lockedBuf
@@ -543,7 +532,6 @@ func TestLogsRedactCredentialsAndTokens(t *testing.T) {
 	}
 }
 
-// lama: TestWorkRules (conflict before queue, over-production, produce then deliver completes the order)
 func TestWorkRulesThroughSyncPush(t *testing.T) {
 	app := orderApp(t)
 	cashier := login(t, app, "cashier")
@@ -554,7 +542,6 @@ func TestWorkRulesThroughSyncPush(t *testing.T) {
 	prod := func(id string, delta, version int) string {
 		return fmt.Sprintf(`{"order_id":"w1","group_id":"bar","quantity_delta":%d,"expected_version":%d}`, delta, version)
 	}
-	// not queued yet -> production conflict
 	if out, _ := push(t, app, cashier, pushAction{ID: "p0", Type: "work.record_production", Payload: prod("p0", 1, 1)}); out["p0"] != "conflict" {
 		t.Fatalf("production before queue = %s", out["p0"])
 	}
@@ -562,11 +549,10 @@ func TestWorkRulesThroughSyncPush(t *testing.T) {
 		t.Fatalf("claim = %d %s", code, b)
 	}
 	verifyQRIS(t, app, cashier, "w1", "ref-2", 0, 200)
-	// over-produce rejected
 	if out, codes := push(t, app, cashier, pushAction{ID: "p1", Type: "work.record_production", Payload: prod("p1", 5, 1)}); out["p1"] != "conflict" || codes["p1"] != "VERSION_CONFLICT" {
 		t.Fatalf("overproduce = %s %s", out["p1"], codes["p1"])
 	}
-	// produce 2, deliver, order completes
+
 	push(t, app, cashier, pushAction{ID: "p2", Type: "work.record_production", Payload: prod("p2", 2, 1)})
 	if status, _, _ := orderRow(t, "w1"); status != "queued" {
 		t.Fatalf("status after production = %s", status)
@@ -577,7 +563,6 @@ func TestWorkRulesThroughSyncPush(t *testing.T) {
 	}
 }
 
-// lama: TestMenuRejectsInvalidCatalogConfiguration
 func TestMenuRejectsInvalidCatalogConfiguration(t *testing.T) {
 	app, admin, cashier := qaApp(t)
 	base := func(mut func(map[string]any)) map[string]any {
@@ -585,6 +570,7 @@ func TestMenuRejectsInvalidCatalogConfiguration(t *testing.T) {
 		mut(p)
 		return p
 	}
+
 	for name, p := range map[string]map[string]any{
 		"unknown media":    base(func(p map[string]any) { p["media_id"] = strings.Repeat("a", 64) }),
 		"malformed media":  base(func(p map[string]any) { p["media_id"] = "../../etc/passwd" }),
@@ -605,12 +591,12 @@ func TestMenuRejectsInvalidCatalogConfiguration(t *testing.T) {
 	if code, _ := act1(t, app, admin, "catalog.upsert_option_group", map[string]any{"group_id": "G", "name": "", "min": 0, "max": 1, "version": 0}); code != 400 {
 		t.Errorf("nameless option group = %d", code)
 	}
+
 	if code, _ := act1(t, app, admin, "catalog.upsert_category", map[string]any{"category_id": "CZ", "name": "Z", "display_order": -2, "active": true}); code != 400 {
 		t.Errorf("negative category order = %d", code)
 	}
 }
 
-// lama: TestStaleMenuEditIsAConflictAndKeepsNewerPrice
 func TestStaleMenuEditIsAConflictAndKeepsNewerPrice(t *testing.T) {
 	app, admin, _ := qaApp(t)
 	edit := func(price, version int) int {
@@ -628,7 +614,6 @@ func TestStaleMenuEditIsAConflictAndKeepsNewerPrice(t *testing.T) {
 	}
 }
 
-// lama: TestCashSaleShortTenderRejected (outcome "rejected" through sync push)
 func TestCashSaleShortTenderIsRejectedOutcome(t *testing.T) {
 	app := orderApp(t)
 	cashier := login(t, app, "cashier")
@@ -642,7 +627,6 @@ func TestCashSaleShortTenderIsRejectedOutcome(t *testing.T) {
 	}
 }
 
-// lama: TestDataset10000OrdersReadsAndClosingWithinBudget (same 200 ms p95 / 5 s budgets, seed through SQL like the old test)
 func TestDataset10000OrdersReadsAndClosingWithinBudget(t *testing.T) {
 	const (
 		datasetOrders   = 10000
@@ -652,9 +636,9 @@ func TestDataset10000OrdersReadsAndClosingWithinBudget(t *testing.T) {
 		datasetCustomer = "ds-customer"
 	)
 	app, admin, cashier := qaGate(t)
+
 	for _, q := range []string{
 		`insert into customer_sessions(id,table_id,token_hash,expires_at) values('` + datasetCustomer + `','T1','\x00d5',now()+interval '1 day')`,
-		// 9.700 finished, 200 queued, 100 waiting for verification; one queue number per queued order.
 		`insert into orders(id,code,operational_session_id,customer_session_id,table_id,service_type,order_status,payment_status,queue_number,
 			subtotal_rp,total_rp,paid_rp,remaining_due_rp,source,created_at,received_at,version)
 		 select 'ds-'||g,'DS'||lpad(g::text,6,'0'),'` + datasetSession + `',case when g%10=0 then '` + datasetCustomer + `' end,'T1','dine_in',
@@ -685,11 +669,13 @@ func TestDataset10000OrdersReadsAndClosingWithinBudget(t *testing.T) {
 			}
 			d[i] = time.Since(start)
 		}
+
 		sort.Slice(d, func(a, b int) bool { return d[a] < d[b] })
 		got := d[n*95/100]
 		t.Logf("%-28s p95 %v (max %v)", name, got, d[n-1])
 		return got
 	}
+
 	for name, c := range map[string]struct{ path, token string }{
 		"antrean queued":         {"/api/v1/staff/orders?status=queued", cashier},
 		"antrean verifikasi":     {"/api/v1/staff/orders?status=awaiting_verification", cashier},
@@ -716,7 +702,6 @@ func TestDataset10000OrdersReadsAndClosingWithinBudget(t *testing.T) {
 	}
 	t.Logf("rekonsiliasi snapshot %v", time.Since(start))
 
-	// Hot queries must not scan the whole table.
 	for name, q := range map[string]string{
 		"antrean":           `select * from orders where order_status='queued' order by queue_number nulls last, code`,
 		"pesanan per kode":  `select * from orders where code='DS005000'`,
@@ -730,18 +715,17 @@ func TestDataset10000OrdersReadsAndClosingWithinBudget(t *testing.T) {
 		if err := db.Raw("explain " + q).Scan(&plan).Error; err != nil {
 			t.Fatal(err)
 		}
+
 		if text := strings.Join(plan, "\n"); strings.Contains(text, "Seq Scan on orders") || strings.Contains(text, "Seq Scan on cash_ledger") {
 			t.Errorf("%s memindai seluruh tabel:\n%s", name, text)
 		}
 	}
 }
 
-// lama: TestMenuEditorActiveCopyAndAdminReads
 func TestMenuEditorActiveCopyAndAdminReads(t *testing.T) {
 	app, admin, cashier := qaGate(t)
 	act1(t, app, admin, "catalog.upsert_option_group", map[string]any{"group_id": "G1", "name": "Ukuran", "min": 0, "max": 1, "active": true, "version": 0,
 		"options": []map[string]any{{"option_id": "O1", "name": "Large", "price_rp": 5000}}})
-	// duplicate option ids rejected
 	if code, _ := act1(t, app, admin, "catalog.upsert_option_group", map[string]any{"group_id": "G9", "name": "x", "min": 0, "max": 1, "version": 0,
 		"options": []map[string]any{{"option_id": "D", "name": "a"}, {"option_id": "D", "name": "b"}}}); code != 400 {
 		t.Fatalf("duplicate options = %d", code)
@@ -750,10 +734,12 @@ func TestMenuEditorActiveCopyAndAdminReads(t *testing.T) {
 		t.Fatalf("copy %d %s", code, body)
 	}
 	act1(t, app, admin, "catalog.upsert_menu", map[string]any{"menu_id": "ME1", "category_id": "C1", "work_group_id": "WG1", "name": "Mocha", "price_rp": 1000, "active": true, "available": true, "version": 0})
+
 	active := func(tok string, v int) int {
 		code, _ := act1(t, app, tok, "catalog.set_menu_active", map[string]any{"menu_id": "ME1", "active": false, "expected_version": v})
 		return code
 	}
+
 	if code := active(cashier, 1); code != 403 {
 		t.Fatalf("cashier = %d", code)
 	}
@@ -763,6 +749,7 @@ func TestMenuEditorActiveCopyAndAdminReads(t *testing.T) {
 	if code := active(admin, 1); code != 200 {
 		t.Fatalf("deactivate = %d", code)
 	}
+
 	for path, key := range map[string]string{"/api/v1/admin/catalog/menu-items": "menu_items", "/api/v1/admin/catalog/option-groups": "option_groups"} {
 		if code, _ := do(t, app, "GET", path, cashier, ""); code != 403 {
 			t.Fatalf("cashier %s = %d", path, code)
@@ -778,13 +765,12 @@ func TestMenuEditorActiveCopyAndAdminReads(t *testing.T) {
 			t.Fatalf("copied group missing: %s", b)
 		}
 	}
-	// guest catalog hides the inactive menu
+
 	if _, b := do(t, app, "GET", "/api/v1/customer/catalog", "", ""); strings.Contains(b, `"ME1"`) {
 		t.Fatal("inactive menu leaked to guests")
 	}
 }
 
-// lama: TestP7StateSurvivesRestart (a second app over the same database)
 func TestStateSurvivesRestart(t *testing.T) {
 	app, admin, _ := qaGate(t)
 	code, b := do(t, app, "GET", "/api/v1/staff/operational-sessions/current", admin, "")
@@ -799,7 +785,6 @@ func TestStateSurvivesRestart(t *testing.T) {
 	}
 }
 
-// lama: TestOrderTotalsParityCustomerStaffSync
 func TestOrderTotalsParityCustomerStaffSync(t *testing.T) {
 	app, admin, _ := qaGate(t)
 	const fee = 2000
@@ -809,16 +794,19 @@ func TestOrderTotalsParityCustomerStaffSync(t *testing.T) {
 		t.Fatalf("create: %d %s", code, b)
 	}
 	_, cb := guest(t, app, s, "GET", "/api/v1/customer/orders/par1", "", "")
+
 	cust := dataOf(t, cb)
 	code, _ := cust["order_code"].(string)
 	dcode, db1 := do(t, app, "GET", "/api/v1/staff/orders/"+code, admin, "")
 	if dcode != 200 {
 		t.Fatalf("detail: %d %s", dcode, db1)
 	}
+
 	sd := dataOf(t, db1)
 	if arr, ok := sd["removed_items"].([]any); !ok || len(arr) != 0 {
 		t.Fatalf("staff removed_items must be []: %v", sd["removed_items"])
 	}
+
 	status, _ := cust["order_status"].(string)
 	_, lb := do(t, app, "GET", "/api/v1/staff/orders?status="+status, admin, "")
 	var ld map[string]any
@@ -830,6 +818,7 @@ func TestOrderTotalsParityCustomerStaffSync(t *testing.T) {
 	if ld == nil {
 		t.Fatalf("order not in staff list (status %s)", status)
 	}
+
 	_, sb := do(t, app, "GET", "/api/v1/sync/changes?limit=200", admin, "")
 	var sy map[string]any
 	for _, c := range dataOf(t, sb)["changes"].([]any) {
@@ -844,6 +833,7 @@ func TestOrderTotalsParityCustomerStaffSync(t *testing.T) {
 	if arr, ok := sy["removed_items"].([]any); !ok || len(arr) != 0 {
 		t.Fatalf("sync removed_items must be []: %v", sy["removed_items"])
 	}
+
 	for name, m := range map[string]map[string]any{"staff detail": sd, "sync": sy} {
 		its, _ := m["items"].([]any)
 		if len(its) == 0 {
@@ -853,9 +843,11 @@ func TestOrderTotalsParityCustomerStaffSync(t *testing.T) {
 			t.Errorf("%s items[0].menu_id = %v, want M1", name, its[0].(map[string]any)["menu_id"])
 		}
 	}
+
 	if fmt.Sprint(cust["total_due_rp"]) != fmt.Sprint(22000+fee) {
 		t.Fatalf("customer total %v want %d (fee %d)", cust["total_due_rp"], 22000+fee, fee)
 	}
+
 	for name, m := range map[string]map[string]any{"staff detail": sd, "staff list": ld, "sync": sy} {
 		for _, k := range []string{"total_due_rp", "takeaway_fee_rp"} {
 			if fmt.Sprint(m[k]) != fmt.Sprint(cust[k]) {

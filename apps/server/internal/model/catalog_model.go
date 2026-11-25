@@ -2,8 +2,7 @@ package model
 
 import "github.com/thekujie/server/internal/entity"
 
-// TableView is a table as staff see it. A legacy table (created before 0011) has only the
-// token hash, so there is nothing to print until an admin regenerates it: qr_url is null.
+// A legacy table has only the token hash, so qr_url is null until an admin regenerates it.
 type TableView struct {
 	ID      string  `json:"id"`
 	Name    string  `json:"name"`

@@ -13,7 +13,6 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-// testPassword is the password of every seeded account. It never leaves the test binary.
 const testPassword = "secret"
 
 // every data table the access features touch, children first. Later features append theirs.
@@ -23,7 +22,6 @@ const truncateSQL = `truncate processed_actions, work_dispatches, fulfillment_re
 	operational_sessions, cash_accounts, outbox_jobs, login_attempts, staff_sessions, staff_users
 	restart identity cascade`
 
-// newApp: fresh app + clean, seeded DB. Cleanup wipes again.
 func newApp(t *testing.T) *fiber.App {
 	t.Helper()
 	if db == nil {
@@ -61,7 +59,6 @@ func count(t *testing.T, sql string, args ...any) int {
 	return n
 }
 
-// seedUser inserts an account directly (MinCost keeps the suite fast).
 func seedUser(t *testing.T, id, username, role, password string, active bool) {
 	t.Helper()
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.MinCost)
@@ -77,7 +74,6 @@ func seedTable(t *testing.T, id string) {
 	exec(t, `insert into cafe_tables(id,name,qr_token_hash,version) values (?,?,decode(md5(?),'hex'),1)`, id, id, id)
 }
 
-// request sends one request; header tweaks go through apply.
 func request(t *testing.T, app *fiber.App, method, path, token, body string, apply ...func(*http.Request)) *http.Response {
 	t.Helper()
 	var reader io.Reader
@@ -88,6 +84,7 @@ func request(t *testing.T, app *fiber.App, method, path, token, body string, app
 	if body != "" {
 		r.Header.Set("Content-Type", "application/json")
 	}
+
 	if token != "" {
 		r.Header.Set("Authorization", "Bearer "+token)
 	}
@@ -101,7 +98,6 @@ func request(t *testing.T, app *fiber.App, method, path, token, body string, app
 	return res
 }
 
-// do returns status and body text.
 func do(t *testing.T, app *fiber.App, method, path, token, body string) (int, string) {
 	t.Helper()
 	res := request(t, app, method, path, token, body)
@@ -127,7 +123,6 @@ func tokenOf(t *testing.T, raw string) string {
 	return body.Data.Token
 }
 
-// login: bearer token through the real endpoint, so a broken session path fails here.
 func login(t *testing.T, app *fiber.App, username string) string {
 	t.Helper()
 	code, body := do(t, app, "POST", "/api/v1/staff/auth/login", "", loginBody(username, testPassword))
@@ -137,7 +132,6 @@ func login(t *testing.T, app *fiber.App, username string) string {
 	return tokenOf(t, body)
 }
 
-// loginAsBoth: admin and cashier tokens.
 func loginAsBoth(t *testing.T, app *fiber.App) (admin, cashier string) {
 	t.Helper()
 	return login(t, app, "admin"), login(t, app, "cashier")

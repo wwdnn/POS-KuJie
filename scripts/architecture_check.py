@@ -58,6 +58,29 @@ def violations(root: Path) -> list[str]:
             for expression in forbidden:
                 if re.search(expression, source, re.MULTILINE):
                     found.append(f"{path.relative_to(root)}: {message}: {expression}")
+    found += tidiness(root)
+    return found
+
+
+def tidiness(root: Path) -> list[str]:
+    found = []
+    server = root / "apps/server"
+    if not server.exists():
+        return found
+    for path in server.rglob("*.go"):
+        lines = path.read_text().split("\n")
+        code = [line for line in lines if line.strip()]
+        comments = sum(1 for line in code if line.lstrip().startswith("//") or " // " in line)
+        limit = 0.03 if path.name.endswith("_test.go") else 0.025
+        if code and comments > max(2, limit * len(code)):
+            found.append(f"{path.relative_to(root)}: too many comments ({comments}/{len(code)})")
+        run, in_raw = 0, False
+        for number, line in enumerate(lines, 1):
+            if line.count("`") % 2:
+                in_raw = not in_raw
+            run = run + 1 if line.strip() and not in_raw else 0
+            if run == 41:
+                found.append(f"{path.relative_to(root)}:{number}: more than 40 lines without a blank line")
     return found
 
 

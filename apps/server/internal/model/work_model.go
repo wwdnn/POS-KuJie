@@ -5,8 +5,6 @@ import (
 	"net/http"
 )
 
-// Business errors of the work actions. Usecases return them unchanged so the action
-// envelope and the offline sync (T106) can classify them.
 var (
 	ErrFulfillmentConflict = errors.New("fulfillment conflict")
 	ErrNotQueued           = errors.New("order is not queued")
@@ -15,9 +13,6 @@ var (
 	ErrPaperNumberUsed     = errors.New("paper number already used")
 )
 
-// ProblemFromWork maps what a staff work action may return; nil means "not mine".
-// The previous API only reached these through offline sync (outcome conflict /
-// PAPER_NUMBER_USED / rejected); the live envelope answers the same classes as HTTP.
 func ProblemFromWork(err error) *Problem {
 	switch {
 	case errors.Is(err, ErrFulfillmentConflict), errors.Is(err, ErrNotQueued):

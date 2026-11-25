@@ -7,7 +7,6 @@ import (
 	"github.com/thekujie/server/internal/entity"
 )
 
-// Business errors of corrections and the not-found payment path.
 var (
 	ErrNotMarkedNotFound    = errors.New("payment is not marked not found")
 	ErrOrderNotPaid         = errors.New("order is not paid")
@@ -26,8 +25,7 @@ type CancelNotFoundRequest struct {
 	Reason string `json:"reason"`
 }
 
-// ProblemFromCorrection: a state the staff can fix by reloading is a conflict, a missing
-// row a 404, the rest a 400 (as the previous API answered).
+// A state the staff can fix by reloading is a conflict, a missing row a 404, the rest a 400.
 func ProblemFromCorrection(err error, title string) *Problem {
 	switch {
 	case errors.Is(err, ErrOrderNotFound):

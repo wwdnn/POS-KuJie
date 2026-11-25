@@ -147,6 +147,7 @@ func TestCustomerMutationRequiresCSRFTokenAndTrustedOrigin(t *testing.T) {
 	if code := mutate(func(r *http.Request) { r.Header.Set("X-CSRF-Token", "wrong") }); code != 403 {
 		t.Fatalf("wrong csrf token must be rejected, got %d", code)
 	}
+
 	if code := mutate(func(r *http.Request) {
 		r.Header.Set("X-CSRF-Token", s.csrf)
 		r.Header.Set("Sec-Fetch-Site", "cross-site")

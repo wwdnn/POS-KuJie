@@ -9,8 +9,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// PrintRepository: print_jobs and the append-only print_attempts. The change_log and audit
-// rows come from the action envelope, so nothing is published here.
 type PrintRepository struct{}
 
 func NewPrintRepository() *PrintRepository { return &PrintRepository{} }
@@ -32,9 +30,8 @@ func scanJob(row interface{ Scan(...any) error }, extra ...any) (*entity.PrintJo
 	return &j, nil
 }
 
-// LockJob holds the job row so two attempts for one job are decided in order.
 func (r *PrintRepository) LockJob(tx *gorm.DB, id string) (*entity.PrintJob, error) {
-	j, err := scanJob(tx.Raw(`select `+printJobCols+` from print_jobs where id=? for update`, id).Row()) // Raw: FOR UPDATE with coalesce
+	j, err := scanJob(tx.Raw(`select `+printJobCols+` from print_jobs where id=? for update`, id).Row())
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, model.ErrPrintJobNotFound
 	}
@@ -78,6 +75,7 @@ func (r *PrintRepository) JobsForOrder(tx *gorm.DB, orderID string) ([]entity.Pr
 	}
 	jobs := make([]entity.PrintJob, 0, 4)
 	idx := map[string]int{}
+
 	for rows.Next() {
 		var status string
 		j, err := scanJob(rows, &status)
@@ -90,15 +88,18 @@ func (r *PrintRepository) JobsForOrder(tx *gorm.DB, orderID string) ([]entity.Pr
 		jobs = append(jobs, *j)
 	}
 	rows.Close()
+
 	if err := rows.Err(); err != nil || len(jobs) == 0 {
 		return jobs, err
 	}
+
 	at, err := tx.Raw(`select id,job_id,state,error,reason,recipient,actor_id,occurred_at from print_attempts
 		where job_id in (select id from print_jobs where order_id=?) order by recorded_at, id`, orderID).Rows()
 	if err != nil {
 		return nil, err
 	}
 	defer at.Close()
+
 	for at.Next() {
 		var a entity.PrintAttempt
 		if err := at.Scan(&a.ID, &a.JobID, &a.State, &a.Error, &a.Reason, &a.Recipient, &a.ActorID, &a.OccurredAt); err != nil {
@@ -107,5 +108,6 @@ func (r *PrintRepository) JobsForOrder(tx *gorm.DB, orderID string) ([]entity.Pr
 		i := idx[a.JobID]
 		jobs[i].Attempts = append(jobs[i].Attempts, a)
 	}
+
 	return jobs, at.Err()
 }

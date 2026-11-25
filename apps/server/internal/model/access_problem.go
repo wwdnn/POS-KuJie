@@ -2,8 +2,7 @@ package model
 
 import "net/http"
 
-// Problem constructors for the access features. Codes, titles and details are
-// the exact strings the previous API answered with.
+// Codes, titles and details are the exact strings the previous API answered with.
 
 func ProblemUnauthorized(detail string) *Problem {
 	return NewProblem(http.StatusUnauthorized, "UNAUTHORIZED", "Akses ditolak", detail)
@@ -53,7 +52,6 @@ func ProblemTableNotFound() *Problem {
 	return NewProblem(http.StatusNotFound, "TABLE_NOT_FOUND", "Meja tidak ditemukan", "Meja tidak tersedia.")
 }
 
-// ProblemForbidden2 is FORBIDDEN with a custom title (CSRF and cross-site refusals).
 func ProblemForbidden2(title, detail string) *Problem {
 	return NewProblem(http.StatusForbidden, "FORBIDDEN", title, detail)
 }

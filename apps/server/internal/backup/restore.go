@@ -8,8 +8,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Restore loads a verified dump into an empty target database. It refuses a
-// target that already has tables, so it can never overwrite live data.
 func (t Tools) Restore(ctx context.Context, dir string, m Manifest, targetURL string) error {
 	if err := t.Verify(ctx, dir, m); err != nil {
 		return err
@@ -31,10 +29,7 @@ func (t Tools) Restore(ctx context.Context, dir string, m Manifest, targetURL st
 	return err
 }
 
-// Rearm makes a restored database safe to bring up. The sync epoch changes so
-// tablets holding cursors from before the loss bootstrap again instead of
-// skipping rows. Jobs that were mid-flight go back to pending: they are
-// idempotent by id. Payments, refunds, dispatch and print are never replayed.
+// Payments, refunds, dispatch and print are never replayed; other jobs are idempotent by id.
 func Rearm(ctx context.Context, pool *pgxpool.Pool) (newEpoch string, err error) {
 	tx, err := pool.Begin(ctx)
 	if err != nil {

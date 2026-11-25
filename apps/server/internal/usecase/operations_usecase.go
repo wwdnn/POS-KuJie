@@ -10,7 +10,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// OperationsUseCase answers /readyz and the admin operations status.
 type OperationsUseCase struct {
 	DB       *gorm.DB
 	Log      *logrus.Logger
@@ -23,7 +22,6 @@ func NewOperationsUseCase(db *gorm.DB, log *logrus.Logger, media *MediaUseCase, 
 	return &OperationsUseCase{DB: db, Log: log, Media: media, Sheets: s, Telegram: t}
 }
 
-// Ready checks the critical dependencies: the database and a writable media directory.
 func (c *OperationsUseCase) Ready(ctx context.Context) error {
 	sqlDB, err := c.DB.DB()
 	if err == nil {
@@ -38,7 +36,7 @@ func (c *OperationsUseCase) Ready(ctx context.Context) error {
 	return nil
 }
 
-// Status keeps the shape of the old body: backup is the operator's pg_dump job, not this process.
+// Backup is the operator's pg_dump job, not this process.
 func (c *OperationsUseCase) Status() map[string]any {
 	exported, sheetsErr := c.Sheets.Status()
 	alerts, telegramErr := c.Telegram.Status()

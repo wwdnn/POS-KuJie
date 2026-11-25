@@ -6,7 +6,6 @@ import (
 	"testing"
 )
 
-// lama: TestP7BackupEndpointIsExplicitlyUnsupported + TestReadyzChecksExternalDependency (ok side)
 func TestBackupEndpointIsExplicitlyUnsupported(t *testing.T) {
 	app := newApp(t)
 	admin, cashier := loginAsBoth(t, app)
@@ -40,7 +39,6 @@ func TestOperationsStatusIsAdminOnly(t *testing.T) {
 	}
 }
 
-// lama: TestReadyzChecksExternalDependency — a dead database is 503 NOT_READY, not a crash.
 func TestReadyzFailsWhenDatabaseIsDown(t *testing.T) {
 	newApp(t)
 	dead := config.NewDatabase(viperConfig, log)

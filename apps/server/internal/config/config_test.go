@@ -43,6 +43,7 @@ func TestPublicBaseURL(t *testing.T) {
 		t.Fatalf("got %q %v", got, err)
 	}
 	t.Setenv("APP_ENV", "production")
+
 	t.Setenv("DATABASE_URL", "postgres://localhost/x")
 	t.Setenv("DEV_SEED", "")
 	t.Setenv("PUBLIC_BASE_URL", "")

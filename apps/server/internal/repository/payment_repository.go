@@ -12,8 +12,6 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// PaymentRepository holds the order writes of the payment flows. Every method runs
-// in the caller's transaction.
 type PaymentRepository struct {
 	Orders *OrderRepository
 	Query  *OrderQueryRepository
@@ -23,7 +21,6 @@ func NewPaymentRepository() *PaymentRepository {
 	return &PaymentRepository{Orders: NewOrderRepository(), Query: NewOrderQueryRepository()}
 }
 
-// LockOrder is SELECT ... FOR UPDATE on the order, with lines and options.
 func (r *PaymentRepository) LockOrder(tx *gorm.DB, id string) (*entity.OrderView, error) {
 	var e entity.Order
 	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", id).Take(&e).Error
@@ -53,7 +50,6 @@ func (r *PaymentRepository) ReferenceOwner(tx *gorm.DB, reference string) (strin
 	return ids[0], nil
 }
 
-// NextQueueNumber locks the shift row first, so two payments cannot draw one number.
 func (r *PaymentRepository) NextQueueNumber(tx *gorm.DB, sessionID string) (int64, error) {
 	var id string
 	// Raw: row lock then max()+1 in one statement pair.
@@ -73,12 +69,11 @@ func (r *PaymentRepository) SavePayment(tx *gorm.DB, p entity.PaymentView) error
 		p.ReceivingAccountKey, p.ProviderReference, p.ReceivedAt, p.VerifiedAt, p.VerifiedByID).Error
 	var pg *pgconn.PgError
 	if errors.As(err, &pg) && pg.Code == "23505" && pg.ConstraintName == "payments_provider_reference_idx" {
-		return model.ErrPaymentReferenceUsed // verifikasi bersamaan dengan referensi sama
+		return model.ErrPaymentReferenceUsed
 	}
 	return err
 }
 
-// SaveOrder writes the money/status columns and logs the change.
 func (r *PaymentRepository) SaveOrder(tx *gorm.DB, o entity.OrderView) error {
 	err := tx.Exec(`update orders set order_status=?,payment_status=?,paid_rp=?,remaining_due_rp=?,
 		queue_number=nullif(?,0),access_until=?,updated_at=now(),version=? where id=?`,
@@ -89,7 +84,6 @@ func (r *PaymentRepository) SaveOrder(tx *gorm.DB, o entity.OrderView) error {
 	return r.Orders.Publish(tx, o.ID)
 }
 
-// MarkAwaitingVerification and MarkExpired are version-guarded; a stale version is "not awaiting claim".
 func (r *PaymentRepository) MarkAwaitingVerification(tx *gorm.DB, id string, version int64) (int64, error) {
 	return r.bump(tx, id, version, "order_status='awaiting_verification'")
 }
@@ -132,7 +126,6 @@ func (r *PaymentRepository) PublishWork(tx *gorm.DB, requirementID string) error
 		from p, work_requirements w where w.id=?`, requirementID).Error
 }
 
-// CompleteIfDelivered finishes a queued order whose kitchen work was done while a top-up was still owed (FR52).
 func (r *PaymentRepository) CompleteIfDelivered(tx *gorm.DB, orderID string, at time.Time, accessUntil time.Time) (bool, error) {
 	res := tx.Exec(`update orders set order_status='completed',updated_at=?,access_until=greatest(coalesce(access_until,?),?),version=version+1
 		where id=? and order_status='queued' and payment_status='verified'

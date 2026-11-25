@@ -22,8 +22,6 @@ func NewAuthController(useCase *usecase.AuthUseCase, logger *logrus.Logger) *Aut
 	return &AuthController{Log: logger, UseCase: useCase, limiter: newLoginLimiter()}
 }
 
-// loginLimiter throttles password guessing per client address: username
-// lockout alone lets an attacker rotate usernames from the same machine.
 // ponytail: in-memory per process; move to the DB if the API ever runs on several instances.
 type loginLimiter struct {
 	mu      sync.Mutex
@@ -41,7 +39,6 @@ func newLoginLimiter() *loginLimiter {
 	return &loginLimiter{window: 5 * time.Minute, max: 20, buckets: map[string]loginBucket{}}
 }
 
-// allow reports whether the attempt may proceed, and how long to wait if not.
 func (l *loginLimiter) allow(client string, now time.Time) (bool, time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

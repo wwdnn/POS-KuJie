@@ -9,12 +9,10 @@ import (
 	"gorm.io/gorm"
 )
 
-// CashRepository: the cash ledger, transfers, counts and recap. Every method runs in the caller's transaction.
 type CashRepository struct{}
 
 func NewCashRepository() *CashRepository { return &CashRepository{} }
 
-// LockAccount locks the account row and reads its balance.
 func (r *CashRepository) LockAccount(tx *gorm.DB, id string) (*entity.CashAccount, error) {
 	a := &entity.CashAccount{ID: id}
 	if err := tx.Raw(`select name,version from cash_accounts where id=? and active=true for update`, id).Row().Scan(&a.Name, &a.Version); err != nil {
@@ -24,8 +22,6 @@ func (r *CashRepository) LockAccount(tx *gorm.DB, id string) (*entity.CashAccoun
 	return a, err
 }
 
-// SaveMovement routes RefID to the matching column so each UNIQUE constraint keeps its meaning:
-// one payment moves the drawer once, likewise one refund disbursement.
 func (r *CashRepository) SaveMovement(tx *gorm.DB, m entity.CashMovement) error {
 	paymentID, refundID, transferID := "", "", ""
 	switch m.Kind {
@@ -51,6 +47,7 @@ func (r *CashRepository) scanMovements(tx *gorm.DB, sql string, args ...any) ([]
 	}
 	defer rows.Close()
 	out := make([]entity.CashMovement, 0, 16)
+
 	for rows.Next() {
 		var m entity.CashMovement
 		if err := rows.Scan(&m.ID, &m.AccountID, &m.SessionID, &m.Direction, &m.AmountRp, &m.Kind, &m.Reason, &m.RefID,
@@ -66,9 +63,7 @@ func (r *CashRepository) scanMovements(tx *gorm.DB, sql string, args ...any) ([]
 const movementColumns = `id,cash_account_id,coalesce(operational_session_id,''),direction,amount_rp,kind,reason,
 	coalesce(payment_id,refund_disbursement_id,transfer_id,''),actor_id,actor_role,occurred_at`
 
-// Accounts reports balances derived from the ledger, never a stored column.
 func (r *CashRepository) Accounts(tx *gorm.DB) ([]entity.CashAccount, error) {
-	// Raw: correlated sum per account.
 	rows, err := tx.Raw(`select a.id, a.name, a.kind, a.version,
 		coalesce((select sum(case when e.direction='out' then -e.amount_rp else e.amount_rp end)
 			from cash_ledger_entries e where e.cash_account_id=a.id),0)
@@ -78,6 +73,7 @@ func (r *CashRepository) Accounts(tx *gorm.DB) ([]entity.CashAccount, error) {
 	}
 	defer rows.Close()
 	out := make([]entity.CashAccount, 0, 4)
+
 	for rows.Next() {
 		var a entity.CashAccount
 		if err := rows.Scan(&a.ID, &a.Name, &a.Kind, &a.Version, &a.BalanceRp); err != nil {
@@ -88,7 +84,6 @@ func (r *CashRepository) Accounts(tx *gorm.DB) ([]entity.CashAccount, error) {
 	return out, rows.Err()
 }
 
-// Movements pages newest first on (occurred_at, id).
 func (r *CashRepository) Movements(tx *gorm.DB, accountID string, after *model.Cursor, limit int) ([]entity.CashMovement, error) {
 	q := `select ` + movementColumns + ` from cash_ledger_entries where (?='' or cash_account_id=?)`
 	args := []any{accountID, accountID}
@@ -109,7 +104,6 @@ func (r *CashRepository) SaveTransfer(tx *gorm.DB, t entity.CashTransfer) error 
 		values(?,?,?,?,?,?,?,?)`, t.ID, t.SourceID, t.DestID, t.AmountRp, t.Reason, t.RecordedBy, t.Role, t.CreatedAt).Error
 }
 
-// TransferByID answers nil when the transfer does not exist yet.
 func (r *CashRepository) TransferByID(tx *gorm.DB, id string) (*entity.CashTransfer, error) {
 	var t entity.CashTransfer
 	rows, err := tx.Raw(`select id,source_account_id,destination_account_id,amount_rp,reason,actor_id,actor_role,created_at
@@ -141,20 +135,19 @@ func (r *CashRepository) CreateAccount(tx *gorm.DB, a entity.CashAccount) error 
 	return err
 }
 
-// Recap runs three grouped queries over the period indexes (cash_ledger_period_idx,
-// cash_ledger_session_idx, cash_counts_period_idx); work grows with rows in the range.
-// ponytail: opening balance before From sums all earlier ledger rows; add a daily balance
-// snapshot table if the ledger passes ~1M rows.
 func (r *CashRepository) Recap(tx *gorm.DB, f model.RecapFilter) ([]model.AccountRecap, error) {
 	result := []model.AccountRecap{}
 	index := map[string]int{}
 	if err := tx.Raw(`select id as account_id,name,kind from cash_accounts where active order by id`).Scan(&result).Error; err != nil {
 		return nil, err
 	}
+
 	for i := range result {
 		index[result[i].AccountID] = i
 	}
+
 	session := f.SessionID != ""
+
 	// Raw below: grouped sums with a boolean group key and array_agg ordering.
 	if !session {
 		rows, err := tx.Raw(`select cash_account_id, sum(case when direction='out' then -amount_rp else amount_rp end)
@@ -178,15 +171,18 @@ func (r *CashRepository) Recap(tx *gorm.DB, f model.RecapFilter) ([]model.Accoun
 			return nil, err
 		}
 	}
+
 	rangeSQL, args := `occurred_at >= ? and occurred_at < ?`, []any{f.From, f.To}
 	if session {
 		rangeSQL, args = `operational_session_id = ?`, []any{f.SessionID}
 	}
+
 	rows, err := tx.Raw(`select cash_account_id, direction, kind='opening', sum(amount_rp), count(*)
 		from cash_ledger_entries where `+rangeSQL+` group by 1,2,3`, args...).Rows()
 	if err != nil {
 		return nil, err
 	}
+
 	for rows.Next() {
 		var id, direction string
 		var opening bool
@@ -196,6 +192,7 @@ func (r *CashRepository) Recap(tx *gorm.DB, f model.RecapFilter) ([]model.Accoun
 			rows.Close()
 			return nil, err
 		}
+
 		i, ok := index[id]
 		if !ok {
 			continue
@@ -210,14 +207,17 @@ func (r *CashRepository) Recap(tx *gorm.DB, f model.RecapFilter) ([]model.Accoun
 			result[i].InRp += sum
 		}
 	}
+
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+
 	countRange := `counted_at >= ? and counted_at < ?`
 	if session {
 		countRange = `operational_session_id = ?`
 	}
+
 	rows, err = tx.Raw(`select cash_account_id, sum(difference_rp), count(*),
 		(array_agg(amount_rp order by counted_at desc, id desc))[1]
 		from cash_counts where `+countRange+` group by 1`, args...).Rows()
@@ -225,6 +225,7 @@ func (r *CashRepository) Recap(tx *gorm.DB, f model.RecapFilter) ([]model.Accoun
 		return nil, err
 	}
 	defer rows.Close()
+
 	for rows.Next() {
 		var id string
 		var diff, counted int64
@@ -236,5 +237,6 @@ func (r *CashRepository) Recap(tx *gorm.DB, f model.RecapFilter) ([]model.Accoun
 			result[i].DifferenceRp, result[i].CountCount, result[i].CountedRp = diff, n, &counted
 		}
 	}
+
 	return result, rows.Err()
 }

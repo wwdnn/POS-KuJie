@@ -5,8 +5,6 @@ import (
 	"github.com/thekujie/server/internal/model"
 )
 
-// OrdersToDomain builds the order bodies the API serves from rows loaded in bulk:
-// orders, every line of all of them, and every option of all lines.
 func OrdersToDomain(orders []entity.Order, items []entity.OrderItem, options []entity.OrderItemOptionRow) []*entity.OrderView {
 	out := make([]*entity.OrderView, 0, len(orders))
 	byID := make(map[string]*entity.OrderView, len(orders))
@@ -15,6 +13,7 @@ func OrdersToDomain(orders []entity.Order, items []entity.OrderItem, options []e
 		out = append(out, o)
 		byID[o.ID] = o
 	}
+
 	slot := map[string][2]int{} // item id -> order index, item index
 	index := make(map[string]int, len(out))
 	for i, o := range out {
@@ -33,6 +32,7 @@ func OrdersToDomain(orders []entity.Order, items []entity.OrderItem, options []e
 			Quantity: it.Quantity, Notes: it.Notes, UnitPriceRp: it.UnitPriceRp, LineTotalRp: it.TotalRp, Options: []entity.OrderOption{}})
 		slot[it.ID] = [2]int{index[it.OrderID], len(o.Items) - 1}
 	}
+
 	for _, op := range options {
 		if at, ok := slot[op.OrderItemID]; ok {
 			item := &out[at[0]].Items[at[1]]
@@ -52,6 +52,7 @@ func OrderToDomain(e *entity.Order) *entity.OrderView {
 	if e.OperationalSessionID != nil {
 		o.OperationalSessionID = *e.OperationalSessionID
 	}
+
 	if e.CustomerSessionID != nil {
 		o.CustomerSessionID = *e.CustomerSessionID
 	}
@@ -62,6 +63,7 @@ func OrderToDomain(e *entity.Order) *entity.OrderView {
 	if e.QueueNumber != nil {
 		o.QueueNumber = *e.QueueNumber
 	}
+
 	if e.AccessUntil != nil {
 		o.AccessUntil = *e.AccessUntil
 	}
@@ -72,6 +74,7 @@ func OrderToDomain(e *entity.Order) *entity.OrderView {
 		o.CashRounding = &entity.RoundInfo{Mode: e.RoundingMode, MultipleRp: e.RoundingMultipleRp, BeforeRp: e.RoundingBeforeRp,
 			DeltaRp: e.RoundingDeltaRp, AfterRp: e.TotalRp, Revision: e.RoundingRevision}
 	}
+
 	return o
 }
 
@@ -111,6 +114,7 @@ func PaymentsToDomain(rows []entity.Payment) []entity.PaymentView {
 		}
 		out = append(out, d)
 	}
+
 	return out
 }
 

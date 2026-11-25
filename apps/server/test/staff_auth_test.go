@@ -9,7 +9,6 @@ import (
 	"github.com/thekujie/server/internal/usecase"
 )
 
-// A deactivated cashier must lose access immediately.
 func TestStaffTokenStopsWorkingAfterUserDeactivated(t *testing.T) {
 	app := newApp(t)
 	token := login(t, app, "cashier")
@@ -22,7 +21,6 @@ func TestStaffTokenStopsWorkingAfterUserDeactivated(t *testing.T) {
 	}
 }
 
-// Logout is per device; disabling the account ends every session.
 func TestRevokeUserEndsEverySessionWhileLogoutIsPerDevice(t *testing.T) {
 	app := newApp(t)
 	first, second := login(t, app, "cashier"), login(t, app, "cashier")
@@ -39,12 +37,12 @@ func TestRevokeUserEndsEverySessionWhileLogoutIsPerDevice(t *testing.T) {
 		t.Fatalf("other device must stay logged in: got %d want 200", code)
 	}
 	deactivate(t, "cashier")
+
 	if code, _ := do(t, app, "GET", "/api/v1/staff/me", second, ""); code != 401 {
 		t.Fatalf("revoked user: got %d want 401", code)
 	}
 }
 
-// Guessing from one machine is throttled even when usernames rotate.
 func TestLoginRateLimitPerClientReturnsRetryAfter(t *testing.T) {
 	app := newApp(t)
 	var last int
@@ -53,6 +51,7 @@ func TestLoginRateLimitPerClientReturnsRetryAfter(t *testing.T) {
 		res := request(t, app, "POST", "/api/v1/staff/auth/login", "", loginBody("user"+string(rune('a'+i)), "salah"))
 		last, retry = res.StatusCode, res.Header.Get("Retry-After")
 		res.Body.Close()
+
 		if last == 429 {
 			break
 		}
@@ -80,7 +79,7 @@ func TestOversizedRequestBodyRejected(t *testing.T) {
 	r.Header.Set("Content-Type", "application/json")
 	res, err := app.Test(r, -1)
 	code := 413
-	if err == nil { // Fiber may refuse before replying (error) or answer 413
+	if err == nil {
 		code = res.StatusCode
 	}
 	if code != 400 && code != 413 {
@@ -88,7 +87,6 @@ func TestOversizedRequestBodyRejected(t *testing.T) {
 	}
 }
 
-// Wrong token 401, cashier on admin route 403, no token 401: same status for the same cause.
 func TestAuthGateStatuses(t *testing.T) {
 	app := newApp(t)
 	admin, cashier := loginAsBoth(t, app)
@@ -108,7 +106,6 @@ func TestAuthGateStatuses(t *testing.T) {
 	}
 }
 
-// Password and token are stored only as hash/fingerprint.
 func TestLoginStoresNoUsableSecret(t *testing.T) {
 	app := newApp(t)
 	token := login(t, app, "cashier")
@@ -120,7 +117,6 @@ func TestLoginStoresNoUsableSecret(t *testing.T) {
 	}
 }
 
-// Wrong password, unknown account, and inactive account look the same.
 func TestLoginGivesOneAnswerForEveryWrongAttempt(t *testing.T) {
 	app := newApp(t)
 	seedUser(t, "ex", "mantan", "cashier", testPassword, false)
@@ -138,7 +134,6 @@ func TestLoginGivesOneAnswerForEveryWrongAttempt(t *testing.T) {
 	}
 }
 
-// Failed attempts are committed even though login is rejected, then lock; lock expires.
 func TestLoginLocksAfterRepeatedFailures(t *testing.T) {
 	app := newApp(t)
 	for i := 0; i < usecase.MaxLoginFailures; i++ {
@@ -146,12 +141,11 @@ func TestLoginLocksAfterRepeatedFailures(t *testing.T) {
 			t.Fatalf("attempt %d = %d", i, code)
 		}
 	}
-	// the failures were committed although each login was rejected
 	if n := count(t, `select count(*) from login_attempts where username='cashier' and locked_until is not null`); n != 1 {
 		t.Fatalf("lock not committed: %d", n)
 	}
-	// correct password is refused while locked
 	res := request(t, app, "POST", "/api/v1/staff/auth/login", "", loginBody("cashier", testPassword))
+
 	res.Body.Close()
 	if res.StatusCode != 429 || res.Header.Get("Retry-After") == "" {
 		t.Fatalf("locked account = %d retry-after %q", res.StatusCode, res.Header.Get("Retry-After"))
@@ -173,7 +167,6 @@ func TestSuccessfulLoginClearsTheFailureCount(t *testing.T) {
 	}
 }
 
-// Two parallel guesses must not hide each other from the lockout.
 func TestConcurrentGuessesStillCountTowardsTheLock(t *testing.T) {
 	app := newApp(t)
 	done := make(chan struct{})
@@ -191,7 +184,6 @@ func TestConcurrentGuessesStillCountTowardsTheLock(t *testing.T) {
 	}
 }
 
-// Idle 30 min and absolute 8 h both end a session (clock moved by rewriting timestamps).
 func TestStaffSessionExpiresWhenIdleAndWhenTooOld(t *testing.T) {
 	app := newApp(t)
 	idle := login(t, app, "cashier")

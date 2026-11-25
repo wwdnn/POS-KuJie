@@ -11,7 +11,6 @@ import (
 	"github.com/thekujie/server/internal/usecase"
 )
 
-// CorrectionController: mark/cancel not-found and post-payment corrections (admin only to add).
 type CorrectionController struct{ Corrections *usecase.CorrectionUseCase }
 
 func NewCorrectionController(c *usecase.CorrectionUseCase) *CorrectionController {
@@ -29,6 +28,7 @@ func (c *CorrectionController) MarkNotFound(ctx *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
+
 	return Respond(ctx, fiber.StatusOK, out)
 }
 
@@ -37,10 +37,12 @@ func (c *CorrectionController) CancelNotFound(ctx *fiber.Ctx) error {
 	if Decode(ctx, req) != nil || req.Reason == "" {
 		return model.ProblemInvalidInput("Alasan pembatalan wajib diisi.")
 	}
+
 	out, err := c.Corrections.Cancel(ctx.UserContext(), ctx.Params("id"), req.Reason, time.Now().UTC())
 	if err != nil {
 		return err
 	}
+
 	return Respond(ctx, fiber.StatusOK, out)
 }
 
@@ -49,11 +51,13 @@ func (c *CorrectionController) Add(ctx *fiber.Ctx) error {
 	if Decode(ctx, req) != nil || req.Reason == "" || req.Kind == "" {
 		return model.ProblemInvalidInput("Alasan dan jenis koreksi wajib diisi.")
 	}
+
 	out, err := c.Corrections.Add(ctx.UserContext(), usecase.CorrectionCommand{CorrectionID: newID(), RefundID: newID(), OrderID: ctx.Params("id"),
 		ActorID: middleware.GetStaff(ctx).ID, Kind: req.Kind, Reason: req.Reason, AmountRp: req.AmountRp, ItemLines: req.ItemLines, At: time.Now().UTC()})
 	if err != nil {
 		return err
 	}
+
 	return Respond(ctx, fiber.StatusCreated, out)
 }
 
@@ -62,5 +66,6 @@ func (c *CorrectionController) List(ctx *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
+
 	return Respond(ctx, fiber.StatusOK, map[string]any{"items": out})
 }

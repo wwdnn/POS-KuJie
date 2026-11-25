@@ -8,8 +8,6 @@ import (
 	"github.com/thekujie/server/internal/entity"
 )
 
-// Business errors of cash, recap and refund. Use cases return them unchanged so the
-// action envelope and the future offline sync (T106) can classify them.
 var (
 	ErrInvalidCash         = errors.New("invalid cash operation")
 	ErrInsufficientCash    = errors.New("insufficient cash balance")
@@ -24,21 +22,20 @@ var (
 const MaxRecapSpan = 366 * 24 * time.Hour
 
 type RecapFilter struct {
-	From, To  time.Time // [From, To)
-	SessionID string    // set: only this shift's entries, From/To ignored
+	From, To  time.Time
+	SessionID string
 }
 
-// AccountRecap is one money place over the period (FR59, FR76).
 type AccountRecap struct {
 	AccountID     string `json:"account_id"`
 	Name          string `json:"name"`
 	Kind          string `json:"kind"`
-	OpeningRp     int64  `json:"opening_rp"` // balance before From + opening floats inside the period
-	InRp          int64  `json:"in_rp"`      // all incoming except opening floats
+	OpeningRp     int64  `json:"opening_rp"`
+	InRp          int64  `json:"in_rp"`
 	OutRp         int64  `json:"out_rp"`
-	ExpectedRp    int64  `json:"expected_rp"`   // opening + in - out
-	CountedRp     *int64 `json:"counted_rp"`    // latest physical count in the period, nil if none
-	DifferenceRp  int64  `json:"difference_rp"` // sum of count differences recorded in the period
+	ExpectedRp    int64  `json:"expected_rp"`
+	CountedRp     *int64 `json:"counted_rp"`
+	DifferenceRp  int64  `json:"difference_rp"`
 	CountCount    int    `json:"count_count"`
 	MovementCount int    `json:"movement_count"`
 }
@@ -114,7 +111,6 @@ type ClosingCheckResponse struct {
 	Barriers  []*entity.OrderView `json:"barriers"`
 }
 
-// ProblemFromCash maps what the cash.create_account action may return; nil means "not mine".
 func ProblemFromCash(err error) *Problem {
 	switch {
 	case errors.Is(err, ErrAccountExists):
@@ -125,7 +121,6 @@ func ProblemFromCash(err error) *Problem {
 	return nil
 }
 
-// ProblemCashREST maps the cash endpoints: anything unlisted is "account not found", as before.
 func ProblemCashREST(err error) *Problem {
 	switch {
 	case errors.Is(err, ErrInsufficientCash):
@@ -136,8 +131,6 @@ func ProblemCashREST(err error) *Problem {
 	return NewProblem(http.StatusNotFound, "NOT_FOUND", "Data tidak ditemukan", "Akun kas tidak tersedia.")
 }
 
-// ProblemFromRefund keeps one translation point from refund use-case errors to HTTP: a
-// state the staff can fix by reloading is a conflict, a missing row a 404, the rest a 400.
 func ProblemFromRefund(err error, title string) *Problem {
 	switch {
 	case errors.Is(err, ErrOrderNotFound):

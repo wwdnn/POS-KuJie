@@ -15,9 +15,6 @@ import (
 
 const maxPrintPayloadBytes = 16 << 10
 
-// PrintUseCase: print job and attempt records. Record methods take the action transaction
-// (tx), so the row, change_log and audit commit together. ponytail: a print record needs
-// no outbox yet; T106/T107 add the hook here if sync must see print state.
 type PrintUseCase struct {
 	DB    *gorm.DB
 	Log   *logrus.Logger
@@ -28,8 +25,7 @@ func NewPrintUseCase(db *gorm.DB, log *logrus.Logger, p *repository.PrintReposit
 	return &PrintUseCase{DB: db, Log: log, Print: p}
 }
 
-// RecordJob stores the intent to print. It never touches payment or fulfillment: a printer
-// that is down must not change what the order is.
+// A printer that is down must not change payment or fulfillment.
 func (c *PrintUseCase) RecordJob(tx *gorm.DB, job entity.PrintJob) error {
 	switch {
 	case job.ID == "", job.CreatedBy == "", len(job.PrinterAddress) > 100,
@@ -48,6 +44,7 @@ func (c *PrintUseCase) RecordJob(tx *gorm.DB, job entity.PrintJob) error {
 		}
 		return model.ErrPrintIDConflict
 	}
+
 	if job.OrderID != "" {
 		ok, err := c.Print.OrderExists(tx, job.OrderID)
 		if err != nil {
@@ -57,9 +54,9 @@ func (c *PrintUseCase) RecordJob(tx *gorm.DB, job entity.PrintJob) error {
 			return model.ErrOrderNotFound
 		}
 	}
+
 	if job.OriginalJobID != "" {
-		// A reprint repeats a root job of the same order and kind, so the history is one
-		// level deep and the ticket number never changes.
+		// A reprint repeats a root job, so history stays one level deep and the ticket number never changes.
 		original, err := c.Print.LockJob(tx, job.OriginalJobID)
 		if err != nil {
 			if errors.Is(err, model.ErrPrintJobNotFound) {
@@ -67,15 +64,15 @@ func (c *PrintUseCase) RecordJob(tx *gorm.DB, job entity.PrintJob) error {
 			}
 			return err
 		}
+
 		if original.OrderID != job.OrderID || original.Kind != job.Kind || original.OriginalJobID != "" {
 			return model.ErrInvalidPrint
 		}
 	}
+
 	return c.Print.SaveJob(tx, job)
 }
 
-// RecordAttempt appends one result reported by the device. success and manual end the job.
-// failed and unknown leave it open, and nothing here retries.
 func (c *PrintUseCase) RecordAttempt(tx *gorm.DB, a entity.PrintAttempt) error {
 	switch {
 	case a.ID == "", a.JobID == "", a.ActorID == "", a.OccurredAt.IsZero(),
@@ -86,10 +83,12 @@ func (c *PrintUseCase) RecordAttempt(tx *gorm.DB, a entity.PrintAttempt) error {
 		a.State != "failed" && a.State != "unknown" && a.Error != "":
 		return model.ErrInvalidPrint
 	}
+
 	a.OccurredAt = a.OccurredAt.UTC()
 	if _, err := c.Print.LockJob(tx, a.JobID); err != nil {
 		return err
 	}
+
 	if existing, err := c.Print.Attempt(tx, a.ID); err != nil {
 		return err
 	} else if existing != nil {
@@ -99,6 +98,7 @@ func (c *PrintUseCase) RecordAttempt(tx *gorm.DB, a entity.PrintAttempt) error {
 		}
 		return model.ErrPrintIDConflict
 	}
+
 	latest, err := c.Print.LatestState(tx, a.JobID)
 	if err != nil {
 		return err

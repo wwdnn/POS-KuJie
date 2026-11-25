@@ -16,9 +16,6 @@ import (
 	"github.com/gofiber/fiber/v2"
 )
 
-// Old tests from httpapi (wave/qa/hardening/m8) whose asserts had no equivalent in test/.
-// Fixture: qaApp (table T1/TOKEN1, C1, WG1, M1 = 22000) plus an open shift "qa-gate" with a 100.000 float.
-
 func qaGate(t *testing.T) (app *fiber.App, admin, cashier string) {
 	t.Helper()
 	app, admin, cashier = qaApp(t)
@@ -28,7 +25,6 @@ func qaGate(t *testing.T) (app *fiber.App, admin, cashier string) {
 	return
 }
 
-// start gate: goroutines collide without sleeps.
 func gate(n int, fn func(i int)) {
 	var wg sync.WaitGroup
 	start := make(chan struct{})
@@ -44,7 +40,6 @@ func gate(n int, fn func(i int)) {
 	wg.Wait()
 }
 
-// 2 x 22000 + 2000 takeaway fee.
 const qaTotal = 46000
 
 func qaSale(id string) map[string]any {
@@ -52,7 +47,6 @@ func qaSale(id string) map[string]any {
 		"items": []map[string]any{{"menu_id": "M1", "quantity": 2}}}
 }
 
-// qaWebOrder: guest dine-in order of one M1 at table T1; returns the session.
 func qaWebOrder(t *testing.T, app *fiber.App, id string) (custSession, string) {
 	t.Helper()
 	s := openT1(t, app)
@@ -64,7 +58,6 @@ func qaWebOrder(t *testing.T, app *fiber.App, id string) (custSession, string) {
 	return s, b
 }
 
-// lama: TestWaveCatalogValidationAndCopy
 func TestCatalogActionValidationAndCopy(t *testing.T) {
 	app, admin, _ := qaGate(t)
 	bad := func(typ string, p map[string]any, want int) {
@@ -85,6 +78,7 @@ func TestCatalogActionValidationAndCopy(t *testing.T) {
 	bad("catalog.upsert_menu", menu(map[string]any{"name": strings.Repeat("a", 101)}), 400)
 	bad("catalog.upsert_menu", menu(map[string]any{"category_id": ""}), 400)
 	bad("catalog.upsert_menu", menu(map[string]any{"option_group_ids": []string{"a", "a"}}), 400)
+
 	bad("catalog.upsert_menu", menu(nil), 200)
 	bad("catalog.upsert_menu", menu(map[string]any{"version": 5}), 409)
 
@@ -113,7 +107,6 @@ func TestCatalogActionValidationAndCopy(t *testing.T) {
 	bad("catalog.set_menu_active", map[string]any{"menu_id": "ghost", "active": false, "expected_version": 1}, 400)
 }
 
-// lama: TestWaveConcurrentSetMenuActiveOnlyOneWins
 func TestConcurrentSetMenuActiveOnlyOneWins(t *testing.T) {
 	app, admin, _ := qaGate(t)
 	codes := make([]int, 6)
@@ -133,12 +126,12 @@ func TestConcurrentSetMenuActiveOnlyOneWins(t *testing.T) {
 	if ok != 1 {
 		t.Fatalf("winners = %d: %v", ok, codes)
 	}
+
 	if v := count(t, `select version from menu_items where id='M1'`); v != 2 {
 		t.Fatalf("version = %d", v)
 	}
 }
 
-// lama: TestWave50ConcurrentSalesQueuedVisibleWithin2s
 func TestFiftyConcurrentVerifiesQueuedVisibleWithin2s(t *testing.T) {
 	app, _, cashier := qaGate(t)
 	const n = 50
@@ -155,6 +148,7 @@ func TestFiftyConcurrentVerifiesQueuedVisibleWithin2s(t *testing.T) {
 	})
 	code, body := do(t, app, "GET", "/api/v1/staff/orders?status=queued", cashier, "")
 	elapsed := time.Since(start)
+
 	for i, c := range codes {
 		if c != 200 {
 			t.Fatalf("verify %d = %d", i, c)
@@ -174,7 +168,6 @@ func TestFiftyConcurrentVerifiesQueuedVisibleWithin2s(t *testing.T) {
 	}
 }
 
-// lama: TestWaveVerifyQRISSameReferenceTwoOrdersAtOnce (loser stays awaiting_payment, one payment)
 func TestSameReferenceTwoOrdersLoserStaysAwaitingPayment(t *testing.T) {
 	app, _, cashier := qaGate(t)
 	for _, id := range []string{"d1", "d2"} {
@@ -196,7 +189,6 @@ func TestSameReferenceTwoOrdersLoserStaysAwaitingPayment(t *testing.T) {
 	}
 }
 
-// lama: TestWaveTwoCashiersSameVersionConflict (through sync push, two tokens)
 func TestTwoStaffSameVersionProductionOneWriter(t *testing.T) {
 	app, admin, cashier := qaGate(t)
 	act1(t, app, cashier, "order.create_qris_sale", qaSale("v1"))
@@ -215,6 +207,7 @@ func TestTwoStaffSameVersionProductionOneWriter(t *testing.T) {
 			t.Fatalf("outcomes = %v", outcomes)
 		}
 	}
+
 	if acc != 1 {
 		t.Fatalf("outcomes = %v, exactly one writer must win", outcomes)
 	}
@@ -223,7 +216,6 @@ func TestTwoStaffSameVersionProductionOneWriter(t *testing.T) {
 	}
 }
 
-// lama: TestWavePagingStableWhileRowsAreInserted
 func TestPagingStableWhileRowsAreInserted(t *testing.T) {
 	app, _, cashier := qaGate(t)
 	addMove := func(id string) {
@@ -243,6 +235,7 @@ func TestPagingStableWhileRowsAreInserted(t *testing.T) {
 				t.Fatalf("page %s = %d %s", path, code, b)
 			}
 			d := dataOf(t, b)
+
 			for _, e := range d["items"].([]any) {
 				id := fmt.Sprint(e.(map[string]any)[idKey])
 				if seen[id] {
@@ -260,8 +253,9 @@ func TestPagingStableWhileRowsAreInserted(t *testing.T) {
 		}
 		return seen
 	}
+
 	seen := walk("/api/v1/staff/cash-movements?account_id=drawer&limit=3", "items", "movement_id", func() {
-		addMove("during-1") // newer than everything seen: must not shift later pages
+		addMove("during-1")
 		addMove("during-2")
 	})
 	for i := 0; i < 7; i++ {
@@ -269,7 +263,6 @@ func TestPagingStableWhileRowsAreInserted(t *testing.T) {
 			t.Fatalf("pre-%d lost by paging", i)
 		}
 	}
-	// transactions: cash sales added between pages
 	pushSale := func(i int) {
 		id := fmt.Sprintf("tp%d", i)
 		out, _ := push(t, app, cashier, pushAction{ID: id, Type: "order.record_cash_sale",
@@ -281,6 +274,7 @@ func TestPagingStableWhileRowsAreInserted(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		pushSale(i)
 	}
+
 	seen = walk("/api/v1/staff/transactions?limit=2", "items", "order_id", func() { pushSale(10); pushSale(11) })
 	for i := 0; i < 5; i++ {
 		if !seen[fmt.Sprintf("tp%d", i)] {
@@ -289,7 +283,6 @@ func TestPagingStableWhileRowsAreInserted(t *testing.T) {
 	}
 }
 
-// lama: TestQAClosingBlocksNewButKeepsRunning
 func TestCloseWithActiveOrderIs409ButClosingCheckReports(t *testing.T) {
 	app, admin, cashier := qaGate(t)
 	s, _ := qaWebOrder(t, app, "ca1")
@@ -302,7 +295,6 @@ func TestCloseWithActiveOrderIs409ButClosingCheckReports(t *testing.T) {
 	}
 }
 
-// lama: TestQAForeignOrderAccessDenied
 func TestForeignOrderAccessDenied(t *testing.T) {
 	app, _, _ := qaGate(t)
 	qaWebOrder(t, app, "fo1")
@@ -315,7 +307,6 @@ func TestForeignOrderAccessDenied(t *testing.T) {
 	}
 }
 
-// lama: TestM8AcceptanceCustomerLabel
 func TestCustomerLabelRequiredAndShownInQueueHistoryReceipt(t *testing.T) {
 	app, _, cashier := qaGate(t)
 	noLabel := qaSale("m8-noq")
@@ -335,6 +326,7 @@ func TestCustomerLabelRequiredAndShownInQueueHistoryReceipt(t *testing.T) {
 	if o := cash("m8-blank", `"customer_label":"   ",`); o != "rejected" {
 		t.Fatalf("cash blank = %s", o)
 	}
+
 	if o := cash("m8-long", fmt.Sprintf(`"customer_label":%q,`, strings.Repeat("x", 61))); o != "rejected" {
 		t.Fatalf("cash 61 = %s", o)
 	}
@@ -355,6 +347,7 @@ func TestCustomerLabelRequiredAndShownInQueueHistoryReceipt(t *testing.T) {
 	}
 	for term, id := range map[string]string{"budi": "m8-q", "sari": "m8-c"} {
 		_, out := do(t, app, "GET", "/api/v1/staff/transactions?q="+term, cashier, "")
+
 		items := dataOf(t, out)["items"].([]any)
 		if len(items) != 1 || items[0].(map[string]any)["order_id"] != id {
 			t.Fatalf("search %q = %v", term, items)
@@ -376,7 +369,6 @@ func instructionsOf(t *testing.T, body string) (merchant, qrURL string) {
 	return
 }
 
-// lama: TestM8AcceptanceQRISImage (the part that moved here from branding: customer order + payment instructions)
 func TestQRISImageFollowsNewestUploadForNewOrdersOnly(t *testing.T) {
 	t.Setenv("QRIS_MERCHANT_NAME", "")
 	t.Setenv("QRIS_IMAGE_FILE", "")
@@ -396,6 +388,7 @@ func TestQRISImageFollowsNewestUploadForNewOrdersOnly(t *testing.T) {
 		t.Fatalf("order1 instructions = %s", b1)
 	}
 	c1, _, img1 := guestGet(t, app, qrisImagePath)
+
 	if c1 != 200 || len(img1) == 0 {
 		t.Fatalf("image1 = %d", c1)
 	}
@@ -414,6 +407,7 @@ func TestQRISImageFollowsNewestUploadForNewOrdersOnly(t *testing.T) {
 	if c2 != 200 || bytes.Equal(img1, img2) {
 		t.Fatal("new order must be served the newest image")
 	}
+
 	if err := db.Raw(`select row(o.*)::text from orders o where id='m8-w1'`).Scan(&after).Error; err != nil || after != before {
 		t.Fatalf("old order row changed:\n%s\n%s", before, after)
 	}
@@ -422,7 +416,6 @@ func TestQRISImageFollowsNewestUploadForNewOrdersOnly(t *testing.T) {
 	}
 }
 
-// lama: TestM8AcceptanceTableOrderChangeFeed
 func TestTableOrderChangeFeedCarriesNotificationFields(t *testing.T) {
 	app, _, cashier := qaGate(t)
 	s, _ := qaWebOrder(t, app, "m8-n1")
@@ -443,6 +436,7 @@ func TestTableOrderChangeFeedCarriesNotificationFields(t *testing.T) {
 		return last
 	}
 	last := pull()
+
 	tbl, _ := last["table"].(map[string]any)
 	if last["source"] != "table" || tbl["name"] != "Meja 1" || last["order_id"] != "m8-n1" || last["order_code"] == "" ||
 		last["service_type"] != "dine_in" || last["payment_status"] != "unpaid" || last["order_status"] != "awaiting_payment" {
@@ -464,9 +458,8 @@ func TestTableOrderChangeFeedCarriesNotificationFields(t *testing.T) {
 	}
 }
 
-// lama: TestStaffActionRoleMatrix (the old matrix of /staff/actions types; the old test scanned server.go for them)
 func TestStaffActionRoleMatrix(t *testing.T) {
-	matrix := map[string]bool{ // true = cashier allowed
+	matrix := map[string]bool{
 		"session.open": true, "session.stop_orders": true, "session.resume_orders": true, "session.close": true,
 		"reserve.release": true, "reserve.confirm": true, "order.create_qris_sale": true, "menu.set_availability": true,
 		"cash.create_account": false, "sync.resolve_quarantine": false, "catalog.set_menu_active": false, "catalog.copy_option_group": false,
@@ -483,6 +476,7 @@ func TestStaffActionRoleMatrix(t *testing.T) {
 		if allowed && code == 403 || !allowed && code != 403 {
 			t.Errorf("%s cashier = %d (allowed=%v) %s", typ, code, allowed, body)
 		}
+
 		if code, body := act(t, app, admin, "a-"+typ, typ, `{}`); code == 403 || code == 401 {
 			t.Errorf("%s admin = %d %s", typ, code, body)
 		}
@@ -492,7 +486,6 @@ func TestStaffActionRoleMatrix(t *testing.T) {
 	}
 }
 
-// lama: TestCashierCannotUpdateRounding
 func TestCashierCannotUpdateRoundingAction(t *testing.T) {
 	app, admin, cashier := qaApp(t)
 	p := `{"cash_rounding_mode":"none","rounding_multiple_rp":0,"takeaway_fee_rp":9999,"expected_revision":1}`
@@ -504,7 +497,6 @@ func TestCashierCannotUpdateRoundingAction(t *testing.T) {
 	}
 }
 
-// lama: TestTableTokenNeverPersistedAndReplayWorks
 func TestTableTokenNeverPersistedAndReplayWorks(t *testing.T) {
 	app, admin, _ := qaApp(t)
 	if list := tablesOf(t, app, admin); len(list) != 1 {
@@ -523,7 +515,7 @@ func TestTableTokenNeverPersistedAndReplayWorks(t *testing.T) {
 	if dupCode != 200 || strings.Contains(dup, token) || !strings.Contains(dup, `"version":2`) {
 		t.Fatalf("replay = %d %s", dupCode, dup)
 	}
-	// the live reply of table.set_active carries the raw code too.
+
 	if code, b := act1(t, app, admin, "table.set_active", map[string]any{"table_id": "T1", "active": true, "expected_version": 2}); code != 200 || !strings.Contains(b, token) {
 		t.Fatalf("set_active = %d %s", code, b)
 	}
@@ -542,7 +534,6 @@ func TestTableTokenNeverPersistedAndReplayWorks(t *testing.T) {
 	}
 }
 
-// lama: TestReceiptRejectsInvisibleFormatAndHonours58mm
 func TestReceiptRejectsInvisibleFormatAndHonours58mm(t *testing.T) {
 	app, admin, _ := qaApp(t)
 	for i, patch := range []map[string]any{
@@ -561,7 +552,6 @@ func TestReceiptRejectsInvisibleFormatAndHonours58mm(t *testing.T) {
 	}
 }
 
-// lama: TestQRISBadMerchantLeavesNoOrphanMedia
 func TestQRISBadMerchantLeavesNoOrphanMedia(t *testing.T) {
 	app, admin, _ := qaApp(t)
 	img := photo(t, 300, 300, color.RGBA{10, 20, 200, 255})
@@ -576,7 +566,6 @@ func TestQRISBadMerchantLeavesNoOrphanMedia(t *testing.T) {
 	}
 }
 
-// lama: TestQAClaimAfterPaidRejected
 func TestClaimAfterPaidRejected(t *testing.T) {
 	app, _, cashier := qaGate(t)
 	s, _ := qaWebOrder(t, app, "cp1")
@@ -589,7 +578,6 @@ func TestClaimAfterPaidRejected(t *testing.T) {
 	}
 }
 
-// lama: TestQAConcurrentVerifySingleQueue (customer order path: claim, then 8 verifies at once)
 func TestConcurrentVerifyOfClaimedWebOrderSingleWinner(t *testing.T) {
 	app, _, cashier := qaGate(t)
 	s, _ := qaWebOrder(t, app, "cv1")
@@ -607,12 +595,12 @@ func TestConcurrentVerifyOfClaimedWebOrderSingleWinner(t *testing.T) {
 			ok++
 		}
 	}
+
 	if ok != 1 {
 		t.Fatalf("concurrent verify: wins=%d want exactly 1: %v", ok, codes)
 	}
 }
 
-// lama: TestQARevokedAccountRejected
 func TestRevokedAccountTokenAndLoginRejected(t *testing.T) {
 	app := newApp(t)
 	token := login(t, app, "cashier")
@@ -625,7 +613,6 @@ func TestRevokedAccountTokenAndLoginRejected(t *testing.T) {
 	}
 }
 
-// lama: TestLoginRateLimitAndRoles
 func TestLoginLockedAfterFiveWrongAndCashierCannotEditCatalog(t *testing.T) {
 	app := newApp(t)
 	cashier := login(t, app, "cashier")
@@ -642,7 +629,6 @@ func TestLoginLockedAfterFiveWrongAndCashierCannotEditCatalog(t *testing.T) {
 	}
 }
 
-// lama: TestM8AcceptanceTableQR
 func TestTableQRFlowActivateRegenerateAndCashier403(t *testing.T) {
 	app, admin, cashier := qaApp(t)
 	list := tablesOf(t, app, admin)
@@ -663,6 +649,7 @@ func TestTableQRFlowActivateRegenerateAndCashier403(t *testing.T) {
 		t.Fatalf("regenerate = %d %s", code, body)
 	}
 	fresh := qrToken(t, dataOf(t, body)["qr_url"])
+
 	if fresh == "TOKEN1" || tableCtx(t, app, "TOKEN1") != 404 || tableCtx(t, app, fresh) != 200 {
 		t.Fatal("old QR must be 404, new 200")
 	}
@@ -684,7 +671,6 @@ func TestTableQRFlowActivateRegenerateAndCashier403(t *testing.T) {
 	}
 }
 
-// lama: TestM8AcceptanceReceiptTemplate
 func TestReceiptTemplateAdminPutBothRolesGetStaleAndAudit(t *testing.T) {
 	app, admin, cashier := qaApp(t)
 	if code, _ := putTemplate(t, app, cashier, nil); code != 403 {
@@ -705,6 +691,7 @@ func TestReceiptTemplateAdminPutBothRolesGetStaleAndAudit(t *testing.T) {
 	if code, b := putTemplate(t, app, admin, map[string]any{"expected_revision": 1, "cafe_name": "Kujie Dua", "paper_mm": 58}); code != 200 {
 		t.Fatalf("put 2 = %d %s", code, b)
 	}
+
 	_, got := do(t, app, "GET", "/api/v1/staff/settings/receipt-template", cashier, "")
 	if !strings.Contains(got, `"cafe_name":"Kujie Dua"`) || !strings.Contains(got, `"paper_mm":58`) {
 		t.Fatalf("get after = %s", got)
@@ -714,7 +701,6 @@ func TestReceiptTemplateAdminPutBothRolesGetStaleAndAudit(t *testing.T) {
 	}
 }
 
-// lama: TestPublicBaseIgnoresForwardedHeadersAndHost (baseFor -> config.publicBase, read through GET /staff/tables; Host "evil.com/x?y" never reaches the handler over HTTP (404 at the request line), so an empty Host is the malformed host here)
 func TestPublicBaseIgnoresForwardedHeadersAndHost(t *testing.T) {
 	_, admin, _ := qaApp(t)
 	for _, key := range []string{"app.env", "web.public_base_url"} {
@@ -734,6 +720,7 @@ func TestPublicBaseIgnoresForwardedHeadersAndHost(t *testing.T) {
 				Tables []map[string]any `json:"tables"`
 			} `json:"data"`
 		}
+
 		if err := json.NewDecoder(res.Body).Decode(&out); err != nil || res.StatusCode != 200 || len(out.Data.Tables) != 1 {
 			b, _ := io.ReadAll(res.Body)
 			t.Fatalf("tables(%s %q) = %d %v %s", env, host, res.StatusCode, err, b)

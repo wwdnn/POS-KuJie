@@ -1,5 +1,4 @@
 // Command ops runs backup, verify, restore, reconcile and create-admin for the operator.
-// Secrets come from the environment, never from flags (flags show up in ps).
 package main
 
 import (
@@ -48,7 +47,6 @@ func main() {
 	}
 }
 
-// open connects to url through the shared config (pool sizing, logging). Fatal on failure, like the web process.
 func open(v *viper.Viper, log *logrus.Logger, url string) *gorm.DB {
 	c := viper.New()
 	for _, k := range v.AllKeys() {
@@ -75,10 +73,12 @@ func run(ctx context.Context, cmd string, args []string) error {
 	if cmd == "verify" {
 		return verify(ctx, args)
 	}
+
 	v := config.NewViper()
 	log := config.NewLogger(v)
 	url := v.GetString("database.url")
 	tools := backup.Tools{PGBin: os.Getenv("PGBIN")}
+
 	switch cmd {
 	case "backup":
 		dir := os.Getenv("BACKUP_DIR")
@@ -88,6 +88,7 @@ func run(ctx context.Context, cmd string, args []string) error {
 		db := open(v, log, url)
 		snap, err := backup.TakeSnapshotDB(ctx, db)
 		closeDB(db)
+
 		if err != nil {
 			return err
 		}
@@ -98,6 +99,7 @@ func run(ctx context.Context, cmd string, args []string) error {
 		if m, err = backup.Media(dir, m, os.Getenv("MEDIA_DIR")); err != nil {
 			return err
 		}
+
 		if keys := os.Getenv("AGE_RECIPIENTS"); keys != "" {
 			if m, err = backup.Encrypt(ctx, dir, m, strings.Split(keys, ",")); err != nil {
 				return err
@@ -110,6 +112,7 @@ func run(ctx context.Context, cmd string, args []string) error {
 		}
 		// Retention runs last: older backups are only removed once this one verified.
 		removed, err := backup.Prune(dir, 30, time.Now())
+
 		if err != nil {
 			return err
 		}
@@ -120,6 +123,7 @@ func run(ctx context.Context, cmd string, args []string) error {
 			return err
 		}
 		target := os.Getenv("RESTORE_DATABASE_URL")
+
 		if target == "" || target == url {
 			return fmt.Errorf("RESTORE_DATABASE_URL wajib dan tidak boleh sama dengan DATABASE_URL")
 		}
@@ -133,6 +137,7 @@ func run(ctx context.Context, cmd string, args []string) error {
 		} else if m.Media != "" {
 			fmt.Fprintln(os.Stderr, "peringatan: backup memuat media, set RESTORE_MEDIA_DIR untuk memulihkannya")
 		}
+
 		db := open(v, log, target)
 		defer closeDB(db)
 		epoch, err := backup.RearmDB(ctx, db)
@@ -144,6 +149,7 @@ func run(ctx context.Context, cmd string, args []string) error {
 		if url == "" {
 			return fmt.Errorf("DATABASE_URL wajib")
 		}
+
 		db := open(v, log, url)
 		defer closeDB(db)
 		return createAdmin(ctx, db, log, v)
@@ -153,6 +159,7 @@ func run(ctx context.Context, cmd string, args []string) error {
 			return fmt.Errorf("DATABASE_URL dan RESTORE_DATABASE_URL wajib")
 		}
 		a, err := snapshot(ctx, v, log, url)
+
 		if err != nil {
 			return err
 		}
@@ -191,6 +198,7 @@ func createAdmin(ctx context.Context, db *gorm.DB, log *logrus.Logger, v *viper.
 		return fmt.Errorf("sudah ada %d pengguna; tambah lewat aplikasi", n)
 	}
 	raw := make([]byte, 16)
+
 	if _, err := rand.Read(raw); err != nil {
 		return err
 	}
@@ -200,13 +208,11 @@ func createAdmin(ctx context.Context, db *gorm.DB, log *logrus.Logger, v *viper.
 		name = "Admin"
 	}
 	users := usecase.NewUserAdminUseCase(db, log, config.NewValidator(v), repository.NewUserAdminRepository(), repository.NewAuthRepository())
-	// The first admin audits itself: audit_log needs an existing actor.
 	u, _, err := users.Create(ctx, &model.CreateUserRequest{ID: id, Username: os.Getenv("ADMIN_USERNAME"), Name: name, Role: "admin",
 		Password: os.Getenv("ADMIN_PASSWORD"), ActorID: id, ActorRole: "admin"})
 	if err != nil {
 		return fmt.Errorf("username 3-50 huruf kecil/angka/._-, password 8+ karakter: %w", err)
 	}
-	// The app opens sessions on "drawer" and counts "cafe"; a fresh database has neither.
 	accounts := []map[string]any{{"id": "drawer", "name": "Laci kasir", "kind": "drawer"}, {"id": "cafe", "name": "Kas kafe", "kind": "cafe"}}
 	if err := db.WithContext(ctx).Table("cash_accounts").Clauses(clause.OnConflict{DoNothing: true}).Create(accounts).Error; err != nil {
 		return err

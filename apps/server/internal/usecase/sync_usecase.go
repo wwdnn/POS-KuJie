@@ -25,12 +25,14 @@ func (c *SyncUseCase) Since(ctx context.Context, cursor string, limit int) (page
 	if limit <= 0 || limit > model.MaxChangesPage {
 		limit = model.MaxChangesPage
 	}
+
 	tx := c.DB.WithContext(ctx).Begin()
 	defer tx.Rollback()
 	epoch, err := c.Repo.Epoch(tx)
 	if err != nil {
 		return page, err
 	}
+
 	position := int64(0)
 	if cursor != "" {
 		position, err = parseSyncCursor(cursor, epoch)
@@ -38,6 +40,7 @@ func (c *SyncUseCase) Since(ctx context.Context, cursor string, limit int) (page
 			return page, err
 		}
 	}
+
 	changes, err := c.Repo.ChangesSince(tx, position, limit+1)
 	if err != nil {
 		return page, err
@@ -46,10 +49,12 @@ func (c *SyncUseCase) Since(ctx context.Context, cursor string, limit int) (page
 	if page.HasMore {
 		changes = changes[:limit]
 	}
+
 	page.Changes, page.Epoch = changes, epoch
 	if len(changes) > 0 {
 		position = changes[len(changes)-1].Position
 	}
+
 	page.Cursor = fmt.Sprintf("%s:%d", epoch, position)
 	err = tx.Commit().Error
 	return page, err

@@ -2,7 +2,6 @@ package entity
 
 import "time"
 
-// MediaObject maps media_objects.
 type MediaObject struct {
 	ID         string     `gorm:"column:id;primaryKey"`
 	Mime       string     `gorm:"column:mime"`

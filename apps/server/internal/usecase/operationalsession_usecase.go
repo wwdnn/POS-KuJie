@@ -13,8 +13,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// T102 covers the read side only (current, history). Open/stop/resume/close go
-// through POST /staff/actions and move with the action ledger (T106).
 type OperationalSessionUseCase struct {
 	DB                           *gorm.DB
 	Log                          *logrus.Logger
@@ -27,8 +25,7 @@ func NewOperationalSessionUseCase(db *gorm.DB, logger *logrus.Logger, validate *
 	return &OperationalSessionUseCase{DB: db, Log: logger, Validate: validate, OperationalSessionRepository: operationalSessionRepository}
 }
 
-// Current reports the open shift. No shift is a normal state, not a failure:
-// clients overwrite any cached session with status "not_open".
+// No open shift is a normal state: clients overwrite cached sessions with "not_open".
 func (c *OperationalSessionUseCase) Current(ctx context.Context) (*model.OperationalSessionResponse, error) {
 	open, err := c.OperationalSessionRepository.FindOpen(c.DB.WithContext(ctx))
 	if err != nil {
@@ -41,8 +38,7 @@ func (c *OperationalSessionUseCase) Current(ctx context.Context) (*model.Operati
 	return converter.OperationalSessionToResponse(open), nil
 }
 
-// History returns newest shifts first. It reads limit+1 rows so the caller
-// learns whether another page exists without a count query.
+// Reads limit+1 rows so the caller learns if another page exists without a count query.
 type OpenSessionCommand struct {
 	SessionID, MovementID, CashAccountID, DifferenceReason, ActorID, ActorRole string
 	PhysicalAmountRp                                                           int64
@@ -72,6 +68,7 @@ func (c *OperationalSessionUseCase) Open(tx *gorm.DB, cmd OpenSessionCommand) (*
 		}
 		return nil, model.ErrSessionAlreadyOpen
 	}
+
 	if old, err := c.OperationalSessionRepository.LockByID(tx, cmd.SessionID); err != nil || old != nil {
 		if err != nil {
 			return nil, err
@@ -126,6 +123,7 @@ func (c *OperationalSessionUseCase) Close(tx *gorm.DB, id string, version int64,
 	if s.Status != string(entity.StoppedAccepting) || s.Version != version {
 		return nil, model.ErrInvalidSession
 	}
+
 	if n, err := c.OperationalSessionRepository.UnsettledCount(tx, id); err != nil || n > 0 {
 		if err != nil {
 			return nil, err
@@ -138,6 +136,7 @@ func (c *OperationalSessionUseCase) Close(tx *gorm.DB, id string, version int64,
 		}
 		return nil, model.ErrFinalCountRequired
 	}
+
 	reserves, err := c.OperationalSessionRepository.UntakenReserves(tx, id)
 	if err != nil {
 		return nil, err
@@ -149,6 +148,7 @@ func (c *OperationalSessionUseCase) Close(tx *gorm.DB, id string, version int64,
 		}
 		byID[d.OrderID] = d
 	}
+
 	for _, reserve := range reserves {
 		d, ok := byID[reserve.ID]
 		if !ok {
@@ -186,7 +186,6 @@ func (c *OperationalSessionUseCase) History(ctx context.Context, after *model.Cu
 	return out, next, nil
 }
 
-// CloseInTx runs Close in its own transaction (REST close; the action path already has one).
 func (c *OperationalSessionUseCase) CloseInTx(ctx context.Context, id string, version int64, countID string, decisions []ReserveDecision, actor string, at time.Time) (closed *model.OperationalSessionResponse, err error) {
 	err = c.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) (e error) {
 		closed, e = c.Close(tx, id, version, countID, decisions, actor, at)

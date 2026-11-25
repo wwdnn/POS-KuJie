@@ -14,9 +14,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// Shift-length limits. Idle logout protects a tablet left on the counter; the
-// absolute limit makes sure a token cannot outlive the day it was issued even
-// if someone keeps it warm.
 const (
 	StaffIdleTimeout     = 30 * time.Minute
 	StaffAbsoluteTimeout = 8 * time.Hour
@@ -35,8 +32,6 @@ func NewAuthUseCase(db *gorm.DB, logger *logrus.Logger, validate *validator.Vali
 	return &AuthUseCase{DB: db, Log: logger, Validate: validate, AuthRepository: authRepository}
 }
 
-// ValidateLogin is separate so the controller can reject a malformed body
-// before it spends a rate-limit slot.
 func (c *AuthUseCase) ValidateLogin(request *model.LoginRequest) *model.Problem {
 	if err := c.Validate.Struct(request); err != nil {
 		return model.ProblemInvalidInput("Username dan kata sandi wajib diisi.")
@@ -44,9 +39,7 @@ func (c *AuthUseCase) ValidateLogin(request *model.LoginRequest) *model.Problem 
 	return nil
 }
 
-// Login answers with one error for every wrong attempt, whether the account is
-// missing, disabled, or the password is wrong, so a guessing attacker learns
-// nothing about which usernames exist.
+// One error for every failure so attackers cannot enumerate usernames.
 func (c *AuthUseCase) Login(ctx context.Context, request *model.LoginRequest) (*model.LoginResponse, error) {
 	if p := c.ValidateLogin(request); p != nil {
 		return nil, p
@@ -57,9 +50,7 @@ func (c *AuthUseCase) Login(ctx context.Context, request *model.LoginRequest) (*
 	tx := c.DB.WithContext(ctx).Begin()
 	defer tx.Rollback()
 
-	// Counting a failed attempt is itself a write. Rolling back on rejection
-	// would undo that count and the lockout would never trigger, so the
-	// transaction is committed first and the rejection reported after.
+	// Failed-attempt count is a write: commit before reporting rejection or lockout never triggers.
 	rejection, user, err := c.attempt(tx, request, now, token)
 	if err != nil {
 		c.Log.WithError(err).Error("error logging in")
@@ -87,6 +78,7 @@ func (c *AuthUseCase) attempt(tx *gorm.DB, request *model.LoginRequest, now time
 	if err != nil {
 		return nil, nil, err
 	}
+
 	ok := user != nil && user.Active &&
 		bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(request.Password)) == nil
 	if !ok {
@@ -102,6 +94,7 @@ func (c *AuthUseCase) attempt(tx *gorm.DB, request *model.LoginRequest, now time
 		}
 		return model.ProblemInvalidCredentials(), nil, nil
 	}
+
 	if err := c.AuthRepository.ClearAttempt(tx, request.Username); err != nil {
 		return nil, nil, err
 	}
@@ -118,8 +111,6 @@ func (c *AuthUseCase) attempt(tx *gorm.DB, request *model.LoginRequest, now time
 	return nil, user, nil
 }
 
-// Authenticate is called on every staff request, so it both checks the
-// session and renews the idle clock in one trip.
 func (c *AuthUseCase) Authenticate(ctx context.Context, token string) (*model.Auth, error) {
 	if token == "" {
 		return nil, model.ProblemUnauthorized("Token tidak valid.")
@@ -137,8 +128,6 @@ func (c *AuthUseCase) Authenticate(ctx context.Context, token string) (*model.Au
 		return nil, model.ProblemUnauthorized("Token tidak valid.")
 	}
 	if now.After(session.ExpiresAt) || now.Sub(session.LastSeenAt) > StaffIdleTimeout {
-		// Expiring on read means a tablet that sat idle cannot be woken up by
-		// simply keeping the token around.
 		if err := c.AuthRepository.RevokeByTokenHash(tx, HashToken(token), now); err != nil {
 			c.Log.WithError(err).Error("error revoking expired staff session")
 			return nil, model.ProblemInternal("Kesalahan server", "Sesi tidak dapat dibaca.")
@@ -148,6 +137,7 @@ func (c *AuthUseCase) Authenticate(ctx context.Context, token string) (*model.Au
 		}
 		return nil, model.ProblemUnauthorized("Token tidak valid.")
 	}
+
 	if err := c.AuthRepository.TouchSession(tx, session.ID, now); err != nil {
 		c.Log.WithError(err).Error("error touching staff session")
 		return nil, model.ProblemInternal("Kesalahan server", "Sesi tidak dapat dibaca.")
@@ -158,8 +148,6 @@ func (c *AuthUseCase) Authenticate(ctx context.Context, token string) (*model.Au
 	return converter.StaffUserToResponse(&session.User), nil
 }
 
-// Logout ends one device's session. Errors are logged, not surfaced: the
-// client is leaving either way.
 func (c *AuthUseCase) Logout(ctx context.Context, token string) {
 	if token == "" {
 		return

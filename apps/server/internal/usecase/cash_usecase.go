@@ -13,11 +13,9 @@ import (
 	"gorm.io/gorm"
 )
 
-// CashUseCase: T104 needs only the drawer-in movement of a cash payment. T105 adds
-// the rest (manual movements, transfers, closing) on this type without changing this signature.
 type CashUseCase struct {
 	CashRepository *repository.CashRepository
-	DB             *gorm.DB // set by Attach; the T104 hook needs none
+	DB             *gorm.DB
 	Log            *logrus.Logger
 	Sessions       *OperationalSessionUseCase
 }
@@ -26,8 +24,7 @@ func NewCashUseCase(r *repository.CashRepository) *CashUseCase {
 	return &CashUseCase{CashRepository: r}
 }
 
-// RecordDrawerIn appends a cash payment to the drawer ledger inside the caller's transaction.
-// The drawer row is locked first so two cashiers settling at once append in a defined order.
+// Drawer row locked first so concurrent cashiers append in a defined order.
 func (c *CashUseCase) RecordDrawerIn(tx *gorm.DB, movementID, sessionID, paymentID string, amountRp int64, actorID, actorRole string, at time.Time) (entity.CashMovement, error) {
 	account, err := c.CashRepository.LockAccount(tx, "drawer")
 	if err != nil {
@@ -44,15 +41,12 @@ func (c *CashUseCase) RecordDrawerIn(tx *gorm.DB, movementID, sessionID, payment
 	return m, nil
 }
 
-// Attach gives the cash use case a DB and the shift reader for the REST endpoints; T104's
-// constructor stays as it was.
 func (c *CashUseCase) Attach(db *gorm.DB, log *logrus.Logger, sessions *OperationalSessionUseCase) *CashUseCase {
 	c.DB, c.Log, c.Sessions = db, log, sessions
 	return c
 }
 
-// currentSessionID answers empty when no shift is open: cash recorded outside a shift
-// still has to land in the ledger; it simply belongs to no session.
+// Empty when no shift is open: cash outside a shift belongs to no session.
 func (c *CashUseCase) currentSessionID(ctx context.Context) string {
 	s, err := c.Sessions.Current(ctx)
 	if err != nil || s == nil {
@@ -61,7 +55,6 @@ func (c *CashUseCase) currentSessionID(ctx context.Context) string {
 	return s.ID
 }
 
-// CurrentSessionID is read by the recap controller to scope a cashier to the open shift.
 func (c *CashUseCase) CurrentSessionID(ctx context.Context) string { return c.currentSessionID(ctx) }
 
 func (c *CashUseCase) fail(err error, detail string) error {
@@ -73,7 +66,7 @@ func (c *CashUseCase) fail(err error, detail string) error {
 		return model.ProblemCashREST(err)
 	}
 	c.Log.WithError(err).Warn(detail)
-	return model.ProblemCashREST(err) // old API: anything else is "account not found"
+	return model.ProblemCashREST(err)
 }
 
 func (c *CashUseCase) Accounts(ctx context.Context) ([]entity.CashAccount, error) {
@@ -111,7 +104,6 @@ func (c *CashUseCase) RecordManualMovement(ctx context.Context, req model.CashMo
 	return result, c.failIf(err, "manual movement")
 }
 
-// SaveManualMovement is the in-transaction part, shared with the offline cash.record_movement action.
 func (c *CashUseCase) SaveManualMovement(tx *gorm.DB, req model.CashMovementRequest, sessionID string, actor model.Auth, at time.Time) (entity.CashMovement, error) {
 	if req.AccountID == "" || req.AmountRp <= 0 || (req.Direction != "in" && req.Direction != "out") {
 		return entity.CashMovement{}, model.ErrInvalidCash
@@ -141,6 +133,7 @@ func (c *CashUseCase) RecordTransfer(ctx context.Context, req model.CashTransfer
 		req.TransferID = randomToken()
 	}
 	sessionID := c.currentSessionID(ctx)
+
 	err = c.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if req.SourceID == "" || req.DestID == "" || req.SourceID == req.DestID || req.AmountRp <= 0 {
 			return model.ErrInvalidCash
@@ -151,6 +144,7 @@ func (c *CashUseCase) RecordTransfer(ctx context.Context, req model.CashTransfer
 			result = *existing
 			return nil
 		}
+
 		ids := []string{req.SourceID, req.DestID}
 		sort.Strings(ids)
 		accounts := make(map[string]*entity.CashAccount, 2)
@@ -161,14 +155,17 @@ func (c *CashUseCase) RecordTransfer(ctx context.Context, req model.CashTransfer
 			}
 			accounts[id] = a
 		}
+
 		if accounts[req.SourceID].BalanceRp < req.AmountRp {
 			return model.ErrInsufficientCash
 		}
+
 		result = entity.CashTransfer{ID: req.TransferID, SourceID: req.SourceID, DestID: req.DestID, AmountRp: req.AmountRp,
 			Reason: req.Reason, RecordedBy: actor.ID, Role: actor.Role, CreatedAt: at}
 		if err := c.CashRepository.SaveTransfer(tx, result); err != nil {
 			return err
 		}
+
 		for _, m := range []entity.CashMovement{
 			{ID: req.TransferID + "-out", AccountID: req.SourceID, Direction: "out"},
 			{ID: req.TransferID + "-in", AccountID: req.DestID, Direction: "in"},
@@ -192,6 +189,7 @@ func (c *CashUseCase) RecordCount(ctx context.Context, req model.CashCountReques
 		req.CountType = "spot"
 	}
 	sessionID := c.currentSessionID(ctx)
+
 	err = c.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if req.AccountID == "" || req.PhysicalRp < 0 {
 			return model.ErrInvalidCash
@@ -230,7 +228,6 @@ func (c *CashUseCase) Recap(ctx context.Context, f model.RecapFilter) (result mo
 	return result, nil
 }
 
-// CreateAccount runs inside the action transaction (cash.create_account).
 func (c *CashUseCase) CreateAccount(tx *gorm.DB, req model.CreateAccountRequest, actor model.Auth, at time.Time) (entity.CashAccount, error) {
 	if req.AccountID == "" || req.Name == "" || len(req.Name) > 100 || req.OpeningRp < 0 ||
 		(req.Kind != "bank" && req.Kind != "wallet" && req.Kind != "cafe") {

@@ -2,7 +2,6 @@ package entity
 
 import "time"
 
-// FulfillmentRecord maps fulfillment_records (production and delivery events).
 type FulfillmentRecord struct {
 	ID                string    `gorm:"column:id;primaryKey"`
 	WorkRequirementID string    `gorm:"column:work_requirement_id"`
@@ -14,7 +13,6 @@ type FulfillmentRecord struct {
 
 func (FulfillmentRecord) TableName() string { return "fulfillment_records" }
 
-// WorkDispatch maps work_dispatches (a ticket handed to a work group).
 type WorkDispatch struct {
 	ID           string    `gorm:"column:id;primaryKey"`
 	OrderID      string    `gorm:"column:order_id"`

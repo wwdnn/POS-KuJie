@@ -17,8 +17,7 @@ import (
 
 const pgBin = "/Library/PostgreSQL/16/bin"
 
-// drillDB returns a pool on the test database. The drill wipes this schema, so
-// it refuses anything whose name is not clearly a test database.
+// drillDB refuses any database whose name is not clearly a test one; the drill wipes the schema.
 func drillDB(t *testing.T) (*pgxpool.Pool, string) {
 	t.Helper()
 	url := os.Getenv("DATABASE_URL")
@@ -28,6 +27,7 @@ func drillDB(t *testing.T) (*pgxpool.Pool, string) {
 	if !strings.Contains(url, "_test") {
 		t.Fatal("restore drill wipes the schema; refusing a non-test database")
 	}
+
 	if _, err := os.Stat(pgBin + "/pg_dump"); err != nil {
 		t.Skip("pg_dump not installed at " + pgBin)
 	}
@@ -40,7 +40,6 @@ func drillDB(t *testing.T) (*pgxpool.Pool, string) {
 	return pool, url
 }
 
-// migrate applies db/migrations through the same runner the apps use (GORM, config.Migrate).
 func migrate(t *testing.T, url string) {
 	t.Helper()
 	gdb, err := gorm.Open(postgres.Open(url), &gorm.Config{})
@@ -129,6 +128,7 @@ func TestBackupRestoreDrillReconcilesAndRearms(t *testing.T) {
 	var status string
 	var by *string
 	pool.QueryRow(ctx, `select status, locked_by from outbox_jobs where id='j1'`).Scan(&status, &by)
+
 	if status != "pending" || by != nil {
 		t.Fatalf("in-flight job not released: %s %v", status, by)
 	}
@@ -136,10 +136,9 @@ func TestBackupRestoreDrillReconcilesAndRearms(t *testing.T) {
 	if status != "done" {
 		t.Fatal("finished job was replayed")
 	}
-	// The app must still start on the restored schema.
 	migrate(t, url)
-	// The GORM variants (cmd/ops) must read the same snapshot as the pgx ones.
 	gdb, err := gorm.Open(postgres.Open(url), &gorm.Config{})
+
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,6 +178,7 @@ func TestVerifyDetectsCorruptionAndFailedBackupLeavesOldOne(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if _, err := tools.Create(ctx, "postgresql://nobody@127.0.0.1:1/none", dir, "t", 1, time.Now()); err == nil {
 		t.Fatal("backup of an unreachable database reported success")
 	}
@@ -210,6 +210,7 @@ func TestPruneKeepsNewestAndWithinRetention(t *testing.T) {
 		os.WriteFile(filepath.Join(dir, name+".manifest.json"), []byte(`{"file":"`+name+`","created_at":"`+at.Format(time.RFC3339)+`"}`), 0o600)
 	}
 	removed, err := Prune(dir, 30, now)
+
 	if err != nil || len(removed) != 4 {
 		t.Fatalf("removed=%v err=%v", removed, err)
 	}
@@ -242,6 +243,7 @@ func TestEncryptOffsiteRoundTripWithAgeAndLocalRemote(t *testing.T) {
 	if out, err := exec.Command("age-keygen", "-o", keyFile).CombinedOutput(); err != nil {
 		t.Fatal(string(out))
 	}
+
 	pub, _ := exec.Command("age-keygen", "-y", keyFile).Output()
 	plain := []byte("money data")
 	m := Manifest{File: "thekujie-x.dump"}
@@ -251,6 +253,7 @@ func TestEncryptOffsiteRoundTripWithAgeAndLocalRemote(t *testing.T) {
 		t.Fatal("unencrypted backup went offsite")
 	}
 	m, err := Encrypt(ctx, dir, m, []string{strings.TrimSpace(string(pub))})
+
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,6 +264,7 @@ func TestEncryptOffsiteRoundTripWithAgeAndLocalRemote(t *testing.T) {
 	if strings.Contains(string(cipher), "money data") {
 		t.Fatal("offsite copy is readable without the private key")
 	}
+
 	out, err := exec.Command("age", "--decrypt", "-i", keyFile, filepath.Join(remote, m.Encrypted)).Output()
 	if err != nil || string(out) != "money data" {
 		t.Fatalf("decrypt = %q %v", out, err)

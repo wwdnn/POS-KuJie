@@ -8,7 +8,6 @@ import (
 	"github.com/thekujie/server/internal/gateway/telegram"
 )
 
-// lama: TestSupportingFailuresRemainVisible (the gateways reject a missing destination in their own tests; this is the status the admin reads)
 func TestOperationsStatusShowsSupportingFailures(t *testing.T) {
 	uc := &OperationsUseCase{Sheets: sheets.New(""), Telegram: telegram.New("", "")}
 	if err := uc.Sheets.ExportSession(context.Background(), "s1", map[string]int{}); err == nil {

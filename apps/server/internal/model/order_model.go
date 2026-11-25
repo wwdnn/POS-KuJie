@@ -20,34 +20,29 @@ type CreateOrderRequest struct {
 		Notes     string   `json:"notes"`
 	} `json:"items"`
 
-	// Set by the controller, never decoded.
 	IdempotencyKey    string    `json:"-"`
 	CustomerSessionID string    `json:"-"`
 	Now               time.Time `json:"-"`
 }
 
-// RemovedItem is a reserve line the kitchen declared unavailable (FR20).
 type RemovedItem struct {
 	ID           string `json:"id"`
 	NameSnapshot string `json:"name_snapshot"`
 	Quantity     int    `json:"quantity"`
 }
 
-// RefundSummary tells the guest what they are owed without exposing staff notes.
 type RefundSummary struct {
-	Status    string `json:"status"` // none | pending | done
+	Status    string `json:"status"`
 	TotalRp   int64  `json:"total_rp"`
 	PaidRp    int64  `json:"paid_rp"`
 	PendingRp int64  `json:"pending_rp"`
 }
 
-// PaymentInstructions ride on the order so the QR and the amount come from one response.
 type PaymentInstructions struct {
 	MerchantName string `json:"merchant_name"`
 	QRURL        string `json:"qr_url"`
 }
 
-// CustomerOrderResponse is the order as the guest sees it. Same body for 201, replay and GET.
 type CustomerOrderResponse struct {
 	*entity.OrderView
 	Fulfillment []entity.WorkProgress `json:"fulfillment"`
@@ -60,19 +55,16 @@ type CustomerOrderResponse struct {
 	Instructions *PaymentInstructions `json:"payment_instructions"`
 }
 
-// CreateOrderResult carries the replay flag the controller turns into 200 vs 201.
 type CreateOrderResult struct {
 	Order    *CustomerOrderResponse
 	Replayed bool
 }
 
-// SubmissionResponse answers "did my order go through?" (found).
 type SubmissionResponse struct {
 	State string                 `json:"state"`
 	Order *CustomerOrderResponse `json:"order,omitempty"`
 }
 
-// ReceiptResponse is the proof of a verified payment.
 type ReceiptResponse struct {
 	Order    *entity.OrderView    `json:"order"`
 	Payments []entity.PaymentView `json:"payments"`
@@ -84,7 +76,6 @@ type StaffOrderResponse struct {
 	RemovedItems []RemovedItem `json:"removed_items"`
 }
 
-// TransactionRow is one line of the staff Riwayat list.
 type TransactionRow struct {
 	OrderID         string    `json:"order_id"`
 	Code            string    `json:"order_code"`
@@ -100,7 +91,6 @@ type TransactionRow struct {
 	CreatedAt       time.Time `json:"created_at"`
 }
 
-// TransactionFilter: Search matches code, table name, customer label or A-nn; RefundPending keeps orders owing money back.
 type TransactionFilter struct {
 	Search        string
 	RefundPending bool
@@ -134,7 +124,6 @@ func ProblemReceiptUnavailable() *Problem {
 	return NewProblem(http.StatusConflict, "RECEIPT_UNAVAILABLE", "Struk belum tersedia", "Struk tersedia setelah pembayaran terverifikasi.")
 }
 
-// ProblemItemUnavailable pins the missing menu line (items[i].menu_id).
 func ProblemItemUnavailable(field string) *Problem {
 	const detail = "Ada menu yang sudah habis atau tidak aktif."
 	p := NewProblem(http.StatusNotFound, "NOT_FOUND", "Menu tidak tersedia", detail)
@@ -142,7 +131,6 @@ func ProblemItemUnavailable(field string) *Problem {
 	return p
 }
 
-// ProblemOrderInvalid is INVALID_INPUT with one errors[] entry; field and code are optional.
 func ProblemOrderInvalid(field, code, detail string) *Problem {
 	if code == "" {
 		code = "ORDER_INVALID"

@@ -14,24 +14,25 @@ func NewQuarantineController(q *usecase.QuarantineUseCase) *QuarantineController
 	return &QuarantineController{Quarantine: q}
 }
 
-// List is FR96: archived-but-unapplied offline actions. Admin only (route guard).
 func (c *QuarantineController) List(ctx *fiber.Ctx) error {
 	limit, after, err := PageParams(ctx)
 	if err != nil {
 		return err
 	}
+
 	rows, next, err := c.Quarantine.List(ctx.UserContext(), ctx.Query("status"), after, limit)
 	if err != nil {
 		return err
 	}
+
 	out := map[string]any{"items": rows, "next_cursor": nil}
 	if next != nil {
 		out["next_cursor"] = SignCursor(*next)
 	}
+
 	return Respond(ctx, fiber.StatusOK, out)
 }
 
-// RegisterQuarantineActions adds sync.resolve_quarantine: admin only (FR96).
 func RegisterQuarantineActions(c *ActionController, q *usecase.QuarantineUseCase) {
 	c.Register("sync.resolve_quarantine", usecase.ActionHandler{Cashier: false, Apply: func(tx usecase.Tx, in usecase.ActionInput) (json.RawMessage, error) {
 		var p struct {

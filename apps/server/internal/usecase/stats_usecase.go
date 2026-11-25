@@ -17,7 +17,6 @@ func NewStatsUseCase(db *gorm.DB, repo *repository.StatsRepository) *StatsUseCas
 	return &StatsUseCase{DB: db, Repo: repo}
 }
 
-// Read feeds the Prometheus gauges at scrape time.
 func (c *StatsUseCase) Read(ctx context.Context) (telemetry.Stats, error) {
 	return c.Repo.Read(c.DB.WithContext(ctx))
 }

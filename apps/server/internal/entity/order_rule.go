@@ -5,13 +5,12 @@ import "time"
 type OrderStatus string
 
 const (
-	// OrderAwaitingKitchen: a reserve order waits for the kitchen to confirm item availability before the guest is asked to pay (FR19, FR20).
 	OrderAwaitingKitchen      OrderStatus = "awaiting_kitchen"
 	OrderAwaitingPayment      OrderStatus = "awaiting_payment"
 	OrderAwaitingVerification OrderStatus = "awaiting_verification"
 	OrderExpired              OrderStatus = "expired"
 	OrderQueued               OrderStatus = "queued"
-	// OrderReservePaid: a paid reserve order waits here until staff release it; the queue number is given on release (FR24, FR37).
+	// OrderReservePaid: waits until staff release it; the queue number is given on release (FR24, FR37).
 	OrderReservePaid OrderStatus = "reserve_paid"
 	OrderCancelled   OrderStatus = "cancelled"
 	OrderCompleted   OrderStatus = "completed"
@@ -42,16 +41,13 @@ const (
 	Reserve  ServiceType = "reserve"
 )
 
-// TakeawayFeeRp is only the seed value of cash_settings.takeaway_fee_rp; orders read the live setting.
 const TakeawayFeeRp int64 = 2000
 
-// Limits per order line, enforced by the server and mirrored by the clients.
 const (
 	MaxItemQuantity = 99
 	MaxItemNotes    = 200
 )
 
-// RoundCash applies the admin rounding policy once to a cash total (FR102).
 func RoundCash(total int64, mode string, multipleRp int64) (delta, after int64) {
 	switch mode {
 	case "up":
@@ -61,6 +57,7 @@ func RoundCash(total int64, mode string, multipleRp int64) (delta, after int64) 
 	default:
 		return 0, total
 	}
+
 	return after - total, after
 }
 
@@ -113,20 +110,19 @@ type OrderView struct {
 	TotalRp              int64           `json:"total_due_rp"`
 	PaidRp               int64           `json:"paid_rp"`
 	RemainingDueRp       int64           `json:"remaining_due_rp"`
-	Checkout             Checkout        `json:"checkout"`
-	QueueNumber          int64           `json:"queue_number"`
-	CancelReason         string          `json:"cancel_reason"`
-	AccessUntil          time.Time       `json:"access_until"`
-	Corrections          []Correction    `json:"corrections,omitempty"`
-	Source               string          `json:"source"`         // counter | table | manual
-	CustomerLabel        string          `json:"customer_label"` // FR122: nomor meja / nama pelanggan, hanya source=counter
-	// CustomerLabelMissing is derived on read (counter order queued offline before FR122): UI marks it "perlu dilengkapi".
-	CustomerLabelMissing bool       `json:"customer_label_missing,omitempty"`
-	CashRounding         *RoundInfo `json:"cash_rounding,omitempty"`
-	Version              int64      `json:"version"`
-	CreatedAt            time.Time  `json:"created_at"`
-	// SubmissionHash and Replayed never leave the server: they carry the
-	// idempotency check between layers.
+
+	Checkout             Checkout     `json:"checkout"`
+	QueueNumber          int64        `json:"queue_number"`
+	CancelReason         string       `json:"cancel_reason"`
+	AccessUntil          time.Time    `json:"access_until"`
+	Corrections          []Correction `json:"corrections,omitempty"`
+	Source               string       `json:"source"`
+	CustomerLabel        string       `json:"customer_label"`
+	CustomerLabelMissing bool         `json:"customer_label_missing,omitempty"`
+	CashRounding         *RoundInfo   `json:"cash_rounding,omitempty"`
+	Version              int64        `json:"version"`
+	CreatedAt            time.Time    `json:"created_at"`
+	// SubmissionHash and Replayed never leave the server: they carry the idempotency check.
 	SubmissionHash []byte `json:"-"`
 	Replayed       bool   `json:"-"`
 }
@@ -134,7 +130,7 @@ type OrderView struct {
 type PaymentView struct {
 	ID                  string    `json:"payment_id"`
 	OrderID             string    `json:"order_id"`
-	Method              string    `json:"method"` // cash | qris
+	Method              string    `json:"method"`
 	AmountRp            int64     `json:"amount_rp"`
 	CashTenderedRp      int64     `json:"cash_tendered_rp,omitempty"`
 	CashChangeRp        int64     `json:"cash_change_rp,omitempty"`
@@ -157,7 +153,7 @@ type RefundView struct {
 	DoneAt     time.Time `json:"done_at"`
 	DoneMethod string    `json:"done_method"`
 	DoneRef    string    `json:"done_ref"`
-	// SourcePaymentID is the payment this refund hands back; it lets staff re-use that money on a new order.
+	// SourcePaymentID lets staff re-use the refunded money on a new order.
 	SourcePaymentID string `json:"-"`
 }
 
@@ -212,8 +208,6 @@ type WorkProgress struct {
 	Version      int64  `json:"version"`
 }
 
-// WorkDispatch records that a ticket for one work group was handed over,
-// either by printer or by hand when the printer is dead.
 type WorkDispatchView struct {
 	ID           string    `json:"dispatch_id"`
 	OrderID      string    `json:"order_id"`
