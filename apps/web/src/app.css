@@ -155,9 +155,10 @@ button:disabled { cursor: not-allowed; }
 #kujie-menu .tf-dot.bad{background:#d64545;box-shadow:0 0 0 3px #d645451f}
 #kujie-menu .tf-orders-go{flex:0 0 32px;width:32px;height:32px;border-radius:50%;background:#fff;display:grid;place-items:center;color:#1765ad;box-shadow:0 2px 6px #1765ad26}
 #kujie-menu .tf-orders-go svg.lucide{width:16px!important;height:16px!important;min-width:16px}
-#kujie-menu .tf-notice{position:relative;padding-right:44px}
-#kujie-menu .tf-notice-close{position:absolute;top:0;right:0;width:44px;height:44px;display:grid;place-items:center;background:none;border:0;color:inherit;cursor:pointer}
-#kujie-menu .tf-notice-close svg{width:16px;height:16px}
+#kujie-menu .tf-notice{display:flex;align-items:center;gap:8px}
+#kujie-menu .tf-notice>span{flex:1;min-width:0}
+#kujie-menu .tf-notice-close{flex:0 0 32px;width:32px;height:32px;margin:-6px -6px -6px 0;display:grid;place-items:center;padding:0;border-radius:50%;background:#0000000d;color:inherit;cursor:pointer;touch-action:manipulation}
+#kujie-menu .tf-notice-close svg.lucide{width:14px!important;height:14px!important;min-width:0;stroke-width:2.4}
 
 /* Reserve: catatan di keranjang dan daftar menu yang dibuang dapur. */
 #kujie-menu .kc-reserve-note{display:flex;gap:10px;align-items:flex-start;margin:0 0 14px;padding:12px 14px;border-radius:16px;background:#eaf3ff;color:#386591;font-size:12px;line-height:1.6}
