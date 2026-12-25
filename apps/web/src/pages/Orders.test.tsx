@@ -30,6 +30,13 @@ describe('pesanan pelanggan', () => {
         expect(screen.getByText('Pesan ulang')).toBeTruthy();
         expect(screen.queryByText('Lihat nomor antrean')).toBeNull();
     });
+    it('back dari detail pesanan kembali ke daftar walau hash sama', async () => {
+        prepare([{ ...base }]);
+        render(<Page orders />);
+        fireEvent.click(await screen.findByText('Bayar sekarang'));
+        fireEvent.click(await screen.findByLabelText('Lihat pesanan saya'));
+        expect(await screen.findByText('Bayar sekarang')).toBeTruthy();
+    });
     it('pesan ulang membuat ID pesanan baru', async () => {
         prepare([{ ...base, order_status: 'expired' }]);
         const create = vi.spyOn(api, 'createOrder').mockResolvedValue({ ...base, order_id: 'new-id' });

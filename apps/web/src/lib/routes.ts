@@ -17,4 +17,6 @@ export const menuHref = (token: string, reserve = false) => reserve ? '#/reserve
 
 /** Back in-app: ganti entri riwayat (bukan tambah) supaya tombol back browser tidak berputar. */
 export const replaceHash = (hash: string) => { window.location.replace(hash); };
-export const goBack = (e: Event) => { e.preventDefault(); replaceHash((e.currentTarget as HTMLAnchorElement).getAttribute('href') ?? '#/'); };
+export const BACK_EVENT = 'kujie:back';
+/** Layar pesanan dipilih lewat state, hash tetap #/orders: back ke hash yang sama tidak memicu hashchange, jadi kabari MenuPage lewat event. */
+export const goBack = (e: Event) => { e.preventDefault(); window.dispatchEvent(new Event(BACK_EVENT)); replaceHash((e.currentTarget as HTMLAnchorElement).getAttribute('href') ?? '#/'); };

@@ -5,7 +5,7 @@ import { api, ApiError, ConnectionError, type Catalog, type MenuItem, type NewOr
 import { loadConfirmed, loadJSON, loadPending, rememberKitchen, removedFor, saveConfirmed, savePending, saveOrder } from '@/lib/persistence';
 import { poll, pollVisible } from '@/lib/polling';
 import { now as serverNow } from '@/lib/clock';
-import { menuHref as menuHrefFor } from '@/lib/routes';
+import { BACK_EVENT, menuHref as menuHrefFor } from '@/lib/routes';
 import { addItem, cartTotal, changeQuantity, type Cart } from '@/lib/cart';
 import { ErrorState, Loading, type Notice } from '@/components/State';
 import { MenuBrowser } from '@/components/customer/MenuBrowser';
@@ -43,6 +43,7 @@ export function MenuPage({ token, reserve = false, showCart = false, showOrders 
     useEffect(() => { const update = () => setOnline(navigator.onLine); window.addEventListener('online', update); window.addEventListener('offline', update); return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update); }; }, []);
     useEffect(() => { saveOrder(order); if (order) rememberKitchen(order); }, [order]);
     useEffect(() => { if (showOrders) setOrder(null); }, [showOrders]);
+    useEffect(() => { const back = () => setOrder(null); window.addEventListener(BACK_EVENT, back); return () => window.removeEventListener(BACK_EVENT, back); }, []);
     useEffect(() => { if (!showOrders) return; const timer = setInterval(() => setNow(serverNow()), 1000); return () => clearInterval(timer); }, [showOrders]);
     useEffect(() => { let active = true; const refresh = () => api.orders().then(result => { if (active) { setOrders(result.items); setConnectionIssue(false); } }).catch(reason => { if (active) { if (reason instanceof ApiError && reason.status === 401) { setOrders([]); setConnectionIssue(false); return; } setConnectionIssue(true); } throw reason; }); refresh().catch(() => undefined); if (!showOrders) return () => { active = false; }; const stop = poll(refresh, 5000); return () => { active = false; stop(); }; }, [showOrders, token]);
     useEffect(() => {
