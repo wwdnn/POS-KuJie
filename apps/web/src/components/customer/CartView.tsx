@@ -1,3 +1,4 @@
+import { replaceHash } from '@/lib/routes';
 import { useState } from 'preact/hooks';
 import { formatRupiah, type Catalog, type ServiceType } from '@/lib/api';
 import { changeQuantity, MAX_NOTES, MAX_QUANTITY, removeItem, setNotes, setQuantity, type Cart } from '@/lib/cart';
@@ -12,7 +13,7 @@ export function CartView({ cart, catalog, total, subtotal, takeawayFee, open, bu
     const blocked = cart.some(soldOut);
     const count = cart.reduce((sum, item) => sum + item.quantity, 0);
     const fee = serviceType === 'takeaway' && cart.length > 0;
-    const back = () => { window.location.hash = menuHref; };
+    const back = () => replaceHash(menuHref);
     const choices = (item: Cart[number]) => item.options.map(option => catalog.items.find(menu => menu.id === item.menu_item_id)?.option_groups.find(group => group.id === option.group_id)?.options.find(entry => entry.id === option.option_id)?.name).filter(Boolean);
     return <section class="kc-page" aria-label="Halaman keranjang">
         <header class="kc-header"><button type="button" class="kc-back" aria-label="Kembali ke menu" onClick={back}><Icon name="arrow-left" /></button><div><small>Sebelum mulai menikmati</small><h1>Keranjangmu</h1></div><img class="kc-header-mascot" src="/img/mascot-cart.webp" alt="Maskot Ku Jie membawa keranjang" /></header>

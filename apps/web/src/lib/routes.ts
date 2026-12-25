@@ -14,3 +14,7 @@ export function parseRoute(hash: string): Route {
     }
 }
 export const menuHref = (token: string, reserve = false) => reserve ? '#/reserve' : '#/t/' + encodeURIComponent(token);
+
+/** Back in-app: ganti entri riwayat (bukan tambah) supaya tombol back browser tidak berputar. */
+export const replaceHash = (hash: string) => { window.location.replace(hash); };
+export const goBack = (e: Event) => { e.preventDefault(); replaceHash((e.currentTarget as HTMLAnchorElement).getAttribute('href') ?? '#/'); };

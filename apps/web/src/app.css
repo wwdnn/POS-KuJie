@@ -13,7 +13,7 @@ button:disabled { cursor: not-allowed; }
 #kujie-menu .tf-home-notice { margin: 15px 22px 0; }
 #kujie-menu .kc-content > .tf-notice, #kujie-menu .kpay-body > .tf-notice, #ko-app .ko-body > .tf-notice { margin-bottom: 15px; }
 #kujie-menu .kj-picture img, #kujie-menu .kc-item-photo img, #kujie-menu .kp-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
-#kujie-menu .kpay-qr-card img { display: block; width: min(240px, 100%); height: auto; aspect-ratio: 1; margin: 0 auto 10px; background: #fff; }
+#kujie-menu .kpay-qr-card img { display: block; width: min(240px, 100%); height: auto; max-height: 60dvh; object-fit: contain; margin: 0 auto 10px; background: #fff; }
 #kujie-menu a.kpay-save { text-decoration: none; }
 #kujie-menu .kc-note-input { width: 100%; margin-top: 9px; padding: 9px 11px; border: 1px solid #e2e7d6; border-radius: 12px; background: #fffef9; font: 13px/1.4 Nunito, system-ui, sans-serif; color: #293e2a; }
 #kujie-menu .kc-delete-dialog .tc-primary { background: #238344; color: #fff; }
@@ -43,7 +43,8 @@ button:disabled { cursor: not-allowed; }
 #kujie-menu .kc-header{height:auto;min-height:0;max-height:none;flex-basis:auto;border-radius:0 0 22px 22px;padding:calc(10px + env(safe-area-inset-top,0px)) 14px 10px;gap:10px}
 #kujie-menu .kc-header h2{font-size:21px;margin:0}
 #kujie-menu .kc-header .kc-header-mascot{width:52px;height:58px;max-height:58px;flex:0 0 52px}
-#kujie-menu .kc-back{width:44px;height:44px}
+#kujie-menu .kc-back{width:48px;height:48px;touch-action:manipulation;position:relative}
+#kujie-menu .kc-back::after,#kujie-menu .kpay-header-icon::after,#ko-app .ko-back::after{content:'';position:absolute;inset:-6px}
 }
 
 /* Isi keranjang. */
@@ -99,14 +100,14 @@ button:disabled { cursor: not-allowed; }
 #kujie-menu .kpay-page:not([hidden]){height:100dvh}
 #kujie-menu .kpay-header{padding:calc(6px + env(safe-area-inset-top,0px)) 16px 6px;min-height:0}
 #kujie-menu .kpay-header .kpay-header-mascot{width:52px;height:58px;max-height:58px;flex:0 0 52px}
-#kujie-menu .kpay-header-icon{width:44px;height:44px}
+#kujie-menu .kpay-header-icon{width:48px;height:48px;touch-action:manipulation;position:relative}
 #kujie-menu .kpay-body{padding:8px 16px 12px;flex:1;min-height:0}
 #kujie-menu .kpay-amount{padding:4px 0 2px}
 #kujie-menu .kpay-amount strong{font-size:34px;line-height:1.1}
 #kujie-menu .kpay-deadline{padding:6px 14px;margin-bottom:10px}
 #kujie-menu .kpay-qr-card{padding:12px 14px}
 #kujie-menu .kpay-qr-heading{margin-bottom:8px}
-#kujie-menu .kpay-qr-card img{width:min(240px,100%);height:auto;aspect-ratio:1}
+#kujie-menu .kpay-qr-card img{width:min(240px,100%);height:auto;max-height:50dvh;object-fit:contain}
 #kujie-menu .kpay-footer{padding:8px 16px calc(8px + env(safe-area-inset-bottom,0px))}
 #kujie-menu .kpay-paid{min-height:52px;padding:10px 14px}
 }
@@ -127,7 +128,7 @@ button:disabled { cursor: not-allowed; }
 #ko-stage #ko-app{max-width:none;border-radius:0;box-shadow:none}
 #ko-app .ko-view{height:100dvh}
 #ko-app .ko-header{padding-top:calc(8px + env(safe-area-inset-top,0px))}
-#ko-app .ko-back{width:44px;height:44px;flex-basis:44px}
+#ko-app .ko-back{width:48px;height:48px;flex-basis:48px;touch-action:manipulation;position:relative}
 }
 @media(max-width:520px) and (max-height:700px){
 #ko-app .ko-queue-mascot{height:120px;width:auto;margin-bottom:4px}

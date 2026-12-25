@@ -1,3 +1,4 @@
+import { goBack } from '@/lib/routes';
 import { type Order } from '@/lib/api';
 import { isVerifying, summarize } from '@/lib/orderView';
 import { Icon } from '@/components/Icon';
@@ -7,7 +8,7 @@ const queueLabel = (order: Order) => order.queue_number ? String(order.queue_num
 const tone = (order: Order) => order.payment_status === 'verified' ? 'success' : order.order_status === 'expired' || order.order_status === 'cancelled' || order.payment_status === 'not_found' ? 'error' : 'waiting';
 export function OrdersList({ orders, open, now, onSelect, onRepeat, menuHref }: Props) {
     return <div id="ko-stage"><main id="ko-app" aria-label="Pesanan Saya"><div class="ko-view">
-        <header class="ko-header"><a class="ko-back" href={menuHref} aria-label="Kembali ke menu"><Icon name="arrow-left" /></a><div><small>Tersimpan di browser ini</small><h1>Pesanan saya</h1></div><img src="/img/mascot-wave.webp" alt="Maskot Ku Jie" /></header>
+        <header class="ko-header"><a class="ko-back" href={menuHref} onClick={goBack} aria-label="Kembali ke menu"><Icon name="arrow-left" /></a><div><small>Tersimpan di browser ini</small><h1>Pesanan saya</h1></div><img src="/img/mascot-wave.webp" alt="Maskot Ku Jie" /></header>
         <div class="ko-body" tabIndex={0}><p class="ko-list-intro">Setiap pembelian punya pesanan dan nomor antrean sendiri.</p>
             {orders.length === 0 && <p class="ko-list-note">Belum ada pesanan.</p>}
             {orders.map(entry => {
