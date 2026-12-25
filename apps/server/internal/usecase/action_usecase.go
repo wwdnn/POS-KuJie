@@ -32,6 +32,8 @@ type ActionUseCase struct {
 	Log              *logrus.Logger
 	Validate         *validator.Validate
 	ActionRepository *repository.ActionRepository
+	// AfterCommit runs once per newly committed action (never on replay); it rewrites cache keys.
+	AfterCommit func(ctx context.Context, actionType string)
 }
 
 func NewActionUseCase(db *gorm.DB, logger *logrus.Logger, validate *validator.Validate, r *repository.ActionRepository) *ActionUseCase {
@@ -109,6 +111,9 @@ func (c *ActionUseCase) Run(ctx context.Context, actor model.Auth, req *model.Ac
 	}
 	if err != nil {
 		return nil, false, err
+	}
+	if !replayed && c.AfterCommit != nil {
+		c.AfterCommit(ctx, req.Type)
 	}
 	return response, replayed, nil
 }

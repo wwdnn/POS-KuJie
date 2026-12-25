@@ -7,6 +7,7 @@ import (
 	"github.com/go-playground/validator/v10"
 	"github.com/sirupsen/logrus"
 	"github.com/thekujie/server/internal/entity"
+	"github.com/thekujie/server/internal/gateway/cache"
 	"github.com/thekujie/server/internal/model"
 	"github.com/thekujie/server/internal/model/converter"
 	"github.com/thekujie/server/internal/repository"
@@ -18,11 +19,17 @@ type OperationalSessionUseCase struct {
 	Log                          *logrus.Logger
 	Validate                     *validator.Validate
 	OperationalSessionRepository *repository.OperationalSessionRepository
+	Cache                        *cache.Cache
 }
 
+const (
+	keySession = "kujie:v1:session"
+	ttlSession = 30 * time.Second
+)
+
 func NewOperationalSessionUseCase(db *gorm.DB, logger *logrus.Logger, validate *validator.Validate,
-	operationalSessionRepository *repository.OperationalSessionRepository) *OperationalSessionUseCase {
-	return &OperationalSessionUseCase{DB: db, Log: logger, Validate: validate, OperationalSessionRepository: operationalSessionRepository}
+	operationalSessionRepository *repository.OperationalSessionRepository, kv *cache.Cache) *OperationalSessionUseCase {
+	return &OperationalSessionUseCase{DB: db, Log: logger, Validate: validate, OperationalSessionRepository: operationalSessionRepository, Cache: kv}
 }
 
 // No open shift is a normal state: clients overwrite cached sessions with "not_open".
@@ -36,6 +43,25 @@ func (c *OperationalSessionUseCase) Current(ctx context.Context) (*model.Operati
 		return &model.OperationalSessionResponse{Status: string(entity.NotOpen)}, nil
 	}
 	return converter.OperationalSessionToResponse(open), nil
+}
+
+// CurrentCached serves only the guest status poll; money paths keep calling Current, which always reads the DB.
+func (c *OperationalSessionUseCase) CurrentCached(ctx context.Context) (*model.OperationalSessionResponse, error) {
+	return cache.Load(ctx, c.Cache, keySession, ttlSession, func() (*model.OperationalSessionResponse, error) { return c.Current(ctx) })
+}
+
+// Refresh rewrites the session key after a session write commits.
+func (c *OperationalSessionUseCase) Refresh(ctx context.Context) {
+	if c.Cache == nil {
+		return
+	}
+	s, err := c.Current(ctx)
+	if err == nil {
+		err = c.Cache.Set(ctx, keySession, s, ttlSession)
+	}
+	if err != nil {
+		c.Log.WithError(err).Warn("session cache refresh failed")
+	}
 }
 
 // Reads limit+1 rows so the caller learns if another page exists without a count query.
@@ -191,5 +217,8 @@ func (c *OperationalSessionUseCase) CloseInTx(ctx context.Context, id string, ve
 		closed, e = c.Close(tx, id, version, countID, decisions, actor, at)
 		return e
 	})
+	if err == nil {
+		c.Refresh(ctx)
+	}
 	return closed, err
 }

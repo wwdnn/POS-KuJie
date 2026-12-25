@@ -38,7 +38,7 @@ func (c *CatalogController) TableContext(ctx *fiber.Ctx) error {
 }
 
 func (c *CatalogController) ServiceStatus(ctx *fiber.Ctx) error {
-	session, err := c.Sessions.Current(ctx.UserContext())
+	session, err := c.Sessions.CurrentCached(ctx.UserContext())
 	if err != nil {
 		return err
 	}

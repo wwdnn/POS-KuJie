@@ -18,6 +18,7 @@ import (
 	"github.com/thekujie/server/internal/delivery/http/middleware"
 	"github.com/thekujie/server/internal/delivery/http/route"
 	"github.com/thekujie/server/internal/delivery/job"
+	"github.com/thekujie/server/internal/gateway/cache"
 	"github.com/thekujie/server/internal/gateway/media"
 	"github.com/thekujie/server/internal/gateway/sheets"
 	"github.com/thekujie/server/internal/gateway/telegram"
@@ -50,6 +51,11 @@ func Bootstrap(c *BootstrapConfig) {
 		return ctx.JSON(fiber.Map{"api": "v1", "build": Build})
 	})
 
+	kv, err := cache.New(os.Getenv("REDIS_URL"))
+	if err != nil {
+		c.Log.WithError(err).Warn("REDIS_URL invalid, cache disabled")
+		kv = nil
+	}
 	authRepository := repository.NewAuthRepository()
 	userAdminRepository := repository.NewUserAdminRepository()
 	customerSessionRepository := repository.NewCustomerSessionRepository()
@@ -74,11 +80,11 @@ func Bootstrap(c *BootstrapConfig) {
 	authUseCase := usecase.NewAuthUseCase(c.DB, c.Log, c.Validate, authRepository)
 	userAdminUseCase := usecase.NewUserAdminUseCase(c.DB, c.Log, c.Validate, userAdminRepository, authRepository)
 	customerSessionUseCase := usecase.NewCustomerSessionUseCase(c.DB, c.Log, c.Validate, customerSessionRepository)
-	operationalSessionUseCase := usecase.NewOperationalSessionUseCase(c.DB, c.Log, c.Validate, operationalSessionRepository)
+	operationalSessionUseCase := usecase.NewOperationalSessionUseCase(c.DB, c.Log, c.Validate, operationalSessionRepository, kv)
 	actionUseCase := usecase.NewActionUseCase(c.DB, c.Log, c.Validate, actionRepository)
-	catalogUseCase := usecase.NewCatalogUseCase(c.DB, c.Log, c.Validate, catalogRepository)
+	catalogUseCase := usecase.NewCatalogUseCase(c.DB, c.Log, c.Validate, catalogRepository, kv)
 	catalogAdminUseCase := usecase.NewCatalogAdminUseCase(catalogAdminRepository)
-	settingsUseCase := usecase.NewSettingsUseCase(c.DB, c.Log, c.Validate, settingsRepository)
+	settingsUseCase := usecase.NewSettingsUseCase(c.DB, c.Log, c.Validate, settingsRepository, kv)
 	brandingUseCase := usecase.NewBrandingUseCase(c.DB, c.Log, c.Validate, brandingRepository, mediaRepository, actionRepository, loadEnvQRIS())
 	orderQueryUseCase := usecase.NewOrderQueryUseCase(c.DB, c.Log, c.Validate, orderQueryRepository, brandingUseCase)
 
@@ -109,6 +115,18 @@ func Bootstrap(c *BootstrapConfig) {
 
 	base := publicBase(c.Config)
 	actionController := http.NewActionController(actionUseCase, base, c.Log)
+	actionUseCase.AfterCommit = func(ctx context.Context, typ string) {
+		switch {
+		case strings.HasPrefix(typ, "catalog."), typ == "menu.set_availability":
+			catalogUseCase.Refresh(ctx)
+		case strings.HasPrefix(typ, "table."):
+			catalogUseCase.RefreshTables(ctx)
+		case typ == "settings.update_rounding":
+			settingsUseCase.Refresh(ctx)
+		case strings.HasPrefix(typ, "session."):
+			operationalSessionUseCase.Refresh(ctx)
+		}
+	}
 	http.RegisterCatalogActions(actionController, catalogAdminUseCase, brandingUseCase, settingsUseCase)
 	http.RegisterWorkActions(actionController, workUseCase)
 	http.RegisterCashActions(actionController, cashUseCase)

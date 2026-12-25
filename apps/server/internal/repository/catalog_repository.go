@@ -126,6 +126,28 @@ func (r *CatalogRepository) TableByToken(tx *gorm.DB, hash []byte) (*entity.Tabl
 	return &t, err
 }
 
+type TableToken struct {
+	Hash  []byte
+	Table entity.Table
+}
+
+func (r *CatalogRepository) TableTokens(tx *gorm.DB) ([]TableToken, error) {
+	rows, err := tx.Raw(`select qr_token_hash,id,name,active,version from cafe_tables where qr_token_hash is not null`).Rows()
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []TableToken
+	for rows.Next() {
+		var t TableToken
+		if err := rows.Scan(&t.Hash, &t.Table.ID, &t.Table.Name, &t.Table.Active, &t.Table.Version); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
 func (r *CatalogRepository) Tables(tx *gorm.DB) ([]entity.Table, error) {
 	rows, err := tx.Raw(`select id,name,coalesce(qr_token,''),active,version from cafe_tables order by name`).Rows()
 	if err != nil {
