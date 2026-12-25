@@ -610,3 +610,22 @@ func TestOrderReadsNeverNeedASecondPoolConnection(t *testing.T) {
 		t.Fatal("deadlock: order read holds a pool connection while waiting for another")
 	}
 }
+
+func TestOrderRateLimitBlocksEleventhWithin10s(t *testing.T) {
+	app := orderApp(t)
+	s := openT1(t, app)
+	var last string
+	for i := 1; i <= 11; i++ {
+		code, body := guest(t, app, s, "POST", "/api/v1/customer/orders", fmt.Sprintf("k%d", i), basket(fmt.Sprintf("rl-%d", i), menuPrice, 1, ""))
+		if i <= 10 && code == 429 {
+			t.Fatalf("order %d blocked too early: %s", i, body)
+		}
+		if i == 11 && code != 429 {
+			t.Fatalf("order 11 must be 429, got %d: %s", code, body)
+		}
+		last = body
+	}
+	if !strings.Contains(last, "ORDER_RATE_LIMITED") {
+		t.Fatalf("missing code: %s", last)
+	}
+}

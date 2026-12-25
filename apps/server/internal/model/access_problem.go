@@ -28,6 +28,10 @@ func ProblemRateLimited() *Problem {
 	return NewProblem(http.StatusTooManyRequests, "RATE_LIMITED", "Terlalu banyak percobaan", "Coba lagi beberapa saat lagi.")
 }
 
+func ProblemOrderRateLimited() *Problem {
+	return NewProblem(http.StatusTooManyRequests, "ORDER_RATE_LIMITED", "Pemesanan diblokir sementara", "Kamu terlalu sering memesan sehingga diblokir sementara dan belum boleh memesan lagi. Tunggu sebentar atau hubungi kasir.")
+}
+
 func ProblemInvalidUser() *Problem {
 	return ProblemInvalidInput("Periksa username, nama, peran, dan kata sandi (8 sampai 72 karakter).")
 }

@@ -32,6 +32,7 @@ type RouteConfig struct {
 	StaffAuth    fiber.Handler
 	AdminOnly    fiber.Handler
 	CustomerAuth fiber.Handler
+	OrderLimit   fiber.Handler
 	RequireAdmin func(detail string) fiber.Handler
 }
 
@@ -120,7 +121,7 @@ func (c *RouteConfig) SetupAdminRoute() {
 
 func (c *RouteConfig) SetupCustomerRoute() {
 	c.App.Get("/api/v1/customer/csrf-token", c.CustomerAuth, c.CustomerSessionController.CSRFToken)
-	c.App.Post("/api/v1/customer/orders", c.CustomerAuth, c.OrderController.Create)
+	c.App.Post("/api/v1/customer/orders", c.OrderLimit, c.CustomerAuth, c.OrderController.Create)
 	c.App.Get("/api/v1/customer/orders", c.CustomerAuth, c.OrderController.List)
 	c.App.Get("/api/v1/customer/orders/:id", c.CustomerAuth, c.OrderController.Get)
 	c.App.Get("/api/v1/customer/orders/:id/receipt", c.CustomerAuth, c.OrderController.Receipt)

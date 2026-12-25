@@ -21,6 +21,10 @@ func NewFiber(_ *viper.Viper) *fiber.App {
 		IdleTimeout:    120 * time.Second,
 		BodyLimit:      model.MaxMultipartBytes, // JSON routes are held to 1 MiB (tech-spec 7.1) in Bootstrap; photo uploads get 2 MiB
 		ReadBufferSize: 1 << 16,
+		// Caddy (127.0.0.1) menaruh IP asli di X-Forwarded-For; tanpa ini semua klien terlihat sebagai 127.0.0.1.
+		ProxyHeader:             fiber.HeaderXForwardedFor,
+		EnableTrustedProxyCheck: true,
+		TrustedProxies:          []string{"127.0.0.1", "::1"},
 	})
 }
 

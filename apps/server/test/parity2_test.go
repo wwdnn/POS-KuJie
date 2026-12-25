@@ -157,6 +157,7 @@ func webOrderClaim(t *testing.T, app *fiber.App, table, id string) error {
 }
 
 func TestLoad50OrdersIn2Seconds(t *testing.T) {
+	t.Setenv("ORDER_RATE_LIMIT_MAX", "1000") // 50 pelanggan berbeda, bukan satu IP
 	app, _, cashier := qaGate(t)
 	for i := 0; i < 50; i++ {
 		seedTable(t, fmt.Sprintf("TL%d", i))
@@ -213,6 +214,7 @@ func TestLoad100SyncIn30Seconds(t *testing.T) {
 }
 
 func TestLoadOrdersAndStaffActionsTogether(t *testing.T) {
+	t.Setenv("ORDER_RATE_LIMIT_MAX", "1000")
 	app, admin, _ := qaGate(t)
 	for i := 0; i < 30; i++ {
 		seedTable(t, fmt.Sprintf("MX%d", i))

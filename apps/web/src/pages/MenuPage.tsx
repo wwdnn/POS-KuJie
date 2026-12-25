@@ -133,6 +133,9 @@ export function MenuPage({ token, reserve = false, showCart = false, showOrders 
                 // Tab lain sudah membuat pesanan: lanjutkan yang itu, jangan buat kedua.
                 clearPending();
                 try { const existing = (await api.orders()).items.find(entry => entry.order_status === 'awaiting_payment' || entry.order_status === 'awaiting_kitchen'); if (existing) { setOrder(existing); setNotice('Kamu masih punya pesanan yang belum dibayar. Lanjutkan pembayaran ini.'); } else setNotice('Masih ada pesanan belum lunas.'); } catch { setNotice('Masih ada pesanan belum lunas. Buka Pesanan Saya.'); }
+            } else if (reason instanceof ApiError && reason.code === 'ORDER_RATE_LIMITED') {
+                // Diblokir sementara oleh server (batas pesanan per IP): pesanan tetap tersimpan, tidak dikirim ulang otomatis.
+                setNotice(reason.message);
             } else if (reason instanceof ConnectionError) { setConnectionIssue(true); setUncertain(true); setNotice('Hasil kirim belum pasti. Keranjang tetap tersimpan. Coba lagi, kami cek dulu apakah pesananmu sudah masuk.'); }
             else { clearPending(); setNotice(reason instanceof Error ? reason.message : 'Pesanan gagal dikirim.'); }
         } finally { sending.current = false; setBusy(false); }

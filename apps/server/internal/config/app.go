@@ -5,6 +5,7 @@ import (
 	"fmt"
 	nethttp "net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -147,6 +148,7 @@ func Bootstrap(c *BootstrapConfig) {
 		OperationsController:         http.NewOperationsController(operationsUseCase),
 		RequireAdmin:                 func(detail string) fiber.Handler { return middleware.RequireRole(detail, "admin") },
 		App:                          c.App,
+		OrderLimit:                   middleware.NewRateLimit(orderLimitMax(), 10*time.Second, model.ProblemOrderRateLimited),
 		AuthController:               authController,
 		UserAdminController:          userAdminController,
 		CustomerSessionController:    customerSessionController,
@@ -257,4 +259,12 @@ func NewOutboxWorker(db *gorm.DB, log *logrus.Logger, validate *validator.Valida
 		Interval:    2 * time.Second,
 		Now:         time.Now,
 	}
+}
+
+// Batas pesanan per IP per 10 detik; ORDER_RATE_LIMIT_MAX menggantinya (mis. banyak pelanggan satu Wi-Fi kafe).
+func orderLimitMax() int {
+	if n, err := strconv.Atoi(os.Getenv("ORDER_RATE_LIMIT_MAX")); err == nil && n > 0 {
+		return n
+	}
+	return 10
 }
