@@ -552,7 +552,7 @@ class PosUi(val context: Context) {
         return row(text("$from–${minOf(count, (page + 1) * size)} dari $count $unit", 11, R.color.muted), spacer(), numbers).apply { setPadding(0, px(topDp), 0, 0) }
     }
 
-    private companion object {
+    companion object {
         const val HEADER_TAG = "modal-header"
         const val FOOTER_TAG = "modal-footer"
         val fonts = HashMap<Int, Typeface>()

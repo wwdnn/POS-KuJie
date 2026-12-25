@@ -312,7 +312,7 @@ class PosCashController(
         background {
             runCatching { cash.recordSale(draft) }.fold({ outcome ->
                 pending = null
-                val queue = (outcome as? SaleOutcome.Accepted)?.queueNumber?.let { n -> "A-" + n.toString().padStart(2, '0') }
+                val queue = (outcome as? SaleOutcome.Accepted)?.queueNumber?.let { n -> n.toString() }
                 val number = (outcome as? SaleOutcome.Accepted)?.queueNumber
                 val (work, receipt) = printable(s, draft.orderId, queue.orEmpty().ifEmpty { "Lokal" }, number, s.totals.afterRp)
                 update { it.copy(busy = false, paying = false, cart = emptyList(), tenderedText = "", customerLabel = "", result = SaleResult(queue, s.totals.afterRp, tendered, tendered - s.totals.afterRp, work = work, receipt = receipt), message = when (outcome) {
@@ -482,6 +482,8 @@ data class QueueState(
     val reserveList: Boolean = false,
     /** The "Reserve (n)" popup: every reserve in the queue, one line each. */
     val reserveRowsOpen: Boolean = false,
+    /** The "Perlu dicek (n)" popup: every direct order waiting for a payment check. */
+    val checkRowsOpen: Boolean = false,
     val reserveQuery: String = "",
     val reserveRows: List<QrisOrder>? = null,
     val reserveNext: String? = null,
@@ -494,8 +496,21 @@ data class QueueState(
     /** Server `created_at` per queued order (epoch ms) and the minute the list was built: waiting time on each row. */
     val created: Map<String, Long> = emptyMap(),
     val minute: Long = 0,
+    /** Detail popup of [current] is open (tap on a card/row or a notification). */
+    val detail: Boolean = false,
+    /** Board shows rows instead of cards; the device remembers the choice. */
+    val list: Boolean = false,
+    /** Queued orders the server knows of; [entries] holds only the first [shown] of them. */
+    val total: Int = 0,
+    val shown: Int = QueueRules.FIRST_PAGE,
 ) {
     val current: QueueEntry? get() = entries.firstOrNull { it.order.id == selected } ?: entries.firstOrNull()
+}
+
+/** Runs [calls] side by side and returns their results in order. */
+private fun par(calls: List<() -> Any?>): List<Any?> {
+    val ex = java.util.concurrent.Executors.newFixedThreadPool(calls.size.coerceIn(1, 6))
+    try { return calls.map { c -> ex.submit(java.util.concurrent.Callable { c() }) }.map { it.get() } } finally { ex.shutdown() }
 }
 
 class WorkQueueController(
@@ -507,39 +522,58 @@ class WorkQueueController(
     private val now: () -> Long = System::currentTimeMillis,
 ) : Controller<QueueState>(QueueState(), runner) {
 
-    private class Snapshot(val entries: List<QueueEntry>, val incoming: List<QrisOrder>, val reserves: List<QrisOrder>, val late: Int?, val created: Map<String, Long>, val minute: Long)
+    private class Snapshot(val entries: List<QueueEntry>, val incoming: List<QrisOrder>, val reserves: List<QrisOrder>, val late: Int?, val created: Map<String, Long>, val minute: Long, val total: Int)
 
     /**
      * Pull, then read server progress per order. Offline keeps the last known queue and says so.
      * A poll that finds the same data changes nothing, so the screen is not redrawn for it.
      */
-    fun refresh(manual: Boolean = false) {
+    fun refresh(manual: Boolean = false, after: () -> Unit = {}) {
         background {
             runCatching {
-                val queued = fulfillment.queuedOrders().sortedBy { it.queueNumber ?: Int.MAX_VALUE }
-                val entries = queued.map { QueueRules.entry(it, fulfillment.progress(it.id)) }.filter { !it.complete }
                 val old = state
-                val waiting = runCatching { orders.list("awaiting_verification") }.getOrDefault(old.incoming + old.reserves.filter { it.orderStatus == "awaiting_verification" })
-                val paid = runCatching { orders.paidReserves().orders }.getOrDefault(old.reserves.filter { it.orderStatus == "reserve_paid" })
-                // FR19/FR20: reserve orders the kitchen has not confirmed yet come first.
-                val kitchen = runCatching { orders.list("awaiting_kitchen") }.getOrDefault(old.reserves.filter { it.orderStatus == "awaiting_kitchen" })
-                // ponytail: one extra list call per poll for created_at (the sync feed has none); upgrade: server adds created_at to order.upsert.
-                val created = runCatching { orders.list("queued").filter { it.createdAt > 0 }.associate { it.id to it.createdAt } }.getOrDefault(old.created)
-                QueueRules.split(waiting, kitchen, paid).let { (direct, reserve) -> Snapshot(entries, direct, reserve,
-                    runCatching { orders.list("expired").size + orders.list("cancelled").count { it.paymentStatus == "not_found" } }.getOrNull() ?: old.lateCount, created, now() / 60_000) }
+                val queued = fulfillment.queuedOrders().sortedBy { it.queueNumber ?: Int.MAX_VALUE }
+                // Only the first page gets a server progress call; the rest load on "Muat lebih banyak".
+                val head = queued.take(old.shown)
+                val job = { s: String, fallback: List<QrisOrder> -> { runCatching { orders.page(s).orders }.getOrDefault(fallback) } }
+                val calls = listOf(
+                    job("awaiting_verification", old.incoming + old.reserves.filter { it.orderStatus == "awaiting_verification" }),
+                    { runCatching { orders.paidReserves().orders }.getOrDefault(old.reserves.filter { it.orderStatus == "reserve_paid" }) },
+                    // FR19/FR20: reserve orders the kitchen has not confirmed yet come first.
+                    job("awaiting_kitchen", old.reserves.filter { it.orderStatus == "awaiting_kitchen" }),
+                    // ponytail: one extra list call per poll for created_at (the sync feed has none); upgrade: server adds created_at to order.upsert.
+                    job("queued", emptyList()),
+                    job("expired", emptyList()),
+                    job("cancelled", emptyList()),
+                )
+                val progress = head.map { o -> { fulfillment.progress(o.id) } }
+                val out = par(calls + progress)
+                @Suppress("UNCHECKED_CAST") val lists = out.take(calls.size) as List<List<QrisOrder>>
+                @Suppress("UNCHECKED_CAST") val groups = out.drop(calls.size) as List<List<com.thekujie.pos.domain.WorkGroupProgress>>
+                val entries = withTaps(head.mapIndexed { i, o -> QueueRules.entry(o, groups[i]) }.filter { !it.complete })
+                val created = lists[3].filter { it.createdAt > 0 }.associate { it.id to it.createdAt }.ifEmpty { old.created }
+                // ponytail: late count is capped at one page (15); upgrade: server count endpoint.
+                val late = lists[4].size + lists[5].count { it.paymentStatus == "not_found" }
+                QueueRules.split(lists[0], lists[2], lists[1]).let { (direct, reserve) -> Snapshot(entries, direct, reserve, late, created, now() / 60_000, queued.size) }
             }.fold({ next ->
                 val old = state
-                if (old.loaded && !manual && old.entries == next.entries && old.incoming == next.incoming && old.reserves == next.reserves && old.lateCount == next.late && old.minute == next.minute && old.created == next.created) { applyFocus(); return@fold }
-                update { it.copy(entries = next.entries, incoming = next.incoming, reserves = next.reserves, lateCount = next.late, created = next.created, minute = next.minute, loaded = true, updatedAt = clock(),
+                if (old.loaded && !manual && old.entries == next.entries && old.incoming == next.incoming && old.reserves == next.reserves && old.lateCount == next.late && old.minute == next.minute && old.created == next.created && old.total == next.total) { applyFocus(); after(); return@fold }
+                update { it.copy(entries = next.entries, incoming = next.incoming, reserves = next.reserves, lateCount = next.late, total = next.total, created = next.created, minute = next.minute, loaded = true, updatedAt = clock(),
                     selected = it.selected.takeIf { id -> next.entries.any { e -> e.order.id == id } } ?: next.entries.firstOrNull()?.order?.id,
+                    detail = it.detail && next.entries.any { e -> e.order.id == it.selected },
                     dockPage = it.dockPage.coerceAtMost(lastPage(next.incoming.size)), reservePage = it.reservePage.coerceAtMost(lastPage(next.reserves.size)),
                     message = if (manual && it.message.isEmpty()) "Tampilan diperbarui." else it.message) }
-                applyFocus()
-            }, { e -> if (!state.loaded || state.message.isEmpty()) update { it.copy(loaded = true, message = message(e, "Gagal memuat antrean.")) } })
+                applyFocus(); after()
+            }, { e -> if (!state.loaded || state.message.isEmpty()) update { it.copy(loaded = true, message = message(e, "Gagal memuat antrean.")) }; after() })
         }
     }
 
-    fun select(id: String) = update { it.copy(selected = id) }
+    /** Opens the detail popup of this order. */
+    fun select(id: String) = update { it.copy(selected = id, detail = true) }
+    fun closeDetail() = update { it.copy(detail = false) }
+    /** "Muat lebih banyak": the next page of queued orders. */
+    fun more() { update { it.copy(shown = it.shown + QueueRules.FIRST_PAGE) }; refresh(true) }
+    fun setList(on: Boolean) = update { it.copy(list = on) }
 
     /** Notification tap: open this order (payment popup for a waiting one, selected row for a queued one) once it shows up in the lists. */
     @Volatile private var focusId: String? = null
@@ -636,6 +670,8 @@ class WorkQueueController(
     fun openReserveList() { update { it.copy(reserveList = true, reserveQuery = "", reserveRows = null, reserveNext = null, formError = "") }; searchReserves("") }
     fun openReserveRows() = update { it.copy(reserveRowsOpen = true) }
     fun closeReserveRows() = update { it.copy(reserveRowsOpen = false) }
+    fun openCheckRows() = update { it.copy(checkRowsOpen = true) }
+    fun closeCheckRows() = update { it.copy(checkRowsOpen = false) }
     fun closeReserveList() = update { it.copy(reserveList = false, reserveRows = null) }
 
     /** FR25: server-side search over paid unreleased reserves; [more] appends the next keyset page. */
@@ -684,8 +720,43 @@ class WorkQueueController(
     /** Server rejects a reused reference with its own text; keep it, but fall back to the mockup wording. */
     private fun referenceMessage(e: Throwable) = message(e, "Aksi gagal.")
 
+    /** Taps not yet sent / sent but not yet confirmed, per (order, group). They show at once and are sent as ONE call, so no tap is dropped while a save runs. */
+    private val taps = HashMap<Pair<String, String>, Int>()
+    private val inflight = HashMap<Pair<String, String>, Int>()
+
+    private fun withTaps(entries: List<QueueEntry>): List<QueueEntry> = synchronized(taps) {
+        (taps.keys + inflight.keys).fold(entries) { acc, k -> QueueRules.bump(acc, k.first, k.second, (taps[k] ?: 0) + (inflight[k] ?: 0)) }
+    }
+
     /** One more portion made in [groupId]; the group total is what the server records. */
-    fun make(order: String, groupId: String) = produce(order, groupId, 1)
+    fun make(order: String, groupId: String) {
+        val g = state.entries.firstOrNull { it.order.id == order }?.groups?.firstOrNull { it.progress.groupId == groupId } ?: return
+        val k = order to groupId
+        synchronized(taps) {
+            if (g.delivered || g.progress.producedQty + (taps[k] ?: 0) + (inflight[k] ?: 0) >= g.progress.totalQty) return
+            taps[k] = (taps[k] ?: 0) + 1
+        }
+        update { it.copy(entries = QueueRules.bump(it.entries, order, groupId, 1)) }
+        flushTaps()
+    }
+
+    private fun flushTaps() {
+        if (!claim({ it.busy }, { it.copy(busy = true) })) return   // the running save calls this again when it ends
+        background {
+            val batch = synchronized(taps) { HashMap(taps).also { taps.clear(); inflight.putAll(it) } }
+            batch.forEach { (k, n) ->
+                val g = state.entries.firstOrNull { it.order.id == k.first }?.groups?.firstOrNull { it.progress.groupId == k.second }
+                if (g != null && WorkRules.canRecordProduction(g.progress, n.coerceAtMost(g.progress.totalQty - g.progress.producedQty)))
+                    runCatching { fulfillment.recordProduction(k.first, k.second, n.coerceAtMost(g.progress.totalQty - g.progress.producedQty), g.progress.version) }
+                        .onFailure { e -> update { it.copy(message = message(e, "Aksi gagal.")) } }
+            }
+            refresh(true) {
+                synchronized(taps) { inflight.clear() }
+                update { it.copy(busy = false) }
+                if (synchronized(taps) { taps.isNotEmpty() }) flushTaps()
+            }
+        }
+    }
     fun askFinish(order: String, groupId: String) {
         val entry = state.entries.firstOrNull { it.order.id == order } ?: return
         update { it.copy(finish = entry, finishGroup = groupId) }
@@ -696,15 +767,14 @@ class WorkQueueController(
     fun confirmFinish() {
         val entry = state.finish ?: return
         val group = state.finishGroup ?: return
-        cancelFinish()
-        produce(entry.order.id, group, null)
+        produce(entry.order.id, group, null) { cancelFinish() }
     }
 
-    private fun produce(order: String, groupId: String, quantity: Int?) {
-        val group = state.entries.firstOrNull { it.order.id == order }?.groups?.firstOrNull { it.progress.groupId == groupId } ?: return
+    private fun produce(order: String, groupId: String, quantity: Int?, done: () -> Unit = {}) {
+        val group = state.entries.firstOrNull { it.order.id == order }?.groups?.firstOrNull { it.progress.groupId == groupId } ?: return done()
         val delta = quantity ?: (group.progress.totalQty - group.progress.producedQty)
-        if (group.delivered || !WorkRules.canRecordProduction(group.progress, delta)) return
-        act { fulfillment.recordProduction(order, groupId, delta, group.progress.version) }
+        if (group.delivered || !WorkRules.canRecordProduction(group.progress, delta)) return done()
+        act(done) { fulfillment.recordProduction(order, groupId, delta, group.progress.version) }
     }
 
     fun askHandoff(order: String, groupId: String) {
@@ -718,8 +788,7 @@ class WorkQueueController(
     fun confirmHandoff() {
         val entry = state.handoff ?: return
         val group = entry.groups.firstOrNull { it.progress.groupId == state.handoffGroup } ?: return
-        cancelHandoff()
-        if (WorkRules.canDeliver(group.progress)) act { fulfillment.recordDelivery(entry.order.id, group.progress.groupId, group.progress.version) }
+        if (WorkRules.canDeliver(group.progress)) act({ cancelHandoff() }) { fulfillment.recordDelivery(entry.order.id, group.progress.groupId, group.progress.version) } else cancelHandoff()
     }
 
     fun openProblem() = update { it.copy(problem = true, problemError = "") }
@@ -735,12 +804,12 @@ class WorkQueueController(
         }
     }
 
-    private fun act(block: () -> Unit) {
+    /** Busy stays on until the queue is re-read, so the screen shows the new state the moment the spinner stops; [done] runs then (closes the confirm popup). */
+    private fun act(done: () -> Unit = {}, block: () -> Unit) {
         if (!claim({ it.busy }, { it.copy(busy = true) })) return
         background {
             runCatching(block).onFailure { e -> update { it.copy(message = message(e, "Aksi gagal.")) } }
-            update { it.copy(busy = false) }
-            refresh()
+            refresh(true) { update { it.copy(busy = false) }; done() }
         }
     }
 

@@ -657,6 +657,14 @@ Down migration tidak menghapus fakta transaksi. Rollback binary hanya jika schem
 
 Wajib online karena deadline, harga, konfigurasi QRIS, serta deduplikasi berasal dari server. Saat offline Android hanya menyimpan draf. Verifikasi tetap manual tanpa payment gateway.
 
+### 7.6 Antrean Android: kartu/daftar, popup detail, pull to refresh
+
+- Tanpa kontrak server baru: memakai `queuedOrders`, `progress`, `orders.list(status)` yang sudah ada.
+- `QueueState` menambah `detail` (popup terbuka) dan `list` (mode daftar). `select(id)` membuka popup, `closeDetail()` menutup, `focus(id)` dari notifikasi memakai `select`/`openVerify`. Popup tertutup otomatis bila order hilang dari antrean.
+- Mode kartu/daftar disimpan di SharedPreferences `queue_ui` (per perangkat, bukan server).
+- Pull to refresh: `ScrollView` khusus yang menangkap drag ke bawah hanya saat `scrollY == 0`, lepas melewati ambang 56 dp memanggil `refresh(true)`. Header dan sidebar tidak ikut bergerak.
+- Kompleksitas render: O(n) per perubahan data (n order aktif per sesi, puluhan). Body dibangun ulang hanya bila `entries/incoming/created/minute/list` berubah; poll 5 dtk dengan data sama tidak menggambar ulang. Batas: bila n > ~100, pakai diff per kartu.
+
 ### 7.5 Setting admin, notifikasi, identitas pesanan kasir (FR120 sampai FR124)
 
 Keputusan Wildan, 11 November 2026: notifikasi lokal tanpa FCM, satu field identitas, QRIS via media server, template struk terstruktur, QR meja admin kelola.

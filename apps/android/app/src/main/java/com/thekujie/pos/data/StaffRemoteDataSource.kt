@@ -90,7 +90,17 @@ class StaffRemoteDataSource(internal val client: ApiClient) {
     }
 
     fun awaitingVerification(): List<QrisOrder> = orders("awaiting_verification")
-    fun orders(status: String): List<QrisOrder> = call("GET", "/orders?status=$status") { QrisOrderParser.list(it) }
+    fun orders(status: String): List<QrisOrder> {
+        val all = mutableListOf<QrisOrder>(); var cursor: String? = null
+        do { val p = ordersPage(status, cursor, 100); all += p.orders; cursor = p.next } while (cursor != null)
+        return all
+    }
+    /** One keyset page (server cap 100); [cursor] is the opaque next_cursor of the previous page. */
+    fun ordersPage(status: String, cursor: String?, limit: Int): com.thekujie.pos.domain.ReservePage = call("GET",
+        "/orders?status=$status&limit=$limit" + (cursor?.let { "&cursor=" + URLEncoder.encode(it, "UTF-8") } ?: "")) { root ->
+        val data = root.getJSONObject("data")
+        com.thekujie.pos.domain.ReservePage(QrisOrderParser.list(root), data.optString("next_cursor").takeIf { it.isNotBlank() && !data.isNull("next_cursor") })
+    }
     fun order(code: String): QrisOrder = call("GET", "/orders/$code") { QrisOrderParser.order(it.getJSONObject("data")) }
 
     fun verifyQris(id: String, reference: String, amountRp: Long): QrisOrder = call("POST", "/orders/$id/verify-qris",

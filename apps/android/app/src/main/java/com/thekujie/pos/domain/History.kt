@@ -29,7 +29,7 @@ object HistoryRules {
     fun today(now: OffsetDateTime = OffsetDateTime.now()) = now.atZoneSameInstant(zone).format(day)
 
     fun place(t: Transaction) = t.place.ifBlank { t.customerLabel }.ifBlank { if (t.serviceType == "takeaway") "Takeaway" else "Dine in" }
-    fun queue(t: Transaction) = if (t.queueNumber > 0) "A-" + t.queueNumber.toString().padStart(2, '0') else "Tanpa antrean"
+    fun queue(t: Transaction) = if (t.queueNumber > 0) t.queueNumber.toString() else "Tanpa antrean"
     fun method(t: Transaction) = if (t.method == "cash") "Tunai" else "QRIS"
     fun refundWaiting(t: Transaction) = t.refundPendingRp > 0
 

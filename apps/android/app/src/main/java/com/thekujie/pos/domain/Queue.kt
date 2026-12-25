@@ -9,7 +9,7 @@ data class QueueGroup(val progress: WorkGroupProgress, val items: List<QueueItem
     val made: Int get() = progress.producedQty
 }
 
-fun queueCode(number: Int) = "A-" + number.toString().padStart(2, '0')
+fun queueCode(number: Int) = number.toString()
 
 data class QueueEntry(val order: WorkOrder, val groups: List<QueueGroup>) {
     val code: String get() = order.queueNumber?.let(::queueCode) ?: order.code
@@ -42,6 +42,7 @@ object QueueRules {
     }
 
     /** "+2" beside the code when the order holds more than one item line; empty for one. */
+    const val FIRST_PAGE = 12
     fun moreLabel(lines: Int) = if (lines > 1) "+${lines - 1}" else ""
 
     /** "1× Americano, 2× Roti"; the view ellipsizes it. */
@@ -62,6 +63,17 @@ object QueueRules {
 
     /** Count pills: zero (or unknown) is dimmed, anything above stands out. */
     fun dim(count: Int?) = count == null || count <= 0
+
+    /** Shows [n] more portions made in one group before the server confirms (the server answer replaces it). */
+    fun bump(entries: List<QueueEntry>, orderId: String, groupId: String, n: Int): List<QueueEntry> = entries.map { e ->
+        if (e.order.id != orderId) e else e.copy(groups = e.groups.map { g ->
+            if (g.progress.groupId != groupId) g else {
+                val produced = (g.progress.producedQty + n).coerceAtMost(g.progress.totalQty)
+                var left = produced
+                QueueGroup(g.progress.copy(producedQty = produced), g.items.map { it.copy(made = minOf(left, it.quantity).also { m -> left -= m }) })
+            }
+        })
+    }
 
     private val groupOrder = listOf("dapur", "bar")
 

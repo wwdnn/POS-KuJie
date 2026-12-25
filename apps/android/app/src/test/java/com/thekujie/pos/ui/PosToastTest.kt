@@ -17,7 +17,7 @@ class PosToastTest {
     }
     @Test fun everythingElseIsSuccess() {
         assertEquals(PosToast.Kind.SUCCESS, PosToast.kindOf("Template struk disimpan."))
-        assertEquals(PosToast.Kind.SUCCESS, PosToast.kindOf("Pembayaran lunas · antrean A-001"))
+        assertEquals(PosToast.Kind.SUCCESS, PosToast.kindOf("Pembayaran lunas · antrean 1"))
     }
     @Test fun topInsetKeepsGapBelowStatusBar() {
         assertEquals(80, PosToast.topMarginPx(insetTop = 62, gapPx = 18))

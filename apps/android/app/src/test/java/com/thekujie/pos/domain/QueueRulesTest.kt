@@ -14,7 +14,7 @@ class QueueRulesTest {
         assertEquals(listOf(2, 0), dapur.items.map { it.made })
         assertEquals("Dapur", dapur.name)
         assertEquals(listOf("dapur", "bar"), entry.groups.map { it.progress.groupId })
-        assertEquals("A-03", entry.code)
+        assertEquals("3", entry.code)
         assertEquals("Sedang dibuat", entry.statusLabel)
     }
 
@@ -23,5 +23,15 @@ class QueueRulesTest {
         assertTrue(entry.ready)
         assertEquals("Bar siap diantar", entry.statusLabel)
         assertEquals(0, QueueRules.entry(order, emptyList()).groups.sumOf { it.made })
+    }
+}
+
+class QueueBumpTest {
+    @org.junit.Test fun bumpFillsItemsInOrderAndCapsAtTotal() {
+        val order = WorkOrder("o", "P-1", 1, null, listOf(WorkItem("A", 1, "", emptyList(), "bar"), WorkItem("B", 2, "", emptyList(), "bar")), "dine_in")
+        val e = QueueRules.entry(order, emptyList())
+        val b = QueueRules.bump(listOf(e), "o", "bar", 2)[0].groups[0]
+        org.junit.Assert.assertEquals(listOf(1, 1), b.items.map { it.made })
+        org.junit.Assert.assertEquals(3, QueueRules.bump(listOf(e), "o", "bar", 9)[0].groups[0].progress.producedQty)
     }
 }

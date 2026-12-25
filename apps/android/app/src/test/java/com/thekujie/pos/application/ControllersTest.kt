@@ -169,7 +169,7 @@ class ControllersTest {
         assertEquals(2, cash.drafts.size)
         assertEquals(cash.drafts[0].actionId, cash.drafts[1].actionId)
         assertEquals(cash.drafts[0].orderId, cash.drafts[1].orderId)
-        assertTrue(c.state.cart.isEmpty()); assertEquals("A-07", c.state.result?.queue)
+        assertTrue(c.state.cart.isEmpty()); assertEquals("7", c.state.result?.queue)
     }
 
     private fun qrisReady(c: PosCashController, amount: String = "20000") {
@@ -191,7 +191,7 @@ class ControllersTest {
         assertEquals("Referensi ini sudah dipakai pesanan lain.", c.state.payError); assertTrue(c.state.cart.isNotEmpty())
         cash.qrisScript = { QrisOrder("o1", "KJ-1", null, "dine_in", emptyList(), 0, 0, 0, 0, 7) }
         c.setQrisRef("SP-2"); c.submit()
-        assertEquals("A-07", c.state.result?.queue); assertEquals("QRIS", c.state.result?.method); assertEquals("SP-2", c.state.result?.reference)
+        assertEquals("7", c.state.result?.queue); assertEquals("QRIS", c.state.result?.method); assertEquals("SP-2", c.state.result?.reference)
         assertTrue(c.state.cart.isEmpty()); assertEquals(2, cash.qrisCalls.size)
     }
 

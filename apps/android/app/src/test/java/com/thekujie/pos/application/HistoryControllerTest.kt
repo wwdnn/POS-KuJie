@@ -52,7 +52,7 @@ class HistoryControllerTest {
         assertEquals("Refund menunggu", HistoryRules.status(tx("a", pending = 1)).label)
         assertEquals("Refund selesai", HistoryRules.status(tx("a", done = 1)).label)
         assertEquals("Selesai", HistoryRules.status(tx("a")).label)
-        assertEquals("A-04", HistoryRules.queue(tx("a")))
+        assertEquals("4", HistoryRules.queue(tx("a")))
         assertEquals("09.20", HistoryRules.time(tx("a")))
     }
 

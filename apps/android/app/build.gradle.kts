@@ -15,7 +15,7 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        val apiBaseUrl = providers.gradleProperty("THEKUJIE_API_BASE_URL").orElse("http://127.0.0.1:8080").get()
+        val apiBaseUrl = providers.gradleProperty("THEKUJIE_API_BASE_URL").orElse("https://kujie.my.id").get()
         buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
     }
 

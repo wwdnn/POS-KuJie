@@ -72,3 +72,21 @@ class QueueLateTest {
         assertEquals(listOf("late:R1:5000"), calls); assertNull(c.state.late)
     }
 }
+
+/** Antrean: tapping an order opens its detail popup; closing it leaves the board as is; the view mode is plain state. */
+class QueueDetailTest {
+    private val payments = java.lang.reflect.Proxy.newProxyInstance(PaymentRepository::class.java.classLoader, arrayOf(PaymentRepository::class.java)) { _, _, _ -> error("unused") } as PaymentRepository
+
+    @Test fun selectOpensDetailAndCloseHidesIt() {
+        val c = WorkQueueController(FocusIdle(), FocusWaiting(emptyList()), payments)
+        assertEquals(false, c.state.detail)
+        c.select("x"); assertEquals(true, c.state.detail)
+        c.closeDetail(); assertEquals(false, c.state.detail)
+    }
+
+    @Test fun listModeToggles() {
+        val c = WorkQueueController(FocusIdle(), FocusWaiting(emptyList()), payments)
+        c.setList(true); assertEquals(true, c.state.list)
+        c.setList(false); assertEquals(false, c.state.list)
+    }
+}

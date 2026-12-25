@@ -72,7 +72,7 @@ class QrisPrintStressTest {
 
     @Test fun qrisHappyShowsQueueReceiptAndClearsCart() {
         val cash = QCash(); val c = pos(cash); ready(c); c.submit()
-        assertEquals("A-07", c.state.result?.queue); assertEquals("QRIS", c.state.result?.method)
+        assertEquals("7", c.state.result?.queue); assertEquals("QRIS", c.state.result?.method)
         assertTrue(c.state.cart.isEmpty()); assertFalse(c.state.busy); assertEquals(20000L, c.state.result?.receipt?.paidRp)
     }
 
@@ -106,7 +106,7 @@ class QrisPrintStressTest {
         val c = pos(cash); ready(c)
         repeat(41) { c.submit() }
         assertEquals(41, cash.qris.size); assertEquals(1, cash.qris.map { it.first }.toSet().size); assertEquals(1, cash.actionIds.toSet().size)
-        assertEquals("A-03", c.state.result?.queue)
+        assertEquals("3", c.state.result?.queue)
     }
 
     @Test fun qrisDoubleTapWhileSlowServerSendsOnce() {

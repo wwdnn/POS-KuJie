@@ -137,6 +137,7 @@ class CashBookRepositoryImpl(private val remote: StaffRemoteDataSource, private 
 class OrderRepositoryImpl(private val remote: StaffRemoteDataSource) : OrderRepository {
     override fun list(status: String): List<QrisOrder> = remote.orders(status)
     override fun get(code: String): QrisOrder = remote.order(code)
+    override fun page(status: String, cursor: String?, limit: Int) = remote.ordersPage(status, cursor, limit)
     override fun paidReserves(query: String, cursor: String?) = remote.reserves(query, cursor)
 }
 

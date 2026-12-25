@@ -216,8 +216,11 @@ Dokumen ini menetapkan perilaku pengguna dan acceptance criteria. Mockup mengatu
 
 ### Perilaku
 
-- Baris antrean menampilkan kode, meja/Takeaway, ringkasan item, lama menunggu, satu chip status, dan foto menu pertama. Daftar yang terpotong diberi penunjuk "n dari m". Chip header "Perlu diperiksa (n)" dan "Pembayaran terlambat (n)" menampilkan hitungan.
-- Halaman Antrean: kartu lebar penuh "Pesanan masuk" di paling atas (hanya pesanan langsung/meja, satu baris per pesanan: nomor/meja, ringkasan item, status, total, aksi). Reserve lewat tombol "Reserve (n)" yang membuka daftar reserve; "Pembayaran terlambat" dan "Segarkan" di kartu yang sama. Di bawahnya daftar antrean di kiri dan detail pesanan terpilih di kanan.
+- Halaman Antrean (Android): satu body yang menampilkan semua antrean langsung, tanpa panel detail di kanan dan tanpa kartu "Pesanan masuk" terpisah. Default tampilan kartu: order paling lama menunggu jadi kartu besar "SEKARANG" di atas, sisanya grid kartu. Tombol di header beralih ke tampilan daftar (satu baris per order); pilihan tersimpan di perangkat.
+- Kartu dan baris menampilkan kode, meja/Takeaway, ringkasan item, lama menunggu, foto menu pertama, dan satu chip hanya untuk pengecualian (siap diserahkan). Pesanan yang menunggu cek pembayaran tampil sebagai kartu/baris biasa berpenanda kuning dengan tombol "Periksa". Chip header "Reserve (n)" dan "Pembayaran terlambat (n)" membuka daftarnya; "Segarkan" diganti tarik ke bawah.
+- Menekan kartu/baris/tombol Detail membuka popup detail antrean. Semua aksi (Selesai dibuat, Sudah diantar, Cetak tiket/struk, Catat masalah) hanya ada di popup. Popup mengikuti perubahan order dan tutup sendiri bila order selesai.
+- Menekan notifikasi pesanan langsung membuka detail order itu (popup detail untuk order di antrean, popup periksa bayar untuk order yang menunggu verifikasi).
+- Pesanan baru muncul dengan menarik body Antrean ke bawah (pull to refresh) dan lewat polling 5 detik. Hanya body yang ikut tertarik, header dan sidebar tetap.
 - Form menu tidak punya field urutan: menu baru otomatis ditaruh di akhir kategorinya (urutan terbesar + 1), menu lama mempertahankan urutan. Foto menu diganti dengan tombol "Ganti foto"/"Tambah foto" di dalam kotak foto.
 - Detail menampilkan item per grup pengerjaan, jumlah harus dibuat, sudah dibuat, sudah diserahkan, serta tindakan Buat, Serahkan, dan Cetak.
 - Dibuat berbeda dari diserahkan. Grup bergerak independen. Pesanan selesai setelah seluruh grup diserahkan.

@@ -47,6 +47,8 @@ interface CatalogRepository {
 interface OrderRepository {
     fun list(status: String): List<QrisOrder>
     fun get(code: String): QrisOrder
+    /** One keyset page of [status], oldest first; [ReservePage.next] is null on the last page. Default reads the whole list. */
+    fun page(status: String, cursor: String? = null, limit: Int = 15): com.thekujie.pos.domain.ReservePage = com.thekujie.pos.domain.ReservePage(list(status), null)
     /** FR25: paid reserve not yet released, oldest first; [query] filters on the server. Default reads the status list. */
     fun paidReserves(query: String = "", cursor: String? = null): com.thekujie.pos.domain.ReservePage = com.thekujie.pos.domain.ReservePage(list("reserve_paid"), null)
 }
