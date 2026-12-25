@@ -89,9 +89,19 @@ func (c *OrderController) Submission(ctx *fiber.Ctx) error {
 }
 
 func (c *OrderController) StaffList(ctx *fiber.Ctx) error {
-	out, err := c.Query.StaffOrders(ctx.UserContext(), ctx.Query("status"))
+	limit, after, err := PageParams(ctx)
 	if err != nil {
 		return err
+	}
+
+	rows, next, err := c.Query.StaffOrders(ctx.UserContext(), ctx.Query("status"), after, limit)
+	if err != nil {
+		return err
+	}
+
+	out := map[string]any{"items": rows, "next_cursor": nil}
+	if next != nil {
+		out["next_cursor"] = SignCursor(*next)
 	}
 
 	return Respond(ctx, fiber.StatusOK, out)

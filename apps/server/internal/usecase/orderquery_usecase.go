@@ -253,23 +253,28 @@ func (c *OrderQueryUseCase) Receipt(ctx context.Context, orderID, customerSessio
 	return nil, c.internal(err, "Struk tidak dapat dibaca.")
 }
 
-func (c *OrderQueryUseCase) StaffOrders(ctx context.Context, status string) (map[string]any, error) {
+func (c *OrderQueryUseCase) StaffOrders(ctx context.Context, status string, after *model.Cursor, limit int) ([]*entity.OrderView, *model.Cursor, error) {
 	if status == "" {
 		status = string(entity.OrderAwaitingVerification)
 	}
 	var out []*entity.OrderView
+	var next *model.Cursor
 	err := c.read(ctx, func(tx *gorm.DB) error {
-		rows, err := c.OrderQueryRepository.ByStatus(tx, status)
+		rows, err := c.OrderQueryRepository.ByStatus(tx, status, after, limit+1)
 		if err != nil {
 			return err
+		}
+		if len(rows) > limit {
+			rows = rows[:limit]
+			next = &model.Cursor{At: rows[limit-1].CreatedAt, ID: rows[limit-1].ID}
 		}
 		out, err = c.fill(tx, rows)
 		return err
 	})
 	if err != nil {
-		return nil, c.internal(err, "Pesanan tidak dapat dibaca.")
+		return nil, nil, c.internal(err, "Pesanan tidak dapat dibaca.")
 	}
-	return map[string]any{"items": out}, nil
+	return out, next, nil
 }
 
 func (c *OrderQueryUseCase) StaffOrderByCode(ctx context.Context, code string) (*model.StaffOrderResponse, error) {

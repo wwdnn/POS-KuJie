@@ -31,9 +31,14 @@ func (r *OrderQueryRepository) OrderByCode(tx *gorm.DB, code string) (*entity.Or
 	return r.one(tx, "code = ?", code)
 }
 
-func (r *OrderQueryRepository) ByStatus(tx *gorm.DB, status string) ([]entity.Order, error) {
+// ByStatus pages oldest first on (created_at, id), the order of orders_status_created_idx.
+func (r *OrderQueryRepository) ByStatus(tx *gorm.DB, status string, after *model.Cursor, limit int) ([]entity.Order, error) {
+	q := tx.Where("order_status = ?", status)
+	if after != nil {
+		q = q.Where("(created_at, id) > (?, ?)", after.At, after.ID)
+	}
 	out := []entity.Order{}
-	err := tx.Where("order_status = ?", status).Order("queue_number ASC NULLS LAST, code").Find(&out).Error
+	err := q.Order("created_at, id").Limit(limit).Find(&out).Error
 	return out, err
 }
 
